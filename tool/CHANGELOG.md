@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7
+
+- Validator: new Validator portal view with the My Validator link, profile fields, contribution
+  fields and categories, and on-chain name rules. Open portal button for this view.
+- Validator: Portal link opens My Validator.
+
 ## 1.6.1
 
 - Start screen: removed the duplicate disclaimer line above the footer.

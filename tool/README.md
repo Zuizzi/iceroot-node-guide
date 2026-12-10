@@ -71,6 +71,8 @@ For applying as a validator on the public testnet and running one afterwards:
   from outside. It also reads the relay's node ID.
 - **Discord application**: the text to paste in the IceRoot Discord, filled with your validator account
   address, node address, P2P port and the sync proof output. **Copy** puts it on the clipboard.
+- **Validator portal**: link to [My Validator](https://validators.iceroot.com/my-validator) and what the
+  profile, contributions and on-chain name need (fields, limits, categories, name rules). **Open portal** opens it.
 - **Doctor (onboarding)** runs `heartwood doctor --network testnet --profile onboarding`.
 - **Validator status** looks up your validator in `/validator/list`: registration, seat, rank, vote weight
   and whether the forger is online.

@@ -26,7 +26,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "1.6.1"
+VERSION = "1.7"
 
 
 def _tray_icon_class():
@@ -1610,7 +1610,8 @@ class App(tk.Tk):
                ("proposal", "Proposal published on the validator portal"),
                ("contrib", "Contributions logged on the portal"),
                ("bound", "Mainnet address bound (when it opens)"))
-    V_VIEWS = ("Discord application", "Forger setup commands", "Upgrade order", "Key rules")
+    V_VIEWS = ("Discord application", "Validator portal", "Forger setup commands", "Upgrade order", "Key rules")
+    PORTAL_URL = "https://validators.iceroot.com/my-validator"
 
     def _build_validator(self, S):
         vc = self.cfg.setdefault("validator", {})
@@ -1678,7 +1679,7 @@ class App(tk.Tk):
         for i, (text, url) in enumerate((("Discord", "https://discord.gg/aXBJrTGyZH"),
                                          ("Validator docs", "https://docs.iceroot.com/network/validators/"),
                                          ("Hardening", "https://docs.iceroot.com/validators/hardening/"),
-                                         ("Portal", "https://validators.iceroot.com/"),
+                                         ("Portal", "https://validators.iceroot.com/my-validator"),
                                          ("Explorer", "https://scan.iceroot.com/?net=testnet"))):
             lab = tk.Label(links, text=text, bg=C["panel"], fg=C["accent"], cursor="hand2",
                            font=(FONT[0], 9, "underline"))
@@ -1694,8 +1695,8 @@ class App(tk.Tk):
         cbv = ttk.Combobox(head, textvariable=self.v_view, values=self.V_VIEWS, state="readonly", width=24)
         cbv.pack(side="left", padx=6)
         cbv.bind("<<ComboboxSelected>>", lambda _e: self._v_render())
-        ttk.Button(head, text="Open Discord", command=lambda: webbrowser.open("https://discord.gg/aXBJrTGyZH")).pack(
-            side="right")
+        self.b_vopen = ttk.Button(head, text="Open Discord", command=self._v_open)
+        self.b_vopen.pack(side="right")
         ttk.Button(head, text="Copy", style="Accent.TButton", command=self.v_copy).pack(side="right", padx=6)
         tf = ttk.Frame(right)
         tf.pack(fill="x", pady=(6, 0))
@@ -1904,6 +1905,32 @@ class App(tk.Tk):
                     + (f"Node software: heartwood {p['version']}\n" if p and p.get("version") else "")
                     + f"\n{proof}\n")
         elif view == self.V_VIEWS[1]:
+            nm = name or "<name>"
+            text = (f"Validator portal: {self.PORTAL_URL}\n"
+                    "Sign in with the wallet that holds the validator account. The signing identity owns\n"
+                    "the profile; it shows as a Candidate until the on-chain registration is verified.\n"
+                    "The portal does not apply for or reserve a seat: applications go through Discord.\n\n"
+                    "PROFILE (My validator)\n"
+                    f"- Name: {nm}  (use the same name as the on-chain registration)\n"
+                    "- Tagline and short description (160 characters, plain text)\n"
+                    "- Location or website (optional)\n"
+                    "- Proposal in Markdown: About, Operations, Contributions, Reward policy\n"
+                    "- Reward fields: sharing percentage, payout schedule, minimum payout\n"
+                    "  (leave empty when they do not apply; portal fields are not an on-chain declaration,\n"
+                    "  that is SHARE_DECLARE with a 25 ROOT surcharge)\n\n"
+                    "CONTRIBUTIONS (My validator > Contributions > New contribution)\n"
+                    "- One entry per piece of work: title, summary (240 characters), category,\n"
+                    "  project link (optional), details in Markdown\n"
+                    "- Categories: development, infrastructure, community, education, tools,\n"
+                    "  security, ecosystem\n"
+                    "- Answer: what you did, who can use it and how, where the result is\n"
+                    "- Drafts stay private; publish the profile first, then the contributions\n"
+                    "- Report vulnerabilities through the private security form before publishing\n\n"
+                    "ON-CHAIN NAME (at registration in the Desktop Wallet)\n"
+                    "- 1 to 20 lowercase letters a-z; no iceroot, heartwood, reserved or banned words\n"
+                    "- A validator's name never moves; included in the registration (about 250 ROOT)\n"
+                    "- Do not register a name separately first (NAME_REGISTER adds 125 ROOT)\n")
+        elif view == self.V_VIEWS[2]:
             text = (f"# Forger setup (public testnet). Take exact commands from the release you install.\n"
                     f"# The consensus key lives only on the forger host, on exactly one forger.\n\n"
                     f"# 1. On the forger host, in the private (chmod 700) config directory:\n"
@@ -1921,7 +1948,7 @@ class App(tk.Tk):
                     f"heartwood forger status --network testnet\n"
                     f"heartwood forger log --network testnet --lines 5\n"
                     f"heartwood doctor --network testnet\n")
-        elif view == self.V_VIEWS[2]:
+        elif view == self.V_VIEWS[3]:
             text = ("# Upgrade order for a validator (never skip the order)\n"
                     "heartwood forger stop --network testnet            # 1. forger first\n"
                     "systemctl --user stop heartwood-testnet-relay.service   # 2. then the relay\n"
@@ -1943,6 +1970,11 @@ class App(tk.Tk):
                     "- Node API (17669) and indexer (17670) never open to the internet.\n")
         self.v_text.delete("1.0", "end")
         self.v_text.insert("1.0", text)
+        if hasattr(self, "b_vopen"):
+            self.b_vopen.config(text="Open portal" if view == self.V_VIEWS[1] else "Open Discord")
+
+    def _v_open(self):
+        webbrowser.open(self.PORTAL_URL if self.v_view.get() == self.V_VIEWS[1] else "https://discord.gg/aXBJrTGyZH")
 
     def v_copy(self):
         text = self.v_text.get("1.0", "end-1c")
