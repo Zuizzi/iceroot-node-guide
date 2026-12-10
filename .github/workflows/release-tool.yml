@@ -1,7 +1,10 @@
 name: Release IceRoot Node Tool
 
-# Runs when tool files change on main. Creates release v<VERSION> with the zip,
-# but only if that version has no release yet. Bump VERSION in
+# Runs when tool files change on main. Publishes release v<VERSION> with:
+#   IceRoot-Node-Tool-Setup.exe     Windows installer (Python included, no admin rights)
+#   IceRoot-Node-Tool-Portable.zip  the same program without installing
+#   IceRoot-Node-Tool.zip           Python source version with the start .bat
+# Only when that version has no release yet. To release: bump VERSION in
 # tool/iceroot_node_tool.pyw and add a "## <VERSION>" section to tool/CHANGELOG.md.
 on:
   push:
@@ -13,48 +16,110 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  check:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      exists: ${{ steps.v.outputs.exists }}
     steps:
       - uses: actions/checkout@v4
-
       - name: Read version
         id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           v=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' tool/iceroot_node_tool.pyw)
           [ -n "$v" ] || { echo "VERSION not found in tool/iceroot_node_tool.pyw"; exit 1; }
+          grep -qx "## $v" tool/CHANGELOG.md || { echo "Add a '## $v' section to tool/CHANGELOG.md"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
           if gh release view "v$v" >/dev/null 2>&1; then
             echo "exists=1" >> "$GITHUB_OUTPUT"; echo "v$v is already released, nothing to do."
           else
             echo "exists=0" >> "$GITHUB_OUTPUT"
           fi
-        env:
-          GH_TOKEN: ${{ github.token }}
-
       - name: Check the code
-        if: steps.v.outputs.exists == '0'
         run: python3 -m py_compile tool/node_ops.py tool/node_setup.py tool/node_watch.py tool/iceroot_node_tool.pyw
 
-      - name: Build zip and release notes
-        if: steps.v.outputs.exists == '0'
+  windows:
+    needs: check
+    if: needs.check.outputs.exists == '0'
+    runs-on: windows-latest
+    env:
+      VER: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packages
+        shell: pwsh
         run: |
-          v="${{ steps.v.outputs.version }}"
-          grep -qx "## $v" tool/CHANGELOG.md || { echo "Add a '## $v' section to tool/CHANGELOG.md"; exit 1; }
-          d="dist/IceRoot Node Tool"
+          python -m pip install --upgrade pip
+          python -m pip install -r tool/requirements.txt pyinstaller
+      - name: Build the program
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --windowed --name "IceRoot Node Tool" `
+            --icon tool/icon.ico --add-data "tool/heartwood-health.sh;." --add-data "tool/icon.ico;." `
+            --collect-submodules pystray --distpath dist --workpath build tool/iceroot_node_tool.pyw
+      - name: Self-test the program
+        shell: pwsh
+        run: |
+          $env:APPDATA = "$env:RUNNER_TEMP\selftest"
+          New-Item -ItemType Directory -Force $env:APPDATA | Out-Null
+          $p = Start-Process -FilePath "dist\IceRoot Node Tool\IceRoot Node Tool.exe" -ArgumentList "--selftest" -Wait -PassThru
+          Get-Content "$env:APPDATA\IceRootNodeTool\selftest.txt"
+          if ($p.ExitCode -ne 0) { throw "self-test failed" }
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          if (-not (Test-Path $iscc)) { $iscc = (Get-Command iscc.exe).Source }
+          & $iscc "/DAppVer=$env:VER" tool\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+      - name: Portable zip
+        shell: pwsh
+        run: Compress-Archive -Path "dist\IceRoot Node Tool" -DestinationPath dist\IceRoot-Node-Tool-Portable.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/IceRoot-Node-Tool-Setup.exe
+            dist/IceRoot-Node-Tool-Portable.zip
+          if-no-files-found: error
+
+  release:
+    needs: [check, windows]
+    runs-on: ubuntu-latest
+    env:
+      VER: ${{ needs.check.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: dist
+      - name: Python version zip and release notes
+        run: |
+          d="src/IceRoot Node Tool"
           mkdir -p "$d"
           cp tool/iceroot_node_tool.pyw tool/node_ops.py tool/node_setup.py tool/node_watch.py \
-             tool/heartwood-health.sh tool/requirements.txt "tool/Start IceRoot Node Tool.bat" \
+             tool/heartwood-health.sh tool/icon.ico tool/requirements.txt "tool/Start IceRoot Node Tool.bat" \
              tool/README.md tool/CHANGELOG.md "$d/"
-          (cd dist && zip -qr IceRoot-Node-Tool.zip "IceRoot Node Tool")
-          awk -v h="## $v" '$0==h {f=1; next} /^## / {f=0} f' tool/CHANGELOG.md > notes.md
-          printf '\n**Install:** unzip, then run `Start IceRoot Node Tool.bat` (needs Python 3.10+).\n' >> notes.md
+          (cd src && zip -qr ../dist/IceRoot-Node-Tool.zip "IceRoot Node Tool")
+          awk -v h="## $VER" '$0==h {f=1; next} /^## / {f=0} f' tool/CHANGELOG.md > notes.md
+          cat >> notes.md <<'EOF'
 
+          **Downloads**
+          - `IceRoot-Node-Tool-Setup.exe`: installer for Windows 10/11, Python included, no administrator rights needed.
+          - `IceRoot-Node-Tool-Portable.zip`: the same program without installing; unzip and run `IceRoot Node Tool.exe`.
+          - `IceRoot-Node-Tool.zip`: Python version; needs Python 3.10+, run `Start IceRoot Node Tool.bat`.
+          EOF
+          sed -i 's/^          //' notes.md
+          ls -la dist
       - name: Create release
-        if: steps.v.outputs.exists == '0'
         run: |
-          v="${{ steps.v.outputs.version }}"
-          gh release create "v$v" dist/IceRoot-Node-Tool.zip --title "IceRoot Node Tool $v" \
-            --notes-file notes.md --target "$GITHUB_SHA"
-        env:
-          GH_TOKEN: ${{ github.token }}
+          gh release create "v$VER" dist/IceRoot-Node-Tool-Setup.exe dist/IceRoot-Node-Tool-Portable.zip \
+            dist/IceRoot-Node-Tool.zip --title "IceRoot Node Tool $VER" --notes-file notes.md --target "$GITHUB_SHA"

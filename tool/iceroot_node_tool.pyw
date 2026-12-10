@@ -24,7 +24,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "1.2"
+VERSION = "1.3"
 TOOL_REPO = "Zuizzi/iceroot-node-guide"
 THEMES = {
     "light": {  # Axiom style, lighter and bluer
@@ -73,6 +73,12 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("IceRoot Node Tool")
+        ico = ops.HERE / "icon.ico"
+        if ops.is_windows() and ico.exists():
+            try:
+                self.iconbitmap(default=str(ico))
+            except tk.TclError:
+                pass
         self.configure(bg=C["bg"])
         self.minsize(1000, 680)
         self.geometry("1180x740")
@@ -909,7 +915,7 @@ class App(tk.Tk):
 
     def _show_tool_update(self, tag, url):
         self.l_update.config(text=f"Tool version {tag} is available (you have {VERSION}). Open download page")
-        self.l_update.bind("<Button-1>", lambda _e: webbrowser.open(url))
+        self.l_update.bind("<Button-1>", lambda _e: webbrowser.open("https://zuizzi.github.io/iceroot-node-guide/tool/"))
 
     # ------------------------------------------------------------ setup screen
     def _build_setup(self, S):
@@ -1309,7 +1315,7 @@ class App(tk.Tk):
     def _tray_image(self, bad=False):
         img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
-        d.rounded_rectangle((2, 2, 62, 62), 12, fill=(20, 18, 16, 255))
+        d.rounded_rectangle((2, 2, 62, 62), 12, fill=(18, 35, 63, 255))
         col = (236, 91, 64, 255) if bad else (102, 193, 140, 255)
         d.line([(10, 36), (22, 36), (28, 18), (36, 48), (42, 30), (54, 30)], fill=col, width=6, joint="curve")
         return img
@@ -1359,8 +1365,12 @@ class App(tk.Tk):
         f = self._startup_file()
         if on:
             exe = Path(sys.executable)
-            pyw = exe.with_name("pythonw.exe") if exe.name.lower() == "python.exe" else exe
-            f.write_text(f'@start "" "{pyw}" "{Path(__file__).resolve()}" --tray\r\n', encoding="utf-8")
+            if getattr(sys, "frozen", False):  # installed .exe
+                line = f'@start "" "{exe}" --tray'
+            else:
+                pyw = exe.with_name("pythonw.exe") if exe.name.lower() == "python.exe" else exe
+                line = f'@start "" "{pyw}" "{Path(__file__).resolve()}" --tray'
+            f.write_text(line + "\r\n", encoding="utf-8")
         elif f.exists():
             f.unlink()
 
@@ -1396,7 +1406,7 @@ class App(tk.Tk):
         c2.pack(anchor="w")
         if not tray_ok:
             c1.state(["disabled"]); c2.state(["disabled"])
-            ttk.Label(d, text="Tray icon needs the pystray and pillow packages (installed by the start file).",
+            ttk.Label(d, text="The tray icon needs the pystray and pillow packages.",
                       style="Hint.TLabel").pack(anchor="w")
         ttk.Label(d, text="Checks run only while the tool runs. Notifications appear as Windows messages.",
                   style="Hint.TLabel", wraplength=380, justify="left").pack(anchor="w", pady=(10, 0))
@@ -1589,7 +1599,32 @@ class HistoryWindow(tk.Toplevel):
                    [("responsive peers", C["ok"])])
 
 
+def selftest():
+    """Used by the release build: exit 0 when the bundled program has everything it needs."""
+    problems = []
+    for f in ("heartwood-health.sh", "icon.ico"):
+        if not (ops.HERE / f).exists():
+            problems.append("missing " + f)
+    if pystray is None and ops.is_windows():
+        problems.append("pystray/pillow not importable")
+    try:
+        k = ops.Ed25519PrivateKey.generate()
+        assert ops.paramiko.__version__
+        assert k.public_key()
+    except Exception as e:  # noqa: BLE001
+        problems.append(f"crypto: {e}")
+    try:
+        r = tk.Tk()
+        r.destroy()
+    except Exception as e:  # noqa: BLE001
+        problems.append(f"tk: {e}")
+    (ops.app_dir() / "selftest.txt").write_text("\n".join(problems) or "ok", encoding="utf-8")
+    sys.exit(1 if problems else 0)
+
+
 if __name__ == "__main__":
+    if "--selftest" in sys.argv:
+        selftest()
     if ops.is_windows():
         try:  # sharp text at 125 % / 150 % display scaling
             import ctypes

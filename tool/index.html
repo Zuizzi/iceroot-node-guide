@@ -75,10 +75,10 @@ code{font:0.9em "JetBrains Mono",Consolas,monospace;background:var(--code);paddi
 <h1>Run an IceRoot relay without living in a terminal</h1>
 <p class="lead">A small Windows tool that turns a fresh Ubuntu 24.04 VPS into a verified heartwood testnet relay, then keeps an eye on it: status, alerts, history and safe upgrades.</p>
 <div class="cta">
-<a class="btn primary" href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool.zip">Download for Windows</a>
-<a class="btn" href="https://github.com/Zuizzi/iceroot-node-guide/tree/main/tool">Source code</a>
+<a class="btn primary" href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Setup.exe">Download for Windows</a>
+<a class="btn" href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Portable.zip">Portable zip</a>
 </div>
-<p class="meta">Version 1.2 &middot; free and open source &middot; needs Python 3.10+</p>
+<p class="meta">Version 1.3 &middot; Windows 10/11 &middot; nothing else to install &middot; free and <a href="https://github.com/Zuizzi/iceroot-node-guide/tree/main/tool">open source</a></p>
 <p class="disc">Unofficial community tool by Zuizzi. Not affiliated with or endorsed by IceRoot. Official information: <a href="https://iceroot.com/">iceroot.com</a> and <a href="https://docs.iceroot.com/">docs.iceroot.com</a>.</p>
 </div>
 <div class="shot">
@@ -157,13 +157,14 @@ h2{font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.015em;margin:
 <section class="band" id="install">
 <div class="wrap">
 <h2>Install in three steps</h2>
-<p class="sub">Windows 10 or 11. The first start takes about a minute; after that the window opens straight away.</p>
+<p class="sub">Windows 10 or 11. Python is built in, no administrator rights needed.</p>
 <ol class="steps">
-<li><h3>Install Python</h3><p>Python 3.10 or newer from <a href="https://www.python.org/downloads/">python.org</a>. Tick <b>Add python.exe to PATH</b> during install.</p></li>
-<li><h3>Download and unzip</h3><p><a href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool.zip">IceRoot-Node-Tool.zip</a> from the latest release. Unzip it to any folder.</p></li>
-<li><h3>Start</h3><p>Double-click <code>Start IceRoot Node Tool.bat</code>. It prepares a private Python environment in the folder and opens the tool.</p></li>
+<li><h3>Download</h3><p><a href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Setup.exe">IceRoot-Node-Tool-Setup.exe</a> from the latest release.</p></li>
+<li><h3>Install</h3><p>Run it and click through. It installs for your Windows user only, adds a Start menu shortcut and can be removed in Windows settings like any app.</p></li>
+<li><h3>Start</h3><p>Open <b>IceRoot Node Tool</b> from the Start menu. Pick Set up new node or Monitor.</p></li>
 </ol>
-<p class="note">Windows may show <b>Windows protected your PC</b> for a downloaded .bat file. Choose <b>More info &gt; Run anyway</b>, or read the file first: it only creates the <code>.venv</code> folder, installs the three packages from <code>requirements.txt</code> and starts the tool.</p>
+<p class="note">The program is not code-signed (that costs money every year), so Windows may show <b>Windows protected your PC</b> the first time. Choose <b>More info &gt; Run anyway</b>. The installer is built by GitHub from the public source on every release, so you can check what goes into it.</p>
+<p class="note">Rather not install? Use the <a href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Portable.zip">portable zip</a> (unzip, run <code>IceRoot Node Tool.exe</code>) or the <a href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool.zip">Python version</a> (needs Python 3.10+, run <code>Start IceRoot Node Tool.bat</code>).</p>
 </div>
 </section>
 
@@ -199,6 +200,8 @@ h2{font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.015em;margin:
 <div class="wrap two">
 <div class="log">
 <h2>What changed</h2>
+<h3>Version 1.3</h3>
+<ul><li>Windows installer (IceRoot-Node-Tool-Setup.exe) with Python included: per-user install without administrator rights, Start menu shortcut, optional desktop shortcut, uninstall from Windows settings.<li>Portable version (IceRoot-Node-Tool-Portable.zip): unzip and run, nothing to install.<li>Program icon; navy tray icon.<li>Start with Windows works for the installed program; uninstall removes it.<li>Tool update notice opens the tool page.</ul>
 <h3>Version 1.2</h3>
 <ul><li>Background checks of saved nodes (every 2 to 60 minutes) with Windows notifications when the relay stops, the server is unreachable, the chain is wrong, there are no peers, the relay falls behind the network, the disk is almost full, or a new heartwood release is out; a second notification when it recovers.<li>Tray icon (green or red), close to tray, start with Windows.<li>Saved nodes: switch between servers in Monitor, watch each one with alerts.<li>Status history per node with a chart (relay up/down, node and network height, responsive peers) for 24 hours, 7 days or 30 days.<li>Setup works with a non-root admin login (for example ubuntu with sudo) and with a provider key file (.pem or OpenSSH key).<li>Start file installs new packages automatically after an update.<li>Light theme in Axiom style (light blue) and a dark theme; System follows the Windows setting.<li>Links to iceroot.com, docs.iceroot.com, the official testnet node guide and the tool page.</ul>
 <h3>Version 1.1</h3>
@@ -212,6 +215,7 @@ h2{font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.015em;margin:
 <details><summary>Which providers work for the setup?</summary><p>Any fresh Ubuntu 24.04 x86-64 VPS with SSH. Use root and its password on most providers, or an ubuntu user with sudo and its password or .pem key file (AWS, Oracle and similar).</p></details>
 <details><summary>Do alerts work when my PC is off?</summary><p>No. Checks run on your computer while the tool runs (in the tray if you like). Nothing runs in the cloud.</p></details>
 <details><summary>Does it make me a validator?</summary><p>No. It sets up and looks after a relay, which follows and checks the testnet but holds no validator keys. See the official docs for validators.</p></details>
+<details><summary>Why does Windows warn about the installer?</summary><p>Windows warns about programs without a paid code-signing certificate. The installer is built automatically by GitHub Actions from the public code in this repository; the build log for every release is public.</p></details>
 <details><summary>Mac or Linux?</summary><p>It is written for Windows. The Python code runs elsewhere too, but only Windows is supported.</p></details>
 <details><summary>Something went wrong. Where do I look?</summary><p>The output pane shows every command's result. Copy output and open an issue on <a href="https://github.com/Zuizzi/iceroot-node-guide/issues">GitHub</a>.</p></details>
 </div>

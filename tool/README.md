@@ -9,11 +9,19 @@ A Windows tool for an IceRoot heartwood **testnet relay**. The start screen has 
 - **Monitor IceRoot Node**: control panel for a relay set up with this tool or with the
   IceRoot testnet node guide (systemd user service `heartwood-testnet-relay.service`).
 
-## Start
+## Install
 
-1. Python 3.10 or newer must be installed (python.org, with "Add python.exe to PATH").
-2. Double-click **Start IceRoot Node Tool.bat**. The first start creates a private `.venv`
-   folder next to the tool and installs `paramiko`; later starts open the window directly.
+Download from the [tool page](https://zuizzi.github.io/iceroot-node-guide/tool/) or the latest
+[release](https://github.com/Zuizzi/iceroot-node-guide/releases/latest):
+
+| File | How |
+|---|---|
+| `IceRoot-Node-Tool-Setup.exe` | Recommended. Run it; Python is included, no administrator rights needed. Start menu shortcut, uninstall from Windows settings. |
+| `IceRoot-Node-Tool-Portable.zip` | Unzip anywhere and run `IceRoot Node Tool.exe`. |
+| `IceRoot-Node-Tool.zip` | Python version: needs Python 3.10+ (python.org, "Add python.exe to PATH"); run `Start IceRoot Node Tool.bat`, which prepares a private `.venv` and installs the packages. |
+
+The program is not code-signed, so Windows may show **Windows protected your PC** the first time:
+choose **More info > Run anyway**.
 
 ## Set up new IceRoot Node
 

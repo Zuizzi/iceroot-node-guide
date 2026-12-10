@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3
+
+- Windows installer (IceRoot-Node-Tool-Setup.exe) with Python included: per-user install without
+  administrator rights, Start menu shortcut, optional desktop shortcut, uninstall from Windows settings.
+- Portable version (IceRoot-Node-Tool-Portable.zip): unzip and run, nothing to install.
+- Program icon; navy tray icon.
+- Start with Windows works for the installed program; uninstall removes it.
+- Tool update notice opens the tool page.
+
 ## 1.2
 
 - Background checks of saved nodes (every 2 to 60 minutes) with Windows notifications when the relay stops,

@@ -1,4 +1,7 @@
 * text=auto
 *.bat text eol=crlf
+*.ico binary
+*.iss text eol=crlf
 *.sh text eol=lf
+*.webp binary
 *.zip binary

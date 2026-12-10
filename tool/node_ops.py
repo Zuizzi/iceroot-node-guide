@@ -21,7 +21,8 @@ REPO = "iceroot-network/heartwood-core"
 SIGNING_FPR = "53D39696212AC109D478F9E1F97F54EADC7EA44B"
 GENESIS = "355df584875be7a1f2d5c581afc3e6cb161e70fc9ea114922336139c16a9f454"
 CHAIN_ID = 17668
-HERE = Path(__file__).resolve().parent
+# Folder with bundled files (heartwood-health.sh, icon.ico); inside the .exe this is PyInstaller's folder.
+HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 
 # Where release files are downloaded from (tests point this at a local server).
 DOWNLOAD_BASE = "https://github.com/" + "iceroot-network/heartwood-core" + "/releases/download"
