@@ -26,7 +26,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "1.7"
+VERSION = "1.7.1"
 
 
 def _tray_icon_class():
@@ -134,7 +134,8 @@ class App(tk.Tk):
             self.show("monitor")
         else:
             self.show("home")
-        threading.Thread(target=self._t_tool_update, daemon=True).start()
+        self._last_upd_check = 0.0
+        self._auto_update_check()
 
     # ------------------------------------------------------------ themes and layout
     def _build_all(self):
@@ -911,8 +912,7 @@ class App(tk.Tk):
         self.l_check = tk.Label(uf, text="Check for updates", bg=C["bg"], fg=C["accent"], cursor="hand2",
                                 font=(FONT[0], 9, "underline"))
         self.l_check.pack(side="left", padx=(14, 0))
-        self.l_check.bind("<Button-1>", lambda _e: threading.Thread(
-            target=self._t_tool_update, args=(True,), daemon=True).start())
+        self.l_check.bind("<Button-1>", lambda _e: self._start_update_check(True))
         self.tool_rel = None
         if "--updated" in sys.argv:
             self.l_update.config(text=f"Updated to IceRoot Node Tool {VERSION}.", foreground=C["ok"])
@@ -960,6 +960,17 @@ class App(tk.Tk):
             w.bind("<Leave>", leave)
             w.bind("<Button-1>", lambda _e: cmd())
 
+    UPDATE_EVERY = 3 * 3600  # seconds between automatic checks while the tool runs
+
+    def _auto_update_check(self):
+        """Check GitHub for a new tool version now and then every UPDATE_EVERY seconds."""
+        self._start_update_check()
+        self.after(self.UPDATE_EVERY * 1000, self._auto_update_check)
+
+    def _start_update_check(self, manual=False):
+        self._last_upd_check = time.time()
+        threading.Thread(target=self._t_tool_update, args=(manual,), daemon=True).start()
+
     def _t_tool_update(self, manual=False):
         try:
             rel = upd.latest()
@@ -989,8 +1000,8 @@ class App(tk.Tk):
                 self.tray.update_menu()
             except Exception:  # noqa: BLE001
                 pass
-        if self.tray is not None and not getattr(self, "_told_update", False):
-            self._told_update = True
+        if self.tray is not None and getattr(self, "_told_update", None) != rel["version"]:
+            self._told_update = rel["version"]
             try:
                 self.tray.notify(f"Version {rel['version']} is available. Open the tool to update.",
                                  "IceRoot Node Tool update")
@@ -1486,6 +1497,8 @@ class App(tk.Tk):
         self.deiconify()
         self.lift()
         self.focus_force()
+        if time.time() - getattr(self, "_last_upd_check", 0) > 3600:
+            self._start_update_check()
 
     def _tray_update(self):
         self._show_window()
@@ -1495,7 +1508,7 @@ class App(tk.Tk):
     def _tray_check_update(self):
         self._show_window()
         self.show("home")
-        threading.Thread(target=self._t_tool_update, args=(True,), daemon=True).start()
+        self._start_update_check(True)
 
     def _startup_file(self):
         appdata = Path(__import__("os").environ.get("APPDATA", ""))

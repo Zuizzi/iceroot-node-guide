@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1
+
+- Update check every 3 hours while the tool runs, and when the window is opened from the tray after an hour.
+- Tray notification once per new version.
+
 ## 1.7
 
 - Validator: new Validator portal view with the My Validator link, profile fields, contribution

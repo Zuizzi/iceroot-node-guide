@@ -159,7 +159,7 @@ Always read the release notes first: if a release needs extra steps, do those by
 
 The same key also works in Termius: import `iceroot_node_ed25519` as a key and attach it to the host.
 
-**Updates:** when a newer version is published, the start screen shows it with a **NEW** badge and the
+**Updates:** the tool checks GitHub at start and every 3 hours. When a newer version is published, the start screen shows it with a **NEW** badge and the
 footer shows a marker on every screen. In the installed version, **Update now** downloads the installer,
 checks its SHA-256 against the release's `SHA256SUMS.txt`, installs it and reopens the tool; settings,
 nodes, history and keys stay. The portable and Python versions open the download page.
