@@ -15,8 +15,10 @@ from tkinter import filedialog, messagebox, ttk
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import node_ops as ops  # noqa: E402
+import node_setup as setup  # noqa: E402
 
-VERSION = "1.0"
+VERSION = "1.1"
+TOOL_REPO = "Zuizzi/iceroot-node-guide"
 C = {"bg": "#f4f2ef", "panel": "#ffffff", "ink": "#141210", "mute": "#6b645d", "rule": "#d8d3cc",
      "brick": "#c8371e", "ok": "#2d7a4c", "warn": "#b7791f", "term": "#151311", "termink": "#e9e5df"}
 FONT = ("Segoe UI", 10) if ops.is_windows() else ("DejaVu Sans", 10)
@@ -37,12 +39,43 @@ class App(tk.Tk):
         self.stop_logs = None
         self.latest = None
         self.installed = None
+        self.engine = None
+        self.setup_stop = None
+        self.setup_failed = None
+        self.setup_running = False
+        self.monitor_started = False
         self._style()
-        self._build()
+        foot = ttk.Frame(self, padding=(16, 4, 16, 8))
+        foot.pack(side="bottom", fill="x")
+        ttk.Label(foot, text=f"v{VERSION}  |  Unofficial community tool by Zuizzi, not affiliated with or "
+                  f"endorsed by IceRoot  |  settings: {ops.app_dir()}", foreground=C["mute"],
+                  font=(FONT[0], 8)).pack(side="left")
+        self.screens = {}
+        for name in ("home", "monitor", "setup"):
+            self.screens[name] = ttk.Frame(self)
+        self._build_home(self.screens["home"])
+        self._build(self.screens["monitor"])
+        self._build_setup(self.screens["setup"])
         self.after(100, self._pump)
         self.protocol("WM_DELETE_WINDOW", self._quit)
-        if self.cfg.get("host") and self.cfg.get("user") and Path(self.cfg["key"]).exists():
-            self.after(300, lambda: self.task(self._t_status, "Connecting"))
+        self.show("home")
+        threading.Thread(target=self._t_tool_update, daemon=True).start()
+
+    def show(self, name):
+        for n, f in self.screens.items():
+            if n != name:
+                f.pack_forget()
+        self.screens[name].pack(fill="both", expand=True)
+        if name == "monitor":
+            self.v_host.set(self.cfg.get("host", ""))
+            self.v_port.set(str(self.cfg.get("port", 22)))
+            self.v_user.set(self.cfg.get("user", ""))
+            self._key_label()
+            self._refresh_buttons()
+            if not self.monitor_started and self.cfg.get("host") and self.cfg.get("user") \
+                    and Path(self.cfg["key"]).exists():
+                self.after(200, lambda: self.task(self._t_status, "Connecting"))
+            self.monitor_started = True
 
     # ------------------------------------------------------------ look
     def _style(self):
@@ -68,17 +101,24 @@ class App(tk.Tk):
         s.map("Danger.TButton", background=[("active", "#fbeae6")])
         s.configure("TEntry", fieldbackground="#ffffff", bordercolor=C["rule"], padding=4)
         s.configure("TCheckbutton", background=C["panel"])
+        s.configure("Back.TButton", padding=(8, 2), font=(FONT[0], 9))
+        s.configure("Big.TLabel", font=(FONT[0], 24, "bold"))
+        s.configure("TileT.TLabel", background=C["panel"], font=(FONT[0], 15, "bold"))
+        s.configure("TileD.TLabel", background=C["panel"], foreground=C["mute"], font=(FONT[0], 10))
+        s.configure("Hint.TLabel", background=C["panel"], foreground=C["mute"], font=(FONT[0], 8))
 
-    def _build(self):
-        top = ttk.Frame(self, padding=(16, 12, 16, 6))
+    def _build(self, M):
+        top = ttk.Frame(M, padding=(16, 12, 16, 6))
         top.pack(fill="x")
-        ttk.Label(top, text="IceRoot Node Tool", style="Title.TLabel").pack(side="left")
+        ttk.Button(top, text="< Start", style="Back.TButton", command=lambda: self.show("home")).pack(
+            side="left", padx=(0, 12), pady=(4, 0))
+        ttk.Label(top, text="Monitor IceRoot Node", style="Title.TLabel").pack(side="left")
         ttk.Label(top, text="heartwood testnet relay", foreground=C["mute"]).pack(side="left", padx=10, pady=(6, 0))
         ttk.Label(top, text="Unofficial community tool by Zuizzi. Not affiliated with IceRoot.",
                   foreground=C["mute"], font=(FONT[0], 9)).pack(side="right", pady=(6, 0))
 
         # connection
-        con = ttk.Frame(self, style="Panel.TFrame", padding=12)
+        con = ttk.Frame(M, style="Panel.TFrame", padding=12)
         con.pack(fill="x", padx=16)
         self.v_host = tk.StringVar(value=self.cfg.get("host", ""))
         self.v_port = tk.StringVar(value=str(self.cfg.get("port", 22)))
@@ -100,7 +140,7 @@ class App(tk.Tk):
         self._key_label()
 
         # status strip
-        st = ttk.Frame(self, style="Panel.TFrame", padding=(12, 8))
+        st = ttk.Frame(M, style="Panel.TFrame", padding=(12, 8))
         st.pack(fill="x", padx=16, pady=(8, 0))
         self.stat = {}
         for i, (k, lab) in enumerate((("relay", "Relay"), ("sync", "Sync"), ("peers", "Peers"),
@@ -117,7 +157,7 @@ class App(tk.Tk):
             self.stat[k] = (v, sub)
 
         # body: actions + output
-        body = ttk.Frame(self, padding=(16, 8, 16, 0))
+        body = ttk.Frame(M, padding=(16, 8, 16, 0))
         body.pack(fill="both", expand=True)
         left = ttk.Frame(body, style="Panel.TFrame", padding=(12, 6, 12, 12))
         left.pack(side="left", fill="y")
@@ -177,11 +217,6 @@ class App(tk.Tk):
         for tag, col in (("ok", "#7ad19c"), ("bad", "#ff8a73"), ("warn", "#f0c36b"),
                          ("me", "#9fb7ff"), ("dim", "#8f877e")):
             self.out.tag_configure(tag, foreground=col)
-        foot = ttk.Frame(self, padding=(16, 4, 16, 8))
-        foot.pack(fill="x")
-        ttk.Label(foot, text=f"v{VERSION}  |  Unofficial community tool by Zuizzi, not affiliated with or "
-                  f"endorsed by IceRoot  |  settings: {ops.app_dir()}", foreground=C["mute"],
-                  font=(FONT[0], 8)).pack(side="left")
         self._refresh_buttons()
         self.log("Fill in the VPS address and username, then Set up key login (once) and Connect.", "dim")
 
@@ -212,6 +247,8 @@ class App(tk.Tk):
                     self._write(*a)
                 elif kind == "call":
                     a[0](*a[1:])
+                elif kind == "slog":
+                    self._swrite(*a)
         except queue.Empty:
             pass
         self.after(80, self._pump)
@@ -606,12 +643,362 @@ class App(tk.Tk):
         e.focus_set()
         d.grab_set()
 
+    # ------------------------------------------------------------ home screen
+    def _build_home(self, H):
+        wrap = ttk.Frame(H, padding=(40, 34, 40, 10))
+        wrap.pack(fill="both", expand=True)
+        ttk.Label(wrap, text="IceRoot Node Tool", style="Big.TLabel").pack(anchor="w")
+        ttk.Label(wrap, text="Set up and look after a heartwood testnet relay on your VPS.",
+                  foreground=C["mute"], font=(FONT[0], 11)).pack(anchor="w", pady=(2, 26))
+        row = ttk.Frame(wrap)
+        row.pack(fill="x")
+        row.columnconfigure(0, weight=1, uniform="t")
+        row.columnconfigure(1, weight=1, uniform="t")
+        self._tile(row, 0, "setup", "Set up new IceRoot Node",
+                   "Turns a fresh Ubuntu 24.04 VPS into a running, verified relay: updates, user, "
+                   "firewall, download with signature check, node key, service and health check. "
+                   "About 10 minutes, no typing in a terminal.",
+                   "Start setup", lambda: self.show("setup"))
+        self._tile(row, 1, "monitor", "Monitor IceRoot Node",
+                   "Status, sync and peers at a glance. Health check, live logs, restart, verified "
+                   "upgrades, Ubuntu updates, key backup and database reset.",
+                   "Open monitor", lambda: self.show("monitor"))
+        self.l_last = ttk.Label(wrap, text="", foreground=C["mute"])
+        self.l_last.pack(anchor="w", pady=(22, 0))
+        if self.cfg.get("host") and self.cfg.get("user"):
+            self.l_last.config(text=f"Last node: {self.cfg['user']}@{self.cfg['host']}:{self.cfg.get('port', 22)}")
+        self.l_update = tk.Label(wrap, text="", bg=C["bg"], fg=C["brick"], cursor="hand2", font=(FONT[0], 10))
+        self.l_update.pack(anchor="w", pady=(6, 0))
+        ttk.Label(wrap, text="Unofficial community tool by Zuizzi. Not affiliated with or endorsed by IceRoot.",
+                  foreground=C["mute"], font=(FONT[0], 9)).pack(side="bottom", anchor="w")
+        links = ttk.Frame(wrap)
+        links.pack(side="bottom", anchor="w", pady=(0, 10))
+        for text, url in (("Web guide", "https://zuizzi.github.io/iceroot-node-guide/"),
+                          ("PDF guide", f"https://github.com/{TOOL_REPO}/raw/main/IceRoot-Testnet-Node-Guide.pdf"),
+                          ("Official IceRoot docs", "https://docs.iceroot.com/network/run-a-testnet-node/"),
+                          ("Source and updates", f"https://github.com/{TOOL_REPO}")):
+            lab = tk.Label(links, text=text, bg=C["bg"], fg=C["ink"], cursor="hand2",
+                           font=(FONT[0], 10, "underline"))
+            lab.pack(side="left", padx=(0, 18))
+            lab.bind("<Button-1>", lambda _e, u=url: webbrowser.open(u))
+
+    def _tile(self, parent, col, kind, title, text, button, cmd):
+        outer = tk.Frame(parent, bg=C["rule"], padx=1, pady=1, cursor="hand2")
+        outer.grid(row=0, column=col, sticky="nsew", padx=(0, 18) if col == 0 else (0, 0))
+        t = tk.Frame(outer, bg=C["panel"], padx=24, pady=22)
+        t.pack(fill="both", expand=True)
+        cv = tk.Canvas(t, width=56, height=56, bg=C["panel"], highlightthickness=0)
+        cv.pack(anchor="w")
+        if kind == "setup":
+            cv.create_oval(4, 4, 52, 52, outline=C["brick"], width=3)
+            cv.create_line(28, 16, 28, 40, fill=C["brick"], width=4)
+            cv.create_line(16, 28, 40, 28, fill=C["brick"], width=4)
+        else:
+            cv.create_rectangle(4, 8, 52, 48, outline=C["ink"], width=3)
+            cv.create_line(10, 32, 19, 32, 24, 18, 31, 40, 36, 28, 46, 28, fill=C["ok"], width=3)
+        ttk.Label(t, text=title, style="TileT.TLabel").pack(anchor="w", pady=(14, 6))
+        ttk.Label(t, text=text, style="TileD.TLabel", wraplength=420, justify="left").pack(anchor="w")
+        b = ttk.Button(t, text=button, style="Accent.TButton", command=cmd)
+        b.pack(anchor="w", pady=(18, 0))
+
+        def enter(_e):
+            outer.config(bg=C["brick"] if kind == "setup" else C["ink"])
+
+        def leave(_e):
+            outer.config(bg=C["rule"])
+        for w in (outer, t, cv):
+            w.bind("<Enter>", enter)
+            w.bind("<Leave>", leave)
+            w.bind("<Button-1>", lambda _e: cmd())
+
+    def _t_tool_update(self):
+        import json
+        import urllib.request
+        try:
+            req = urllib.request.Request(f"https://api.github.com/repos/{TOOL_REPO}/releases/latest",
+                                         headers={"User-Agent": ops.APP})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                rel = json.loads(r.read().decode())
+            tag = rel.get("tag_name", "").lstrip("v")
+            if tag and ops.is_newer(tag + ".0" * (2 - tag.count(".")), VERSION + ".0" * (2 - VERSION.count("."))):
+                self.ui(self._show_tool_update, tag, rel.get("html_url", ""))
+        except Exception:  # noqa: BLE001  offline or no release: stay quiet
+            pass
+
+    def _show_tool_update(self, tag, url):
+        self.l_update.config(text=f"Tool version {tag} is available (you have {VERSION}). Open download page")
+        self.l_update.bind("<Button-1>", lambda _e: webbrowser.open(url))
+
+    # ------------------------------------------------------------ setup screen
+    def _build_setup(self, S):
+        top = ttk.Frame(S, padding=(16, 12, 16, 6))
+        top.pack(fill="x")
+        self.b_setup_back = ttk.Button(top, text="< Start", style="Back.TButton", command=lambda: self.show("home"))
+        self.b_setup_back.pack(side="left", padx=(0, 12), pady=(4, 0))
+        ttk.Label(top, text="Set up new IceRoot Node", style="Title.TLabel").pack(side="left")
+        body = ttk.Frame(S, padding=(16, 4, 16, 0))
+        body.pack(fill="both", expand=True)
+
+        form = ttk.Frame(body, style="Panel.TFrame", padding=14)
+        form.pack(side="left", fill="y")
+        self.sv = {k: tk.StringVar() for k in ("host", "port", "rootpw", "user", "pw1", "pw2")}
+        self.sv["port"].set("22")
+        self.sv["host"].set(self.cfg.get("host", ""))
+        self.s_entries = []
+
+        def field(label, key, show=None, hint=None, width=30):
+            ttk.Label(form, text=label, style="Mute.TLabel").pack(anchor="w", pady=(6, 1))
+            e = ttk.Entry(form, textvariable=self.sv[key], show=show or "", width=width)
+            e.pack(anchor="w")
+            self.s_entries.append(e)
+            if hint:
+                ttk.Label(form, text=hint, style="Hint.TLabel", wraplength=270, justify="left").pack(anchor="w")
+        ttk.Label(form, text="Your fresh VPS", style="H.TLabel").pack(anchor="w")
+        field("VPS IP / host", "host")
+        field("SSH port", "port", width=8)
+        field("Root password", "rootpw", show="•",
+              hint="From your VPS provider. Used for the first steps only, not stored. "
+                   "Leave empty if the tool's key is already on root.")
+        ttk.Label(form, text="New user for the node", style="H.TLabel").pack(anchor="w", pady=(14, 0))
+        field("Username", "user")
+        field("Password", "pw1", show="•",
+              hint="For sudo and for logging in from Termius. Save it in your password manager.")
+        field("Repeat password", "pw2", show="•")
+        self.v_harden = tk.BooleanVar(value=False)
+        ttk.Checkbutton(form, text="Key login only after setup", variable=self.v_harden).pack(anchor="w", pady=(14, 0))
+        ttk.Label(form, text="Turns off SSH password logins (safer). Termius then needs the tool's key, "
+                  "or use your provider's console.", style="Hint.TLabel", wraplength=270,
+                  justify="left").pack(anchor="w")
+        bf = ttk.Frame(form, style="Panel.TFrame")
+        bf.pack(anchor="w", fill="x", pady=(16, 0))
+        self.b_sstart = ttk.Button(bf, text="Start setup", style="Accent.TButton", command=self.start_setup)
+        self.b_sstart.pack(side="left")
+        self.b_sretry = ttk.Button(bf, text="Retry failed step", command=self.retry_setup)
+        self.b_sretry.pack(side="left", padx=6)
+        self.b_sstop = ttk.Button(bf, text="Stop", command=self.stop_setup)
+        self.b_sstop.pack(side="left")
+
+        mid = ttk.Frame(body, style="Panel.TFrame", padding=(14, 12))
+        mid.pack(side="left", fill="y", padx=(10, 0))
+        ttk.Label(mid, text="Steps", style="H.TLabel").pack(anchor="w", pady=(0, 6))
+        self.step_rows = []
+        names = [t for _i, t, _f in setup.Setup({"harden": True}, None, None, None).steps]
+        for i, name in enumerate(names):
+            f = ttk.Frame(mid, style="Panel.TFrame")
+            f.pack(anchor="w", fill="x")
+            ic = tk.Label(f, text="○", bg=C["panel"], fg="#b3aca4", width=2, font=(FONT[0], 11))
+            ic.pack(side="left")
+            lb = tk.Label(f, text=name, bg=C["panel"], fg=C["mute"], font=FONT, anchor="w")
+            lb.pack(side="left")
+            self.step_rows.append((f, ic, lb))
+        self.l_result = ttk.Label(mid, text="", style="Panel.TLabel", wraplength=250, justify="left")
+        self.l_result.pack(anchor="w", pady=(12, 4))
+        self.s_after = []
+        for text, cmd in (("Save node key...", lambda: self.setup_download("node.key")),
+                          ("Save passphrase...", lambda: self.setup_download("pass")),
+                          ("Save setup report...", self.save_report),
+                          ("Open monitor", self.setup_to_monitor)):
+            b = ttk.Button(mid, text=text, width=24, command=cmd,
+                           style="Accent.TButton" if text == "Open monitor" else "TButton")
+            b.pack(anchor="w", pady=2)
+            self.s_after.append(b)
+
+        right = ttk.Frame(body)
+        right.pack(side="left", fill="both", expand=True, padx=(10, 0))
+        self.l_stask = ttk.Label(right, text="Fill in the form and press Start setup.", foreground=C["mute"],
+                                 wraplength=360, justify="left")
+        self.l_stask.pack(anchor="w")
+        self.sout = tk.Text(right, bg=C["term"], fg=C["termink"], font=MONO, relief="flat", wrap="word",
+                            padx=10, pady=8)
+        sb = ttk.Scrollbar(right, command=self.sout.yview)
+        self.sout.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y", pady=(6, 0))
+        self.sout.pack(fill="both", expand=True, pady=(6, 0))
+        for tag, col in (("ok", "#7ad19c"), ("bad", "#ff8a73"), ("warn", "#f0c36b"), ("me", "#9fb7ff"),
+                         ("dim", "#8f877e")):
+            self.sout.tag_configure(tag, foreground=col)
+        self._setup_buttons()
+
+    def _setup_buttons(self):
+        run = self.setup_running
+        done = bool(self.engine and self.engine.result.get("finished"))
+        self.b_sstart.state(["disabled"] if run else ["!disabled"])
+        self.b_sretry.state(["!disabled"] if (not run and self.setup_failed is not None) else ["disabled"])
+        self.b_sstop.state(["!disabled"] if run else ["disabled"])
+        self.b_setup_back.state(["disabled"] if run else ["!disabled"])
+        for e in self.s_entries:
+            e.state(["disabled"] if run else ["!disabled"])
+        for b in self.s_after:
+            b.state(["!disabled"] if done and not run else ["disabled"])
+
+    def _slog(self, text):
+        self.q.put(("slog", text))
+
+    def _swrite(self, text):
+        low = text.lower()
+        tag = ("ok" if "[ ok ]" in low or "setup complete" in low else
+               "bad" if text.startswith("!!") or "[fail]" in low else
+               "warn" if "[warn]" in low else "me" if text.lstrip().startswith(">> ") else None)
+        self.sout.insert("end", text + "\n", tag or ())
+        self.sout.see("end")
+
+    def _step_state(self, i, st):
+        f, ic, lb = self.step_rows[i]
+        sym, col, tcol = {"run": ("◐", C["warn"], C["ink"]), "ok": ("✓", C["ok"], C["ink"]),
+                          "fail": ("✗", C["brick"], C["brick"]), "todo": ("○", "#b3aca4", C["mute"]),
+                          "skip": ("-", "#b3aca4", "#b3aca4")}[st]
+        ic.config(text=sym, fg=col)
+        lb.config(fg=tcol, font=(FONT[0], 10, "bold") if st == "run" else FONT)
+
+    def _setup_params(self):
+        v = {k: x.get().strip() for k, x in self.sv.items()}
+        if v["pw1"] != self.sv["pw1"].get() or v["pw1"] != v["pw2"]:
+            raise setup.SetupError("The two passwords for the new user are not the same "
+                                   "(or have spaces at the start or end).")
+        try:
+            port = int(v["port"] or 22)
+        except ValueError:
+            raise setup.SetupError("SSH port must be a number.")
+        _, _, _ = ops.ensure_key(self.cfg["key"])
+        return dict(host=v["host"], port=port, root_password=self.sv["rootpw"].get(), user=v["user"],
+                    user_password=self.sv["pw1"].get(), key=self.cfg["key"], harden=self.v_harden.get())
+
+    def start_setup(self):
+        try:
+            p = self._setup_params()
+            eng = setup.Setup(p, self._slog, lambda i, st: self.ui(self._step_state, i, st), self._ask_trust_blocking)
+            eng.validate()
+        except setup.SetupError as e:
+            messagebox.showwarning("Set up new node", str(e), parent=self)
+            return
+        msg = (f"Set up {p['user']} on {p['host']}?\n\nThe tool will update Ubuntu, create the user, "
+               "turn on the firewall, reboot the server once, install and verify heartwood, create a "
+               "node key and start the relay.\n\nUse this on a fresh VPS. An existing node key on the "
+               "server is never overwritten.")
+        if not messagebox.askyesno("Set up new node", msg, parent=self):
+            return
+        self.engine = eng
+        names = [t for _i, t, _f in eng.steps]
+        for i, (f, ic, lb) in enumerate(self.step_rows):
+            if i < len(names):
+                lb.config(text=names[i])
+                f.pack(anchor="w", fill="x")
+                self._step_state(i, "todo")
+            else:
+                f.pack_forget()
+        self.sout.delete("1.0", "end")
+        self.l_result.config(text="")
+        self._run_setup(0)
+
+    def retry_setup(self):
+        if self.engine and self.setup_failed is not None:
+            try:
+                fresh = self._setup_params()
+            except setup.SetupError as e:
+                messagebox.showwarning("Set up new node", str(e), parent=self)
+                return
+            self.engine.p.update(root_password=fresh["root_password"], user_password=fresh["user_password"])
+            self._run_setup(self.setup_failed)
+
+    def stop_setup(self):
+        if self.setup_stop:
+            self.setup_stop.set()
+            self.l_stask.config(text="Stopping after the current step...")
+
+    def _run_setup(self, start):
+        self.setup_running = True
+        self.setup_failed = None
+        self.setup_stop = threading.Event()
+        self.l_stask.config(text="Setup running. Keep this window open.")
+        self._setup_buttons()
+        eng, stop = self.engine, self.setup_stop
+
+        def run():
+            failed = None
+            try:
+                failed = eng.run(start, stop)
+            except Exception as e:  # noqa: BLE001
+                self._slog("!! " + str(e))
+                failed = start
+            self.ui(self._setup_done, failed)
+        threading.Thread(target=run, daemon=True).start()
+
+    def _setup_done(self, failed):
+        self.setup_running = False
+        self.setup_failed = failed
+        eng = self.engine
+        if failed is None:
+            self.cfg.update(host=eng.p["host"], port=eng.p["port"], user=eng.p["user"], key=eng.p["key"])
+            ops.save_config(self.cfg)
+            self.l_last.config(text=f"Last node: {eng.p['user']}@{eng.p['host']}:{eng.p['port']}")
+            self.l_stask.config(text="Setup complete. Save the key backup, then open the monitor.")
+            self.l_result.config(text=f"Node ID\n{eng.result.get('node_id', '')}\n\nSave the node key and "
+                                      "the passphrase to two different places.", foreground=C["ok"])
+        else:
+            self.l_stask.config(text=f"Stopped at step {failed + 1}. Fix the cause shown below, then "
+                                     "Retry failed step.")
+        self._setup_buttons()
+
+    def _ask_trust_blocking(self, e):
+        ev, res = threading.Event(), {}
+
+        def ask():
+            res["ok"] = messagebox.askyesno(
+                "New server key",
+                f"First connection to {e.hostname}.\n\nServer key fingerprint:\n{e.key.get_name()} "
+                f"{ops.fingerprint(e.key)}\n\nYou can compare it in your provider's web console with:\n"
+                "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub\n\nTrust this server and continue?",
+                parent=self)
+            ev.set()
+        self.ui(ask)
+        ev.wait()
+        return res.get("ok", False)
+
+    def setup_download(self, what):
+        eng = self.engine
+        remote, name = ((".config/heartwood/testnet/node.key", "node.key") if what == "node.key"
+                        else ("heartwood-node.pass", "heartwood-node.pass"))
+        local = filedialog.asksaveasfilename(parent=self, title="Save " + name, initialfile=name)
+        if not local:
+            return
+
+        def run():
+            try:
+                n = eng._user()
+                home = n.run('printf %s "$HOME"', env_pre=False)[1].strip()
+                n.get(f"{home}/{remote}", local)
+                self._slog(f">> Saved {name} to {local}")
+                self._slog("   Keep the node key and the passphrase in different places.")
+            except Exception as e:  # noqa: BLE001
+                self._slog(f"!! Could not save {name}: {e}")
+        threading.Thread(target=run, daemon=True).start()
+
+    def save_report(self):
+        local = filedialog.asksaveasfilename(parent=self, title="Save setup report", defaultextension=".txt",
+                                             initialfile=f"iceroot-node-{self.engine.p['host']}.txt")
+        if local:
+            Path(local).write_text(self.engine.report(), encoding="utf-8")
+            self._slog(f">> Report saved to {local}")
+
+    def setup_to_monitor(self):
+        if self.node:
+            self.node.close()
+            self.node = None
+        self.monitor_started = False
+        self.show("monitor")
+
     def copy_out(self):
         self.clipboard_clear()
         self.clipboard_append(self.out.get("1.0", "end-1c"))
         self.l_task.config(text="Output copied")
 
     def _quit(self):
+        if self.setup_running and not messagebox.askyesno(
+                "Setup running", "Setup is still running. Close anyway?\nYou can run Start setup again later: "
+                "every step is safe to repeat and the node key is never overwritten.", parent=self):
+            return
+        if self.setup_stop:
+            self.setup_stop.set()
         if self.stop_logs is not None:
             self.stop_logs.set()
         if self.node:

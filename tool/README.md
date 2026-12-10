@@ -3,8 +3,11 @@
 > Unofficial community tool by Zuizzi. Not affiliated with or endorsed by IceRoot.
 > Use at your own risk and check the official IceRoot documentation for changes.
 
-A Windows control panel for an IceRoot heartwood **testnet relay** that was set up with the
-IceRoot testnet node guide (systemd user service `heartwood-testnet-relay.service`).
+A Windows tool for an IceRoot heartwood **testnet relay**. The start screen has two tiles:
+
+- **Set up new IceRoot Node**: turns a fresh Ubuntu 24.04 VPS into a running, verified relay.
+- **Monitor IceRoot Node**: control panel for a relay set up with this tool or with the
+  IceRoot testnet node guide (systemd user service `heartwood-testnet-relay.service`).
 
 ## Start
 
@@ -12,7 +15,45 @@ IceRoot testnet node guide (systemd user service `heartwood-testnet-relay.servic
 2. Double-click **Start IceRoot Node Tool.bat**. The first start creates a private `.venv`
    folder next to the tool and installs `paramiko`; later starts open the window directly.
 
-## First use
+## Set up new IceRoot Node
+
+You need a fresh Ubuntu 24.04 x86-64 VPS and its root password from the provider.
+
+1. Fill in the VPS address, SSH port and root password.
+2. Choose a username and a password for the new user (for sudo and Termius logins).
+3. Optional: **Key login only after setup** turns off SSH password logins. Termius then needs
+   the tool's key (or use the provider's web console).
+4. Press **Start setup**, confirm, and trust the server key fingerprint when asked.
+
+The tool then runs these steps and ticks each one off:
+
+| Step | What happens |
+|---|---|
+| Connect as root, check the server | Ubuntu 24.04, x86-64; warns below 4 CPUs, 8 GB RAM, 200 GB free disk |
+| Update Ubuntu | `full-upgrade` with no prompts, keeps existing config files; installs curl, jq, gnupg, chrony, ufw |
+| Create user | User with sudo, the tool's SSH key, linger |
+| Firewall | SSH and 17668/tcp only; the API port 17669 stays closed |
+| Reboot | Reboots once, reconnects as the new user with the key, waits for clock sync |
+| Download and verify | Newest testnet release; pinned signing key, GPG signature, SHA-256 of binary and join bundle |
+| Install, configure | Binary (`features: none` check), config, join bundle (`exceptions.json` = `{}`), 3 seed peers |
+| Node key | Creates the key and passphrase file; an existing key is never overwritten |
+| Start relay | systemd user service with the passphrase file, starts at boot |
+| Verify | Genesis hash and chain ID 17668 match, peers respond |
+| Health check | Installs `~/heartwood-health.sh` and the `health` alias, runs it |
+| Harden SSH (optional), clean up | Key-only SSH config checked with `sshd -t`; removes the download folder |
+
+If a step fails, the cause is shown in the output. Fix it and press **Retry failed step**.
+Every step is safe to repeat, so **Start setup** can also run again from the beginning.
+
+When setup is done: **Save node key**, **Save passphrase** (to two different places),
+**Save setup report** (node ID, key ID, versions) and **Open monitor**.
+
+Passwords are used only while setup runs. They travel inside the encrypted SSH session,
+are passed to the server without appearing in command lines or the output, and are not stored.
+
+## Monitor: first use
+
+After **Set up new IceRoot Node** the monitor is ready to use. For a node set up by hand:
 
 1. Fill in **VPS IP / host**, **Port** (22) and **Username** (the user that runs the node).
 2. Press **Set up key login** and enter that user's password once.
@@ -62,8 +103,10 @@ Always read the release notes first: if a release needs extra steps, do those by
 
 | Where | What |
 |---|---|
-| `%APPDATA%\IceRootNodeTool\config.json` | Address, port, username, key path |
+| `%APPDATA%\IceRootNodeTool\config.json` | Address, port, username, key path (no passwords) |
 | `%APPDATA%\IceRootNodeTool\known_hosts` | Trusted server keys |
 | `%USERPROFILE%\.ssh\iceroot_node_ed25519` | The tool's private SSH key (keep it private) |
 
 The same key also works in Termius: import `iceroot_node_ed25519` as a key and attach it to the host.
+
+The start screen shows a note when a newer version of this tool is published on GitHub.

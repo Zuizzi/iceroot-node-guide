@@ -23,6 +23,12 @@ GENESIS = "355df584875be7a1f2d5c581afc3e6cb161e70fc9ea114922336139c16a9f454"
 CHAIN_ID = 17668
 HERE = Path(__file__).resolve().parent
 
+# Where release files are downloaded from (tests point this at a local server).
+DOWNLOAD_BASE = "https://github.com/" + "iceroot-network/heartwood-core" + "/releases/download"
+
+# Prepended to every remote script (empty in normal use; tests point PATH at stand-ins).
+EXTRA_PRE = ""
+
 # Every remote command starts with this, so systemctl --user and heartwood work over SSH.
 PRE = ('export XDG_RUNTIME_DIR="/run/user/$(id -u)"; '
        'export PATH="$HOME/.local/bin:$PATH"; UNIT=' + UNIT + '; ')
@@ -157,7 +163,7 @@ class Node:
         if timeout:
             chan.settimeout(timeout)
         chan.exec_command("bash -s")
-        chan.sendall(((PRE if env_pre else "") + "\n" + script + "\n").encode())
+        chan.sendall((EXTRA_PRE + (PRE if env_pre else "") + "\n" + script + "\n").encode())
         chan.shutdown_write()
         buf, out = b"", []
 
@@ -307,7 +313,7 @@ UPGRADE = r"""set -euo pipefail
 VER=__VER__
 BACKUP_DB=__BACKUP__
 FPR=__FPR__
-BASE="https://github.com/iceroot-network/heartwood-core/releases/download/$VER"
+BASE="__BASE__/$VER"
 FILE="heartwood-$VER-x86_64-unknown-linux-gnu.tar.gz"
 D="$(mktemp -d "$HOME/heartwood-upgrade.XXXXXX")"
 trap 'cd "$HOME"; rm -rf "$D"' EXIT
@@ -356,7 +362,8 @@ def upgrade_script(tag: str, backup_db: bool) -> str:
     if not re.fullmatch(r"v?[0-9A-Za-z.\-]+", tag):
         raise ValueError("Unexpected release tag: " + tag)
     return (UPGRADE.replace("__VER__", shlex.quote(tag))
-            .replace("__BACKUP__", "1" if backup_db else "0").replace("__FPR__", SIGNING_FPR))
+            .replace("__BACKUP__", "1" if backup_db else "0").replace("__FPR__", SIGNING_FPR)
+            .replace("__BASE__", DOWNLOAD_BASE))
 
 
 def health_script_text() -> str:

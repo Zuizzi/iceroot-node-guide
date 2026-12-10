@@ -10,7 +10,7 @@ Run an IceRoot heartwood **testnet relay** on a fresh Ubuntu 24.04 VPS.
 |---|---|
 | **Web guide** | https://zuizzi.github.io/iceroot-node-guide/ (enter your username and VPS IP once, then copy each command in order) |
 | **PDF guide** | [IceRoot-Testnet-Node-Guide.pdf](IceRoot-Testnet-Node-Guide.pdf) |
-| **Windows tool** | [IceRoot-Node-Tool.zip](https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool.zip) (control panel: status, health check, logs, verified upgrades, Ubuntu updates, key backup, database reset) |
+| **Windows tool** | [IceRoot-Node-Tool.zip](https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool.zip) (**Set up new IceRoot Node**: fresh VPS to verified relay automatically; **Monitor IceRoot Node**: status, health check, logs, verified upgrades, Ubuntu updates, key backup, database reset) |
 
 ## What the guide covers
 
