@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4
+
+- IceRoot Validator section (third tile on the start screen): sync proof with the five checks the team
+  makes (genesis, chain ID, synced, height against peers, P2P port reachable from outside), doctor with the
+  onboarding profile, validator status lookup (registration, seat, rank, vote weight, attestation).
+- Ready-to-copy Discord application filled with the account address, node address, P2P port and the sync
+  proof; forger setup commands, upgrade order and key rules as copyable views.
+- Next-steps checklist from relay to mainnet binding; steps tick themselves where the tool can check them.
+- Theme switch recolours the window in place; connections, live logs and open windows stay as they are.
+
 ## 1.3
 
 - Windows installer (IceRoot-Node-Tool-Setup.exe) with Python included: per-user install without

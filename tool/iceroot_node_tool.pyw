@@ -3,6 +3,7 @@
 Unofficial community tool by Zuizzi. Not affiliated with or endorsed by IceRoot.
 """
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -24,7 +25,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "1.3"
+VERSION = "1.4"
 TOOL_REPO = "Zuizzi/iceroot-node-guide"
 THEMES = {
     "light": {  # Axiom style, lighter and bluer
@@ -130,22 +131,25 @@ class App(tk.Tk):
         foot.pack(side="bottom", fill="x")
         ttk.Label(foot, text=f"v{VERSION}  |  Unofficial community tool by Zuizzi, not affiliated with or "
                   f"endorsed by IceRoot", foreground=C["mute"], font=(FONT[0], 8)).pack(side="left")
+        self.theme_labels = {}
         for label in ("Dark", "Light", "System"):
             key = label.lower()
             on = self.cfg.get("theme", "system") == key
             lab = tk.Label(foot, text=label, bg=C["bg"], fg=C["accent"] if on else C["mute"], cursor="hand2",
                            font=(FONT[0], 8, "bold" if on else "normal"))
             lab.pack(side="right", padx=(6, 0))
+            self.theme_labels[key] = lab
             lab.bind("<Button-1>", lambda _e, k=key: self.set_theme(k))
         ttk.Label(foot, text="Theme:", foreground=C["mute"], font=(FONT[0], 8)).pack(side="right", padx=(18, 0))
         for label, url in (("docs.iceroot.com", "https://docs.iceroot.com/"), ("iceroot.com", "https://iceroot.com/")):
             lab = tk.Label(foot, text=label, bg=C["bg"], fg=C["accent"], cursor="hand2", font=(FONT[0], 8, "underline"))
             lab.pack(side="right", padx=(10, 0))
             lab.bind("<Button-1>", lambda _e, u=url: webbrowser.open(u))
-        self.screens = {n: ttk.Frame(self) for n in ("home", "monitor", "setup")}
+        self.screens = {n: ttk.Frame(self) for n in ("home", "monitor", "setup", "validator")}
         self._build_home(self.screens["home"])
         self._build(self.screens["monitor"])
         self._build_setup(self.screens["setup"])
+        self._build_validator(self.screens["validator"])
         self.after(60, self._title_bar)
 
     def _title_bar(self):
@@ -162,44 +166,61 @@ class App(tk.Tk):
             pass
 
     def set_theme(self, choice):
-        if self.setup_running:
-            messagebox.showinfo("Theme", "Change the theme after setup has finished.", parent=self)
-            return
-        out = self.out.get("1.0", "end-1c")
-        sout = self.sout.get("1.0", "end-1c")
-        form = {k: v.get() for k, v in self.sv.items()}
-        harden = self.v_harden.get()
-        task = self.l_stask.cget("text")
-        result = (self.l_result.cget("text"), self.l_result.cget("foreground"))
+        """Switch theme in place: restyle and recolour every widget; nothing is rebuilt or disconnected."""
+        old = dict(C)
         self.cfg["theme"] = choice
         ops.save_config(self.cfg)
         self.theme = use_theme(choice)
-        self._build_all()
-        for ln in out.split("\n"):
-            self._write(ln)
-        for ln in sout.split("\n") if sout else []:
-            self._swrite(ln)
-        for k, v in form.items():
-            self.sv[k].set(v)
-        self.v_harden.set(harden)
-        self.l_stask.config(text=task)
-        if self.engine:
-            names = [t for _i, t, _f in self.engine.steps]
-            for i, (f, ic, lb) in enumerate(self.step_rows):
-                if i < len(names):
-                    lb.config(text=names[i])
-                    f.pack(anchor="w", fill="x")
-                else:
-                    f.pack_forget()
-            self.l_result.config(text=result[0], foreground=C["ok"] if result[0] else C["ink"])
-        for i, st in self.step_states.items():
-            if i < len(self.step_rows):
-                self._step_state(i, st)
-        self._setup_buttons()
-        self.show(self.cur_screen)
-        if self.last_status:
-            self._show_status(self.last_status)
+        rev = {}
+        for k, v in old.items():
+            rev.setdefault(v.lower(), k)
+        self._style()
+        self._recolor(self, rev)
+        for key, lab in self.theme_labels.items():
+            on = self.cfg["theme"] == key
+            lab.config(fg=C["accent"] if on else C["mute"], font=(FONT[0], 8, "bold" if on else "normal"))
+        for w in self.winfo_children():
+            if isinstance(w, HistoryWindow):
+                w.draw()
+        self._title_bar()
         self._update_tray_icon()
+
+    COLOR_OPTS = ("background", "foreground", "bg", "fg", "highlightbackground", "highlightcolor",
+                  "insertbackground", "selectbackground", "selectforeground", "activebackground",
+                  "activeforeground", "disabledforeground", "troughcolor")
+
+    def _recolor(self, w, rev):
+        def new(val):
+            k = rev.get(str(val).lower())
+            return C[k] if k else None
+        for opt in self.COLOR_OPTS:
+            try:
+                val = w.cget(opt)
+            except (tk.TclError, AttributeError, ValueError):
+                continue
+            nv = new(val) if val not in ("", None) else None
+            if nv:
+                try:
+                    w.configure(**{opt: nv})
+                except tk.TclError:
+                    pass
+        if isinstance(w, tk.Canvas):
+            for item in w.find_all():
+                for opt in ("fill", "outline"):
+                    try:
+                        nv = new(w.itemcget(item, opt))
+                    except tk.TclError:
+                        continue
+                    if nv:
+                        w.itemconfigure(item, **{opt: nv})
+        if isinstance(w, tk.Text):
+            for tag in w.tag_names():
+                for opt in ("foreground", "background"):
+                    nv = new(w.tag_cget(tag, opt))
+                    if nv:
+                        w.tag_configure(tag, **{opt: nv})
+        for child in w.winfo_children():
+            self._recolor(child, rev)
 
     def show(self, name):
         self.cur_screen = name
@@ -207,6 +228,10 @@ class App(tk.Tk):
             if n != name:
                 f.pack_forget()
         self.screens[name].pack(fill="both", expand=True)
+        if name == "validator":
+            self.cb_vnode["values"] = [watch.node_name(n) for n in self.cfg["nodes"]]
+            if not self.vv["node"].get() and self.cfg.get("current"):
+                self.vv["node"].set(self.cfg["current"])
         if name == "monitor":
             self.v_host.set(self.cfg.get("host", ""))
             self.v_port.set(str(self.cfg.get("port", 22)))
@@ -839,17 +864,20 @@ class App(tk.Tk):
                   foreground=C["mute"], font=(FONT[0], 11)).pack(anchor="w", pady=(2, 26))
         row = ttk.Frame(wrap)
         row.pack(fill="x")
-        row.columnconfigure(0, weight=1, uniform="t")
-        row.columnconfigure(1, weight=1, uniform="t")
+        for i in range(3):
+            row.columnconfigure(i, weight=1, uniform="t")
         self._tile(row, 0, "setup", "Set up new IceRoot Node",
-                   "Turns a fresh Ubuntu 24.04 VPS into a running, verified relay: updates, user, "
-                   "firewall, download with signature check, node key, service and health check. "
-                   "About 10 minutes, no typing in a terminal.",
+                   "Fresh Ubuntu 24.04 VPS to a running, verified relay: updates, user, firewall, "
+                   "signed download, node key, service and health check. About 10 minutes.",
                    "Start setup", lambda: self.show("setup"))
         self._tile(row, 1, "monitor", "Monitor IceRoot Node",
-                   "Status, sync and peers at a glance. Health check, live logs, restart, verified "
-                   "upgrades, Ubuntu updates, key backup and database reset.",
+                   "Status, sync and peers at a glance. Health check, live logs, alerts, history, "
+                   "verified upgrades, Ubuntu updates and key backup.",
                    "Open monitor", lambda: self.show("monitor"))
+        self._tile(row, 2, "validator", "IceRoot Validator",
+                   "Sync proof, a ready-to-copy Discord application, validator status, next steps "
+                   "and forger commands filled in for you.",
+                   "Open validator", lambda: self.show("validator"))
         self.l_last = ttk.Label(wrap, text="", foreground=C["mute"])
         self.l_last.pack(anchor="w", pady=(22, 0))
         if self.cfg.get("host") and self.cfg.get("user"):
@@ -872,7 +900,7 @@ class App(tk.Tk):
 
     def _tile(self, parent, col, kind, title, text, button, cmd):
         outer = tk.Frame(parent, bg=C["rule"], padx=1, pady=1, cursor="hand2")
-        outer.grid(row=0, column=col, sticky="nsew", padx=(0, 18) if col == 0 else (0, 0))
+        outer.grid(row=0, column=col, sticky="nsew", padx=(0, 0) if col == 2 else (0, 16))
         t = tk.Frame(outer, bg=C["panel"], padx=24, pady=22)
         t.pack(fill="both", expand=True)
         cv = tk.Canvas(t, width=56, height=56, bg=C["panel"], highlightthickness=0)
@@ -881,11 +909,14 @@ class App(tk.Tk):
             cv.create_oval(4, 4, 52, 52, outline=C["accent"], width=3)
             cv.create_line(28, 16, 28, 40, fill=C["accent"], width=4)
             cv.create_line(16, 28, 40, 28, fill=C["accent"], width=4)
+        elif kind == "validator":
+            cv.create_polygon(28, 4, 50, 12, 50, 28, 28, 52, 6, 28, 6, 12, outline=C["accent"], fill="", width=3)
+            cv.create_line(17, 28, 25, 36, 39, 20, fill=C["ok"], width=4)
         else:
             cv.create_rectangle(4, 8, 52, 48, outline=C["accent"], width=3)
             cv.create_line(10, 32, 19, 32, 24, 18, 31, 40, 36, 28, 46, 28, fill=C["ok"], width=3)
         ttk.Label(t, text=title, style="TileT.TLabel").pack(anchor="w", pady=(14, 6))
-        ttk.Label(t, text=text, style="TileD.TLabel", wraplength=420, justify="left").pack(anchor="w")
+        ttk.Label(t, text=text, style="TileD.TLabel", wraplength=300, justify="left").pack(anchor="w")
         b = ttk.Button(t, text=button, style="Accent.TButton", command=cmd)
         b.pack(anchor="w", pady=(18, 0))
 
@@ -1458,6 +1489,356 @@ class App(tk.Tk):
                     pass
             return
         self._quit_all()
+
+    # ------------------------------------------------------------ validator screen
+    V_STEPS = (("synced", "Relay synced and reachable (sync proof)"),
+               ("applied", "Applied on Discord with address and sync proof"),
+               ("funded", "Registration ROOT received (about 250)"),
+               ("registered", "Registered in the Desktop Wallet"),
+               ("forger", "Forger online (attestation shown)"),
+               ("proposal", "Proposal published on the validator portal"),
+               ("contrib", "Contributions logged on the portal"),
+               ("bound", "Mainnet address bound (when it opens)"))
+    V_VIEWS = ("Discord application", "Forger setup commands", "Upgrade order", "Key rules")
+
+    def _build_validator(self, S):
+        vc = self.cfg.setdefault("validator", {})
+        vc.setdefault("checks", {})
+        self.v_proof = None
+        self.v_nodeid = vc.get("node_id", "")
+        top = ttk.Frame(S, padding=(16, 12, 16, 6))
+        top.pack(fill="x")
+        ttk.Button(top, text="< Start", style="Back.TButton", command=lambda: self.show("home")).pack(
+            side="left", padx=(0, 12), pady=(4, 0))
+        ttk.Label(top, text="IceRoot Validator", style="Title.TLabel").pack(side="left")
+        ttk.Label(top, text="public testnet", foreground=C["mute"]).pack(side="left", padx=10, pady=(6, 0))
+        body = ttk.Frame(S, padding=(16, 4, 16, 0))
+        body.pack(fill="both", expand=True)
+
+        left = ttk.Frame(body, style="Panel.TFrame", padding=14)
+        left.pack(side="left", fill="y")
+        ttk.Label(left, text="Your validator", style="H.TLabel").pack(anchor="w")
+        self.vv = {k: tk.StringVar(value=str(vc.get(k, d))) for k, d in
+                   (("node", self.cfg.get("current", "")), ("address", ""), ("name", ""), ("p2p", "17668"))}
+
+        def row(label, key, width=34, hint=None):
+            ttk.Label(left, text=label, style="Mute.TLabel").pack(anchor="w", pady=(6, 1))
+            if key == "node":
+                w = ttk.Combobox(left, textvariable=self.vv[key], state="readonly", width=width - 3,
+                                 values=[watch.node_name(n) for n in self.cfg["nodes"]])
+                self.cb_vnode = w
+            else:
+                w = ttk.Entry(left, textvariable=self.vv[key], width=width)
+            w.pack(anchor="w")
+            if hint:
+                ttk.Label(left, text=hint, style="Hint.TLabel", wraplength=280, justify="left").pack(anchor="w")
+        row("Relay node", "node", hint="A saved node from Monitor.")
+        row("Validator account address", "address",
+            hint="tice1... from the Desktop Wallet. The account key stays in the wallet, never on a server.")
+        r2 = ttk.Frame(left, style="Panel.TFrame")
+        r2.pack(anchor="w", fill="x")
+        for col, (lab, key, w) in enumerate((("Validator name (optional)", "name", 20), ("P2P port", "p2p", 8))):
+            ttk.Label(r2, text=lab, style="Mute.TLabel").grid(row=0, column=col, sticky="w", pady=(6, 1))
+            ttk.Entry(r2, textvariable=self.vv[key], width=w).grid(row=1, column=col, sticky="w", padx=(0, 10))
+        ttk.Label(left, text="Name: 1 to 20 lowercase letters a-z.", style="Hint.TLabel").pack(anchor="w")
+        for k, var in self.vv.items():
+            var.trace_add("write", lambda *_a, k=k: self._v_changed(k))
+
+        bf = ttk.Frame(left, style="Panel.TFrame")
+        bf.pack(anchor="w", fill="x", pady=(12, 0))
+        self.v_buttons = []
+        for i, (text, cmd, style) in enumerate((("Check sync proof", self.v_sync_proof, "Accent.TButton"),
+                                                 ("Doctor (onboarding)", self.v_doctor, "TButton"),
+                                                 ("Validator status", self.v_status, "TButton"))):
+            b = ttk.Button(bf, text=text, command=cmd, style=style, width=17 if i else 34)
+            b.grid(row=0 if i == 0 else 1, column=0 if i < 2 else 1, columnspan=2 if i == 0 else 1,
+                   sticky="w", pady=2, padx=(0, 6) if i == 1 else 0)
+            self.v_buttons.append(b)
+
+        ttk.Label(left, text="Next steps", style="H.TLabel").pack(anchor="w", pady=(14, 2))
+        self.v_checks = {}
+        for key, text in self.V_STEPS:
+            var = tk.BooleanVar(value=bool(vc["checks"].get(key)))
+            ttk.Checkbutton(left, text=text, variable=var,
+                            command=lambda k=key, v=var: self._v_check(k, v.get())).pack(anchor="w")
+            self.v_checks[key] = var
+        links = ttk.Frame(left, style="Panel.TFrame")
+        links.pack(anchor="w", pady=(12, 0))
+        for i, (text, url) in enumerate((("Discord", "https://discord.gg/aXBJrTGyZH"),
+                                         ("Validator docs", "https://docs.iceroot.com/network/validators/"),
+                                         ("Hardening", "https://docs.iceroot.com/validators/hardening/"),
+                                         ("Portal", "https://validators.iceroot.com/"),
+                                         ("Explorer", "https://scan.iceroot.com/?net=testnet"))):
+            lab = tk.Label(links, text=text, bg=C["panel"], fg=C["accent"], cursor="hand2",
+                           font=(FONT[0], 9, "underline"))
+            lab.grid(row=i // 3, column=i % 3, sticky="w", padx=(0, 12))
+            lab.bind("<Button-1>", lambda _e, u=url: webbrowser.open(u))
+
+        right = ttk.Frame(body)
+        right.pack(side="left", fill="both", expand=True, padx=(10, 0))
+        head = ttk.Frame(right)
+        head.pack(fill="x")
+        ttk.Label(head, text="Show").pack(side="left")
+        self.v_view = tk.StringVar(value=self.V_VIEWS[0])
+        cbv = ttk.Combobox(head, textvariable=self.v_view, values=self.V_VIEWS, state="readonly", width=24)
+        cbv.pack(side="left", padx=6)
+        cbv.bind("<<ComboboxSelected>>", lambda _e: self._v_render())
+        ttk.Button(head, text="Open Discord", command=lambda: webbrowser.open("https://discord.gg/aXBJrTGyZH")).pack(
+            side="right")
+        ttk.Button(head, text="Copy", style="Accent.TButton", command=self.v_copy).pack(side="right", padx=6)
+        tf = ttk.Frame(right)
+        tf.pack(fill="x", pady=(6, 0))
+        self.v_text = tk.Text(tf, height=16, bg=C["field"], fg=C["ink"], insertbackground=C["ink"],
+                              font=MONO, relief="solid", bd=1, wrap="word", padx=10, pady=8,
+                              highlightthickness=0)
+        vsb = ttk.Scrollbar(tf, command=self.v_text.yview)
+        self.v_text.configure(yscrollcommand=vsb.set)
+        vsb.pack(side="right", fill="y")
+        self.v_text.pack(side="left", fill="x", expand=True)
+        self.v_text.bind("<Key>", lambda e: None if (e.state & 4 and e.keysym.lower() in ("c", "a")) else "break")
+        self.l_vtask = ttk.Label(right, text="Ready", foreground=C["mute"])
+        self.l_vtask.pack(anchor="w", pady=(8, 0))
+        self.vout = tk.Text(right, bg=C["term"], fg=C["termink"], font=MONO, relief="flat", wrap="word",
+                            padx=10, pady=8, height=10)
+        self.vout.pack(fill="both", expand=True, pady=(4, 0))
+        for tag, col in (("ok", C["t_ok"]), ("bad", C["t_bad"]), ("warn", C["t_warn"]), ("me", C["t_me"]),
+                         ("dim", C["t_dim"])):
+            self.vout.tag_configure(tag, foreground=col)
+        self._v_render()
+
+    def _v_changed(self, key):
+        vc = self.cfg["validator"]
+        vc[key] = self.vv[key].get().strip()
+        ops.save_config(self.cfg)
+        self._v_render()
+
+    def _v_check(self, key, val):
+        self.cfg["validator"]["checks"][key] = bool(val)
+        ops.save_config(self.cfg)
+
+    def _v_auto(self, key):
+        self.v_checks[key].set(True)
+        self._v_check(key, True)
+
+    def _vlog(self, text, tag=None):
+        def w():
+            low = text.lower()
+            t = tag or ("ok" if "[ ok ]" in low or text.startswith("OK ") else
+                        "bad" if text.startswith("!!") or "[fail]" in low or text.startswith("FAIL") else
+                        "warn" if "[warn]" in low or text.startswith("WARN") else
+                        "me" if text.startswith(">> ") else None)
+            self.vout.insert("end", text + "\n", t or ())
+            self.vout.see("end")
+        self.ui(w)
+
+    def _v_node(self):
+        name = self.vv["node"].get()
+        n = next((x for x in self.cfg["nodes"] if watch.node_name(x) == name), None)
+        if not n:
+            raise ValueError("Pick a saved relay node (save it in Monitor first).")
+        return n
+
+    def _v_task(self, label, fn):
+        if self.busy:
+            return
+        try:
+            n = self._v_node()
+        except ValueError as e:
+            messagebox.showwarning("Validator", str(e), parent=self)
+            return
+        self.busy = True
+        for b in self.v_buttons:
+            b.state(["disabled"])
+        self.l_vtask.config(text=label + "...")
+        self._vlog(f"\n== {label}  {time.strftime('%H:%M:%S')}", "dim")
+
+        def run():
+            node = None
+            try:
+                node = ops.Node(n["host"], n["port"], n["user"], n.get("key") or self.cfg["key"]).connect()
+                fn(n, node)
+            except ops.UnknownHost as e:
+                self._vlog(f"!! Unknown server key for {e.hostname}. Connect once in Monitor to trust it.")
+            except Exception as e:  # noqa: BLE001
+                self._vlog("!! " + (str(e) or e.__class__.__name__))
+            finally:
+                if node:
+                    node.close()
+                self.ui(self._v_done)
+        threading.Thread(target=run, daemon=True).start()
+
+    def _v_done(self):
+        self.busy = False
+        for b in self.v_buttons:
+            b.state(["!disabled"])
+        self.l_vtask.config(text="Ready")
+        self._refresh_buttons()
+
+    SYNC_PROOF_CMD = ("curl -fsS -X POST http://127.0.0.1:17669/api/network/status "
+                      "-H 'content-type: application/json' "
+                      "-d '{\"network_identifier\":{\"blockchain\":\"iceroot\",\"network\":\"testnet\"}}'")
+
+    def v_sync_proof(self):
+        def fn(n, node):
+            rc, out = node.run(self.SYNC_PROOF_CMD)
+            raw = out.strip().splitlines()[-1] if out.strip() else ""
+            try:
+                import json
+                d = json.loads(raw)
+            except ValueError:
+                self._vlog(f"!! The node API did not answer with JSON (exit {rc}): {out[-300:]}")
+                return
+            ss, meta = d.get("sync_status") or {}, d.get("metadata") or {}
+            checks = [
+                ("genesis hash matches", (d.get("genesis_block_identifier") or {}).get("hash") == ops.GENESIS),
+                ("chain id 17668", meta.get("chain_id") == ops.CHAIN_ID),
+                ("synced: true", ss.get("synced") is True),
+                (f"current_index {ss.get('current_index')} >= target_index {ss.get('target_index')}",
+                 isinstance(ss.get("current_index"), int) and isinstance(ss.get("target_index"), int)
+                 and ss["current_index"] >= ss["target_index"]),
+            ]
+            port = int(self.vv["p2p"].get() or 17668)
+            import socket
+            try:
+                socket.create_connection((n["host"], port), timeout=6).close()
+                reach = True
+            except OSError:
+                reach = False
+            checks.append((f"P2P port {port} reachable from this PC", reach))
+            rc2, nid = node.run("heartwood config node-key --network testnet --show-node-id "
+                                "--passphrase-file ~/heartwood-node.pass 2>/dev/null | tail -1")
+            nid = nid.strip()
+            for text, ok in checks:
+                self._vlog(("[ OK ] " if ok else "[FAIL] ") + text)
+            if re.fullmatch(r"[0-9a-f]{64}", nid):
+                self.v_nodeid = nid
+                self.cfg["validator"]["node_id"] = nid
+                self._vlog(f"   node ID {nid}", "dim")
+            self.v_proof = {"raw": raw, "time": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
+                            "version": meta.get("software_version") or "", "ok": all(c[1] for c in checks)}
+            if self.v_proof["ok"]:
+                self._vlog(">> Sync proof valid. The Discord application on the right is ready to copy.", "ok")
+                self.ui(self._v_auto, "synced")
+            else:
+                self._vlog("!! Not valid yet. Fix the failing lines (wait for sync, open the P2P port), then check again.")
+            self.ui(self._v_render)
+        self._v_task("Sync proof", fn)
+
+    def v_doctor(self):
+        def fn(n, node):
+            rc, _ = node.run("heartwood doctor --network testnet --profile onboarding", on_line=self._vlog)
+            self._vlog(f">> doctor finished (exit {rc})", "ok" if rc == 0 else "warn")
+            self._vlog("   UNKNOWN on some checks, and WARN for an API on loopback only, are expected.", "dim")
+        self._v_task("Doctor, onboarding profile", fn)
+
+    def v_status(self):
+        addr, name = self.vv["address"].get().strip(), self.vv["name"].get().strip().lower()
+        if not addr and not name:
+            messagebox.showwarning("Validator", "Fill in the validator account address (or name) first.", parent=self)
+            return
+
+        def fn(n, node):
+            import json
+            body = '{"network_identifier":{"blockchain":"iceroot","network":"testnet"},"limit":1000}'
+            rc, out = node.run("curl -fsS -X POST http://127.0.0.1:17669/api/validator/list "
+                               f"-H 'content-type: application/json' -d '{body}'")
+            try:
+                d = json.loads(out.strip().splitlines()[-1])
+            except (ValueError, IndexError):
+                self._vlog(f"!! No answer from /validator/list (exit {rc}). Blocks start 11 Dec 2026 18:00 UTC.")
+                return
+            items = d.get("validators") or d.get("list") or d.get("items") or (d if isinstance(d, list) else [])
+            self._vlog(f"   {len(items)} validators registered on the testnet", "dim")
+            me = next((v for v in items if v.get("address") == addr or (name and v.get("name") == name)), None)
+            if not me:
+                self._vlog("   Your validator is not registered yet. After the team sends the registration ROOT, "
+                           "register it in the Desktop Wallet.", "warn")
+                return
+            rk = me.get("ranking") or {}
+            w = int(rk.get("vote_weight") or 0) / 1e18
+            self._vlog(f"[ OK ] registered as '{me.get('name')}' at height {me.get('registration_height')}, "
+                       f"status {me.get('status')}")
+            self._vlog(f"   round {rk.get('round')}: {'SEATED, rank ' + str(rk.get('rank')) if rk.get('seated') else 'not seated'}"
+                       f", vote weight {w:,.2f} ROOT from {rk.get('voters', 0)} voters")
+            keys = me.get("keys") or {}
+            for k in ("consensus", "node"):
+                if k in keys:
+                    self._vlog(f"   {k} key {keys[k].get('key_id', '')[:16]}... since height {keys[k].get('since_height')}", "dim")
+            if me.get("attestation"):
+                self._vlog(f"[ OK ] online: forger attested in round {me['attestation'].get('round')}")
+                self.ui(self._v_auto, "forger")
+            else:
+                self._vlog("   no attestation yet: the forger is not online (or not seated this round)", "warn")
+            self.ui(self._v_auto, "registered")
+        self._v_task("Validator status", fn)
+
+    def _v_render(self):
+        if not hasattr(self, "v_text"):
+            return
+        view = self.v_view.get()
+        n = next((x for x in self.cfg["nodes"] if watch.node_name(x) == self.vv["node"].get()), None)
+        host = n["host"] if n else "<node public address>"
+        addr = self.vv["address"].get().strip() or "<validator account address tice1...>"
+        name = self.vv["name"].get().strip()
+        port = self.vv["p2p"].get().strip() or "17668"
+        nid = self.v_nodeid or "<relay node id>"
+        if view == self.V_VIEWS[0]:
+            p = self.v_proof
+            proof = (f"Sync proof ({p['time']}):\n{p['raw']}" if p else
+                     "Sync proof: press Check sync proof, it is filled in here.")
+            text = (f"IceRoot public testnet - validator application\n\n"
+                    f"Validator account address: {addr}\n"
+                    + (f"Validator name: {name}\n" if name else "")
+                    + f"Node public address: {host}\nP2P port: {port}\n"
+                    + (f"Node software: heartwood {p['version']}\n" if p and p.get("version") else "")
+                    + f"\n{proof}\n")
+        elif view == self.V_VIEWS[1]:
+            text = (f"# Forger setup (public testnet). Take exact commands from the release you install.\n"
+                    f"# The consensus key lives only on the forger host, on exactly one forger.\n\n"
+                    f"# 1. On the forger host, in the private (chmod 700) config directory:\n"
+                    f"heartwood key new consensus-1.key\n"
+                    f"heartwood config forger --address {addr} --consensus-keystore consensus-1.key\n"
+                    f"# check: the printed key id = the consensus key id in /validator/list\n\n"
+                    f"# 2. Forger app.json, heartwood-forger entry, \"relays\" (1 to 3, plain IPs):\n"
+                    f"#    {{ \"ip\": \"<relay private IP>\", \"port\": {port}, \"nodeId\": \"{nid}\" }}\n"
+                    f"# 3. Relay app.json: add the forger's IP to \"remoteAccess\" (exact IPs, no host names)\n"
+                    f"#    Link forger and relay over a private tunnel (WireGuard).\n\n"
+                    f"# 4. First start only (writes the signing record):\n"
+                    f"heartwood forger run --never-signed {addr}\n\n"
+                    f"# 5. Then run it as a service and check it:\n"
+                    f"heartwood forger start --network testnet --passphrase-file ~/forger.pass\n"
+                    f"heartwood forger status --network testnet\n"
+                    f"heartwood forger log --network testnet --lines 5\n"
+                    f"heartwood doctor --network testnet\n")
+        elif view == self.V_VIEWS[2]:
+            text = ("# Upgrade order for a validator (never skip the order)\n"
+                    "heartwood forger stop --network testnet            # 1. forger first\n"
+                    "systemctl --user stop heartwood-testnet-relay.service   # 2. then the relay\n"
+                    "# 3. replace the binary (verify GPG signature and SHA-256 in two places)\n"
+                    "systemctl --user start heartwood-testnet-relay.service  # 4. start the relay\n"
+                    + self.SYNC_PROOF_CMD + "   # 5. wait for synced: true\n"
+                    "heartwood forger start --network testnet --passphrase-file ~/forger.pass   # 6. forger last\n\n"
+                    "# Install releases before their activation height. Missed slots are not punished;\n"
+                    "# two forgers with one key are (jail + withheld rewards).\n")
+        else:
+            text = ("Key rules (from the IceRoot validator docs)\n\n"
+                    "- Account key: in the wallet only, never on a server. Consider a second key or multisig.\n"
+                    "- Consensus key: on exactly one forger. Never start a standby forger with the same key.\n"
+                    "- Node key: on the relay only (or the private relay behind sentries).\n"
+                    "- Signing record: moves with the consensus key. Never restore it from a backup,\n"
+                    "  never delete or edit it to get past a refusal.\n"
+                    "- Key files, validators.json and node-key.json readable only by the node's user.\n"
+                    "- One validator per operator: more than one loses the mainnet seat, no exception.\n"
+                    "- Node API (17669) and indexer (17670) never open to the internet.\n")
+        self.v_text.delete("1.0", "end")
+        self.v_text.insert("1.0", text)
+
+    def v_copy(self):
+        text = self.v_text.get("1.0", "end-1c")
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.update()
+        self.l_vtask.config(text=f"Copied: {self.v_view.get()} ({len(text.splitlines())} lines)")
 
     def copy_out(self):
         self.clipboard_clear()

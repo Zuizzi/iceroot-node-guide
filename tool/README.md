@@ -62,6 +62,24 @@ When setup is done: **Save node key**, **Save passphrase** (to two different pla
 Passwords are used only while setup runs. They travel inside the encrypted SSH session,
 are passed to the server without appearing in command lines or the output, and are not stored.
 
+## IceRoot Validator
+
+For applying as a validator on the public testnet and running one afterwards:
+
+- **Check sync proof** runs the official sync proof on your relay and checks what the team checks:
+  genesis hash, chain ID 17668, `synced: true`, height not below its peers, and the P2P port reachable
+  from outside. It also reads the relay's node ID.
+- **Discord application**: the text to paste in the IceRoot Discord, filled with your validator account
+  address, node address, P2P port and the sync proof output. **Copy** puts it on the clipboard.
+- **Doctor (onboarding)** runs `heartwood doctor --network testnet --profile onboarding`.
+- **Validator status** looks up your validator in `/validator/list`: registration, seat, rank, vote weight
+  and whether the forger is online.
+- Other views to copy: **forger setup commands** (filled with your address and node ID), **upgrade order**,
+  **key rules**.
+- **Next steps** checklist, saved on your PC.
+
+The validator account key always stays in the IceRoot Desktop Wallet; the tool never asks for it.
+
 ## Monitor: saved nodes, alerts, history
 
 - **Saved nodes**: every node set up with the tool is saved. Pick one from the list to switch;
