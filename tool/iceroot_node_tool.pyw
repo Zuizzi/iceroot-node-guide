@@ -26,7 +26,22 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "1.5"
+VERSION = "1.6"
+
+
+def _tray_icon_class():
+    """pystray icon that also opens its menu on WM_CONTEXTMENU (keyboard menu key, some Windows 11 shells)."""
+    base = pystray.Icon
+    if not ops.is_windows():
+        return base
+
+    class TrayIcon(base):
+        def _on_notify(self, wparam, lparam):
+            if lparam == 0x007B:  # WM_CONTEXTMENU
+                lparam = 0x0205  # handled like WM_RBUTTONUP
+            return super()._on_notify(wparam, lparam)
+
+    return TrayIcon
 TOOL_REPO = "Zuizzi/iceroot-node-guide"
 THEMES = {
     "light": {  # Axiom style, lighter and bluer
@@ -971,6 +986,11 @@ class App(tk.Tk):
         self.l_badge.pack(side="left", padx=(6, 0), before=self.l_check)
         self.l_foot_update.config(text=f"\u25cf Update {rel['version']} available")
         self.l_foot_update.pack(side="left", padx=(14, 0))
+        if self.tray is not None:
+            try:
+                self.tray.update_menu()
+            except Exception:  # noqa: BLE001
+                pass
         if self.tray is not None and not getattr(self, "_told_update", False):
             self._told_update = True
             try:
@@ -1430,12 +1450,19 @@ class App(tk.Tk):
     def _sync_tray(self):
         want = bool(pystray) and self.cfg["alerts"].get("enabled") and self.cfg["alerts"].get("tray", True)
         if want and self.tray is None:
+            M = pystray.MenuItem
             menu = pystray.Menu(
-                pystray.MenuItem("Open IceRoot Node Tool", lambda *_: self.ui(self._show_window), default=True),
-                pystray.MenuItem("Check now", lambda *_: self.watcher.check_now()),
-                pystray.MenuItem("Quit", lambda *_: self.ui(self._quit_all)))
+                M(f"IceRoot Node Tool {VERSION}", None, enabled=False),
+                M(lambda _i: f"Update to {self.tool_rel['version']}" if self.tool_rel else "Update",
+                  lambda *_: self.ui(self._tray_update), visible=lambda _i: bool(self.tool_rel)),
+                pystray.Menu.SEPARATOR,
+                M("Open IceRoot Node Tool", lambda *_: self.ui(self._show_window), default=True),
+                M("Check nodes now", lambda *_: self.watcher.check_now()),
+                M("Check for updates", lambda *_: self.ui(self._tray_check_update)),
+                pystray.Menu.SEPARATOR,
+                M("Exit", lambda *_: self.ui(self._quit_all)))
             try:
-                self.tray = pystray.Icon("IceRootNodeTool", self._tray_image(), "IceRoot Node Tool", menu)
+                self.tray = _tray_icon_class()("IceRootNodeTool", self._tray_image(), "IceRoot Node Tool", menu)
                 self.tray.run_detached()
             except Exception as e:  # noqa: BLE001
                 self.tray = None
@@ -1461,6 +1488,16 @@ class App(tk.Tk):
         self.deiconify()
         self.lift()
         self.focus_force()
+
+    def _tray_update(self):
+        self._show_window()
+        self.show("home")
+        self.update_tool()
+
+    def _tray_check_update(self):
+        self._show_window()
+        self.show("home")
+        threading.Thread(target=self._t_tool_update, args=(True,), daemon=True).start()
 
     def _startup_file(self):
         appdata = Path(__import__("os").environ.get("APPDATA", ""))
@@ -1559,7 +1596,7 @@ class App(tk.Tk):
             if not self.tray_told:
                 self.tray_told = True
                 try:
-                    self.tray.notify("Still watching your nodes. Right-click the tray icon to quit.",
+                    self.tray.notify("Still watching your nodes. Right-click the tray icon for Exit.",
                                      "IceRoot Node Tool")
                 except Exception:  # noqa: BLE001
                     pass

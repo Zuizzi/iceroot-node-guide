@@ -88,7 +88,9 @@ The validator account key always stays in the IceRoot Desktop Wallet; the tool n
   **Watch with alerts** ticked. Windows notifications appear when the relay stops, the server cannot be
   reached, the chain is wrong, no peers respond, the relay falls behind the network, the disk is almost
   full or a new heartwood release is out, and again when the problem is gone. With **Keep running in
-  the tray**, closing the window keeps the checks going (green or red tray icon; right-click > Quit).
+  the tray**, closing the window keeps the checks going (green or red tray icon).
+  Right-click the tray icon for the version, **Update to X** when one is out, **Open**, **Check nodes now**,
+  **Check for updates** and **Exit**.
   **Start with Windows** starts the tool in the tray at login.
 - **History**: every status check is recorded on your PC. The chart shows relay up/down, node and
   network height and responsive peers for 24 hours, 7 days or 30 days.

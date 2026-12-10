@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6
+
+- Tray menu: version line, Update to X (shown when a new version is out), Open, Check nodes now,
+  Check for updates, Exit.
+- Tray menu also opens on WM_CONTEXTMENU.
+
 ## 1.5
 
 - Built-in updater for the installed version: Update now downloads the new installer from GitHub,
