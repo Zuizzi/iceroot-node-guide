@@ -26,7 +26,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "1.7.1"
+VERSION = "1.8"
 
 
 def _tray_icon_class():
@@ -126,7 +126,8 @@ class App(tk.Tk):
         self.after(100, self._pump)
         self.protocol("WM_DELETE_WINDOW", self._quit)
         self.watcher = watch.Watcher(lambda: self.cfg, self._notify,
-                                     lambda name, d, pr: self.ui(self._watch_status, name, d, pr))
+                                     lambda name, d, pr: self.ui(self._watch_status, name, d, pr),
+                                     on_validator=lambda name, cur, n: self.ui(self._v_watch_result, cur, n))
         self.watcher.start()
         self._sync_tray()
         if "--tray" in sys.argv and self.tray:
@@ -148,6 +149,10 @@ class App(tk.Tk):
         foot.pack(side="bottom", fill="x")
         ttk.Label(foot, text=f"v{VERSION}  |  Unofficial community tool by Zuizzi, not affiliated with or "
                   f"endorsed by IceRoot", foreground=C["mute"], font=(FONT[0], 8)).pack(side="left")
+        lab = tk.Label(foot, text="What's new", bg=C["bg"], fg=C["accent"], cursor="hand2",
+                       font=(FONT[0], 8, "underline"))
+        lab.pack(side="left", padx=(12, 0))
+        lab.bind("<Button-1>", lambda _e: self.whats_new())
         # shown on every screen once a newer version is published
         self.l_foot_update = tk.Label(foot, text="", bg=C["bg"], fg=C["brick"], cursor="hand2",
                                       font=(FONT[0], 8, "bold"))
@@ -916,6 +921,9 @@ class App(tk.Tk):
         self.tool_rel = None
         if "--updated" in sys.argv:
             self.l_update.config(text=f"Updated to IceRoot Node Tool {VERSION}.", foreground=C["ok"])
+            if not getattr(self, "_shown_whats_new", False):
+                self._shown_whats_new = True
+                self.after(600, self.whats_new)
         links = ttk.Frame(wrap)
         links.pack(side="bottom", anchor="w", pady=(0, 4))
         for text, url in (("IceRoot website", "https://iceroot.com/"),
@@ -1493,6 +1501,50 @@ class App(tk.Tk):
         except Exception:  # noqa: BLE001
             pass
 
+    def whats_new(self):
+        """Changes per version, from the CHANGELOG.md that ships with the tool."""
+        try:
+            text = (ops.HERE / "CHANGELOG.md").read_text("utf-8")
+        except OSError:
+            webbrowser.open("https://zuizzi.github.io/iceroot-node-guide/tool/#changes")
+            return
+        for w in self.winfo_children():
+            if isinstance(w, tk.Toplevel) and w.title() == "What's new":
+                w.lift()
+                return
+        win = tk.Toplevel(self)
+        win.title("What's new")
+        win.configure(bg=C["panel"])
+        win.geometry("720x520")
+        win.transient(self)
+        ttk.Label(win, text=f"IceRoot Node Tool {VERSION} - what's new", style="H.TLabel",
+                  padding=(14, 10, 14, 4)).pack(anchor="w")
+        frame = ttk.Frame(win, style="Panel.TFrame", padding=(14, 0, 14, 0))
+        frame.pack(fill="both", expand=True)
+        sb = ttk.Scrollbar(frame)
+        sb.pack(side="right", fill="y")
+        t = tk.Text(frame, wrap="word", bg=C["field"], fg=C["ink"], relief="flat", padx=12, pady=10,
+                    font=(FONT[0], 10), yscrollcommand=sb.set, highlightthickness=0, borderwidth=0)
+        t.pack(fill="both", expand=True)
+        sb.config(command=t.yview)
+        t.tag_configure("h", font=(FONT[0], 11, "bold"), foreground=C["accent"], spacing1=10, spacing3=4)
+        blocks = []  # ("h", text) or ("li", text)
+        for line in text.splitlines():
+            if line.startswith("## "):
+                blocks.append(["h", f"Version {line[3:].strip()}"])
+            elif line.startswith("- "):
+                blocks.append(["li", line[2:].strip()])
+            elif line.startswith("  ") and line.strip() and blocks and blocks[-1][0] == "li":
+                blocks[-1][1] += " " + line.strip()
+        for kind, body in blocks:
+            t.insert("end", (body if kind == "h" else "\u2022 " + body) + "\n", kind)
+        t.tag_configure("li", lmargin1=6, lmargin2=20, spacing3=3)
+        t.config(state="disabled")
+        bar = ttk.Frame(win, style="Panel.TFrame", padding=(14, 8))
+        bar.pack(fill="x")
+        ttk.Button(bar, text="Close", command=win.destroy).pack(side="right")
+        win.bind("<Escape>", lambda _e: win.destroy())
+
     def _show_window(self):
         self.deiconify()
         self.lift()
@@ -1623,7 +1675,10 @@ class App(tk.Tk):
                ("proposal", "Proposal published on the validator portal"),
                ("contrib", "Contributions logged on the portal"),
                ("bound", "Mainnet address bound (when it opens)"))
-    V_VIEWS = ("Discord application", "Validator portal", "Forger setup commands", "Upgrade order", "Key rules")
+    V_VIEWS = ("Discord application", "Validator portal", "Forger setup commands", "Upgrade order", "Key rules",
+               "Key backups")
+    TESTNET_OPEN = 1797012000   # 11 Dec 2026 18:00 UTC, public testnet
+    MAINNET_PLAN = 1801785600   # 5 Feb 2027 00:00 UTC, planned mainnet launch
     PORTAL_URL = "https://validators.iceroot.com/my-validator"
 
     def _build_validator(self, S):
@@ -1637,6 +1692,9 @@ class App(tk.Tk):
             side="left", padx=(0, 12), pady=(4, 0))
         ttk.Label(top, text="IceRoot Validator", style="Title.TLabel").pack(side="left")
         ttk.Label(top, text="public testnet", foreground=C["mute"]).pack(side="left", padx=10, pady=(6, 0))
+        self.l_vclock = ttk.Label(top, text="", foreground=C["accent"])
+        self.l_vclock.pack(side="right", pady=(6, 0))
+        self._v_clock()
         body = ttk.Frame(S, padding=(16, 4, 16, 0))
         body.pack(fill="both", expand=True)
 
@@ -1666,6 +1724,12 @@ class App(tk.Tk):
             ttk.Label(r2, text=lab, style="Mute.TLabel").grid(row=0, column=col, sticky="w", pady=(6, 1))
             ttk.Entry(r2, textvariable=self.vv[key], width=w).grid(row=1, column=col, sticky="w", padx=(0, 10))
         ttk.Label(left, text="Name: 1 to 20 lowercase letters a-z.", style="Hint.TLabel").pack(anchor="w")
+        self.v_vwatch = tk.BooleanVar(value=bool(self.cfg["alerts"].get("validator")))
+        ttk.Checkbutton(left, text="Watch this validator (seat, rank, status, forger)", variable=self.v_vwatch,
+                        command=self._v_watch_toggle).pack(anchor="w", pady=(8, 0))
+        self.l_vwatch = ttk.Label(left, text="", style="Hint.TLabel", wraplength=330, justify="left")
+        self.l_vwatch.pack(anchor="w")
+        self._v_watch_hint()
         for k, var in self.vv.items():
             var.trace_add("write", lambda *_a, k=k: self._v_changed(k))
 
@@ -1693,11 +1757,11 @@ class App(tk.Tk):
                                          ("Validator docs", "https://docs.iceroot.com/network/validators/"),
                                          ("Hardening", "https://docs.iceroot.com/validators/hardening/"),
                                          ("Portal", "https://validators.iceroot.com/my-validator"),
-                                         ("Explorer", "https://scan.iceroot.com/?net=testnet"))):
+                                         ("Explorer", None))):
             lab = tk.Label(links, text=text, bg=C["panel"], fg=C["accent"], cursor="hand2",
                            font=(FONT[0], 9, "underline"))
             lab.grid(row=i // 3, column=i % 3, sticky="w", padx=(0, 12))
-            lab.bind("<Button-1>", lambda _e, u=url: webbrowser.open(u))
+            lab.bind("<Button-1>", lambda _e, u=url: webbrowser.open(u) if u else self._v_explorer())
 
         right = ttk.Frame(body)
         right.pack(side="left", fill="both", expand=True, padx=(10, 0))
@@ -1736,6 +1800,8 @@ class App(tk.Tk):
         vc[key] = self.vv[key].get().strip()
         ops.save_config(self.cfg)
         self._v_render()
+        if hasattr(self, "v_vwatch"):
+            self._v_watch_hint()
 
     def _v_check(self, key, val):
         self.cfg["validator"]["checks"][key] = bool(val)
@@ -1744,6 +1810,81 @@ class App(tk.Tk):
     def _v_auto(self, key):
         self.v_checks[key].set(True)
         self._v_check(key, True)
+
+    def _v_clock(self):
+        """Countdown to the public testnet, then to the planned mainnet launch."""
+        if not hasattr(self, "l_vclock") or not self.l_vclock.winfo_exists():
+            return
+        now = time.time()
+
+        def span(sec):
+            d, rem = divmod(int(sec), 86400)
+            h, m = rem // 3600, rem % 3600 // 60
+            return f"{d} d {h} h" if d else f"{h} h {m} min"
+        if now < self.TESTNET_OPEN:
+            text = f"Public testnet opens in {span(self.TESTNET_OPEN - now)}  (11 Dec 18:00 UTC)"
+        elif now < self.MAINNET_PLAN:
+            text = f"Testnet live  |  mainnet planned for 5 Feb 2027, in {span(self.MAINNET_PLAN - now)}"
+        else:
+            text = "Mainnet launch date reached: check the IceRoot announcements"
+        self.l_vclock.config(text=text)
+        self.after(30_000, self._v_clock)
+
+    def _v_explorer(self):
+        """Open the validator page (by name), the account page (by address) or the testnet explorer."""
+        name, addr = self.vv["name"].get().strip().lower(), self.vv["address"].get().strip()
+        if name:
+            url = f"https://scan.iceroot.com/validator/{name}?net=testnet"
+        elif addr:
+            url = f"https://scan.iceroot.com/account/{addr}?net=testnet"
+        else:
+            url = "https://scan.iceroot.com/?net=testnet"
+        webbrowser.open(url)
+
+    def _v_watch_toggle(self):
+        on = self.v_vwatch.get()
+        self.cfg["alerts"]["validator"] = on
+        vc = self.cfg["validator"]
+        if on:
+            n = next((x for x in self.cfg["nodes"] if watch.node_name(x) == vc.get("node")), None)
+            if n and not n.get("watch"):
+                n["watch"] = True
+                if getattr(self, "v_watch", None) is not None and self._current_node() is n:
+                    self.v_watch.set(True)
+            if not self.cfg["alerts"].get("enabled"):
+                self.cfg["alerts"]["enabled"] = True
+                self._sync_tray()
+        ops.save_config(self.cfg)
+        self._v_watch_hint()
+        if on:
+            self.watcher.check_now()
+
+    def _v_watch_hint(self, text=None):
+        if not hasattr(self, "l_vwatch"):
+            return
+        vc = self.cfg["validator"]
+        if text is None:
+            if not self.v_vwatch.get():
+                text = "Alerts in the tray when the validator registers, gains or loses its seat, " \
+                       "moves 5+ ranks, changes status or the forger stops attesting."
+            elif not vc.get("node"):
+                text = "Pick the relay node above; the check runs on it."
+            elif not (vc.get("address") or vc.get("name")):
+                text = "Fill in the validator account address or name."
+            else:
+                text = f"On: checked with the relay every {self.cfg['alerts'].get('interval', 5)} min."
+        self.l_vwatch.config(text=text)
+
+    def _v_watch_result(self, cur, count):
+        t = time.strftime("%H:%M")
+        if not cur.get("registered"):
+            text = f"{t}: not registered yet ({count} validators on the network)."
+        elif cur.get("seated"):
+            att = "forger attesting" if watch.attesting(cur) else "no current attestation"
+            text = f"{t}: '{cur.get('name')}' seated, rank {cur.get('rank')} (round {cur.get('round')}), {att}."
+        else:
+            text = f"{t}: '{cur.get('name')}' registered, not seated (status {cur.get('status') or '-'})."
+        self._v_watch_hint(text)
 
     def _vlog(self, text, tag=None):
         def w():
@@ -1864,9 +2005,7 @@ class App(tk.Tk):
 
         def fn(n, node):
             import json
-            body = '{"network_identifier":{"blockchain":"iceroot","network":"testnet"},"limit":1000}'
-            rc, out = node.run("curl -fsS -X POST http://127.0.0.1:17669/api/validator/list "
-                               f"-H 'content-type: application/json' -d '{body}'")
+            rc, out = node.run(ops.VALIDATOR_LIST)
             try:
                 d = json.loads(out.strip().splitlines()[-1])
             except (ValueError, IndexError):
@@ -1971,6 +2110,31 @@ class App(tk.Tk):
                     "heartwood forger start --network testnet --passphrase-file ~/forger.pass   # 6. forger last\n\n"
                     "# Install releases before their activation height. Missed slots are not punished;\n"
                     "# two forgers with one key are (jail + withheld rewards).\n")
+        elif view == self.V_VIEWS[5]:
+            text = ("Key backups - what to keep, where, and what never to restore\n\n"
+                    "VALIDATOR ACCOUNT (Desktop Wallet)\n"
+                    "- Recovery phrase on paper, kept offline in a safe place. It controls every account\n"
+                    "  derived from it; there is no reset and a theft is never reversed.\n"
+                    "- Optional: an encrypted wallet file (Save a wallet file) - still needs the password.\n"
+                    "- Type the phrase only into the wallet when restoring. Never into a website, chat,\n"
+                    "  form, this tool or a server.\n\n"
+                    "CONSENSUS KEY (forger host)\n"
+                    "- Keep an offline copy of the encrypted keystore file and its passphrase, separately.\n"
+                    "- It may run on exactly ONE forger. Never start a second forger from a backup while the\n"
+                    "  first one could still sign: two forgers with one key are jailed and lose rewards.\n"
+                    "- The signing record moves together with the key when you move hosts.\n"
+                    "  Never restore the signing record from a backup, never delete or edit it.\n"
+                    "- Lost or exposed: rotate with --next-consensus-keystore (see the validator docs).\n\n"
+                    "RELAY NODE KEY (relay host)\n"
+                    "- A backup is optional: a lost node key is replaced at once\n"
+                    "  (heartwood key new, heartwood config node-key --keystore <file>, restart the relay).\n"
+                    "- After a replacement the node ID changes: update the forger's relays entry.\n\n"
+                    "NO BACKUP NEEDED\n"
+                    "- Chain database and index: rebuilt by syncing. Never restore an old database copy\n"
+                    "  to fix a problem (only the documented upgrade rollback).\n\n"
+                    "STORE BACKUPS\n"
+                    "- Offline (USB stick or paper), at least two places, encrypted where possible.\n"
+                    "- Not in cloud drives, e-mail, chat or screenshots.\n")
         else:
             text = ("Key rules (from the IceRoot validator docs)\n\n"
                     "- Account key: in the wallet only, never on a server. Consider a second key or multisig.\n"

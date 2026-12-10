@@ -258,6 +258,10 @@ def with_password(script: str, password: str) -> str:
 
 # ---------------------------------------------------------------- remote scripts
 
+VALIDATOR_LIST = ("curl -fsS -m 20 -X POST http://127.0.0.1:17669/api/validator/list "
+                  "-H 'content-type: application/json' "
+                  "-d '{\"network_identifier\":{\"blockchain\":\"iceroot\",\"network\":\"testnet\"},\"limit\":1000}'")
+
 STATUS = r"""
 kv() { printf '%s=%s\n' "$1" "$2"; }
 kv active "$(systemctl --user is-active $UNIT 2>/dev/null)"

@@ -60,7 +60,7 @@ jobs:
         shell: pwsh
         run: |
           python -m PyInstaller --noconfirm --clean --windowed --name "IceRoot Node Tool" `
-            --icon tool/icon.ico --add-data "tool/heartwood-health.sh;." --add-data "tool/icon.ico;." `
+            --icon tool/icon.ico --add-data "tool/heartwood-health.sh;." --add-data "tool/icon.ico;." --add-data "tool/CHANGELOG.md;." `
             --collect-submodules pystray --distpath dist --workpath build tool/iceroot_node_tool.pyw
       - name: Self-test the program
         shell: pwsh

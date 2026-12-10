@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8
+
+- Validator watch: tray alerts when the validator registers, gains or loses its seat, moves 5 or more ranks,
+  changes status, or the forger stops attesting for two checks in a row (and when it recovers).
+  Runs with the background checks on the relay picked on the Validator screen; last result shown under the switch.
+- Validator: Explorer link opens the validator page (by name) or the account page (by address).
+- Validator: countdown to the public testnet, then to the planned mainnet date.
+- Validator: Key backups view (wallet recovery phrase, consensus key and signing record, relay node key,
+  what not to restore, where to keep backups).
+- What's new window: footer link, opens after an in-app update.
+
 ## 1.7.1
 
 - Update check every 3 hours while the tool runs, and when the window is opened from the tray after an hour.

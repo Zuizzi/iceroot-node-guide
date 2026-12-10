@@ -1,5 +1,6 @@
 """IceRoot Node Tool - status history, alert rules and the background watcher (no GUI code)."""
 import csv
+import json
 import re
 import threading
 import time
@@ -13,9 +14,12 @@ UNSYNCED_CHECKS = 3       # ... or when the node reports "not synced" this many 
 UNREACHABLE_CHECKS = 2    # alert after this many failed connections in a row
 RELEASE_EVERY = 6 * 3600  # seconds between GitHub release checks
 KEEP_DAYS = 31
+UNATTESTED_CHECKS = 2     # seated validator without a current attestation this many checks in a row
+RANK_STEP = 5             # report a rank change of at least this many places
+BAD_STATUS = ("jailed", "banned", "inactive", "suspended", "removed")
 
 DEFAULT_ALERTS = {"enabled": False, "interval": 5, "behind": True, "disk": True, "release": True,
-                  "disk_pct": 90, "tray": True, "autostart": False}
+                  "disk_pct": 90, "tray": True, "autostart": False, "validator": False}
 
 
 # ---------------------------------------------------------------- node profiles
@@ -171,9 +175,9 @@ def problems(d, st, settings):
     return out
 
 
-TITLES = {"unreachable": "Server unreachable", "down": "Relay stopped", "api": "Relay not answering",
+TITLES = {"forger": "Forger not attesting", "unreachable": "Server unreachable", "down": "Relay stopped", "api": "Relay not answering",
           "chain": "Wrong chain", "behind": "Relay falling behind", "peers": "No peers", "disk": "Disk almost full"}
-RECOVERED = {"unreachable": "Server reachable again", "down": "Relay running again",
+RECOVERED = {"forger": "Forger attesting again", "unreachable": "Server reachable again", "down": "Relay running again",
              "api": "Relay answering again", "chain": "Chain check OK again", "behind": "Relay caught up",
              "peers": "Peers back", "disk": "Disk space OK again"}
 
@@ -190,14 +194,102 @@ def changes(old, new):
     return out
 
 
+# ---------------------------------------------------------------- validator watch
+
+def parse_validator_list(text):
+    """Validators from the /validator/list answer (last JSON line of the output), or None."""
+    for line in reversed((text or "").strip().splitlines()):
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(d, list):
+            return d
+        if isinstance(d, dict):
+            for k in ("validators", "list", "items"):
+                if isinstance(d.get(k), list):
+                    return d[k]
+            return []
+    return None
+
+
+def find_validator(items, address="", name=""):
+    address, name = (address or "").strip(), (name or "").strip().lower()
+    return next((v for v in items or [] if (address and v.get("address") == address)
+                 or (name and v.get("name") == name)), None)
+
+
+def validator_state(me):
+    """Compact state of one /validator/list entry (None = not registered)."""
+    if not me:
+        return {"registered": False}
+    rk = me.get("ranking") or {}
+    att = me.get("attestation") or {}
+    return {"registered": True, "name": me.get("name") or "", "address": me.get("address") or "",
+            "status": me.get("status") or "", "height": me.get("registration_height"),
+            "seated": bool(rk.get("seated")), "rank": _num(rk.get("rank")), "round": _num(rk.get("round")),
+            "weight": (_num(rk.get("vote_weight")) or 0) / 1e18, "voters": _num(rk.get("voters")) or 0,
+            "att_round": _num(att.get("round")) if att else None}
+
+
+def attesting(cur):
+    """True when a seated validator shows an attestation for the current or previous round."""
+    if not cur.get("seated"):
+        return True
+    a, r = cur.get("att_round"), cur.get("round")
+    return a is not None and (r is None or a >= r - 1)
+
+
+def validator_events(prev, cur, st):
+    """Notifications between two validator states, and the current problems ({'forger': text} or {})."""
+    events, probs = [], {}
+    if cur.get("registered") and cur.get("seated"):
+        st["unatt"] = 0 if attesting(cur) else st.get("unatt", 0) + 1
+        if st["unatt"] >= UNATTESTED_CHECKS:
+            probs["forger"] = (f"Seated in round {cur.get('round')} but no attestation for {st['unatt']} checks; "
+                               "check the forger.")
+    else:
+        st["unatt"] = 0
+    if prev is None:  # first look after start: remember, do not report
+        return events, probs
+    if cur.get("registered") and not prev.get("registered"):
+        events.append(("ok", "Validator registered", f"'{cur.get('name')}' at height {cur.get('height')}."))
+    if not cur.get("registered"):
+        return events, probs
+    if prev.get("registered") and cur.get("status") != prev.get("status") and cur.get("status"):
+        bad = cur["status"].lower() in BAD_STATUS
+        events.append(("bad" if bad else "info", "Validator status changed",
+                       f"{prev.get('status') or '-'} -> {cur['status']}."))
+    if cur.get("seated") and not prev.get("seated"):
+        events.append(("ok", "Validator seated", f"Rank {cur.get('rank')} in round {cur.get('round')}."))
+    elif prev.get("seated") and not cur.get("seated"):
+        events.append(("bad", "Validator lost its seat",
+                       f"Round {cur.get('round')}, rank {cur.get('rank')}, vote weight {cur.get('weight', 0):,.2f} ROOT."))
+    elif cur.get("seated") and prev.get("rank") and cur.get("rank") \
+            and abs(cur["rank"] - prev["rank"]) >= RANK_STEP:
+        events.append(("info", "Validator rank changed", f"{prev['rank']} -> {cur['rank']} (round {cur.get('round')})."))
+    return events, probs
+
+
+def validator_target(cfg, node):
+    """(address, name) when this node is the relay picked on the Validator screen and the watch is on."""
+    vc = cfg.get("validator") or {}
+    if not cfg.get("alerts", {}).get("validator") or vc.get("node") != node_name(node):
+        return None
+    addr, name = vc.get("address", "").strip(), vc.get("name", "").strip()
+    return (addr, name) if (addr or name) else None
+
+
 # ---------------------------------------------------------------- background watcher
 
 class Watcher(threading.Thread):
     """Checks every watched node on a timer. notify(node, level, title, text); on_status(node, d)."""
 
-    def __init__(self, get_cfg, notify, on_status=None, latest=ops.latest_release):
+    def __init__(self, get_cfg, notify, on_status=None, latest=ops.latest_release, on_validator=None):
         super().__init__(daemon=True)
         self.get_cfg, self.notify, self.on_status, self.latest = get_cfg, notify, on_status, latest
+        self.on_validator = on_validator
+        self.vstate = {}  # node name -> (time, validator_state) of the last validator check
         self.state = {}
         self.wake = threading.Event()
         self.stop_ev = threading.Event()
@@ -231,16 +323,18 @@ class Watcher(threading.Thread):
                 self.last_release_check = time.time() - RELEASE_EVERY + 1800
         for n in cfg.get("nodes", []):
             if n.get("watch") and not self.stop_ev.is_set():
-                self.check_node(n, al)
+                self.check_node(n, al, validator_target(cfg, n))
 
-    def check_node(self, n, settings):
+    def check_node(self, n, settings, vtarget=None):
         name = node_name(n)
         st = self.state.setdefault(name, {"problems": {}})
-        d = None
+        d = vlist = None
         try:
             node = ops.Node(n["host"], n["port"], n["user"], n["key"]).connect(timeout=12)
             try:
                 d = ops.parse_status(node.run(ops.STATUS, timeout=60)[1])
+                if vtarget and d and d.get("api_ok"):
+                    vlist = parse_validator_list(node.run(ops.VALIDATOR_LIST, timeout=60)[1])
             finally:
                 node.close()
         except ops.UnknownHost:
@@ -249,6 +343,23 @@ class Watcher(threading.Thread):
             d = None
         record(n, d)
         new = problems(d, st, settings)
+        if vtarget:
+            if vlist is None:  # no answer this time: keep the last validator problem
+                if "forger" in st["problems"]:
+                    new["forger"] = st["problems"]["forger"]
+            else:
+                cur = validator_state(find_validator(vlist, *vtarget))
+                prev = st.get("validator")
+                events, vprobs = validator_events(prev, cur, st)
+                st["validator"] = cur
+                new.update(vprobs)
+                self.vstate[name] = (time.time(), cur)
+                for level, title, text in events:
+                    self.notify(name, level, title, text)
+                if self.on_validator:
+                    self.on_validator(name, cur, len(vlist))
+        else:
+            st.pop("validator", None)
         for level, title, text in changes(st["problems"], new):
             self.notify(name, level, title, text)
         st["problems"] = new
