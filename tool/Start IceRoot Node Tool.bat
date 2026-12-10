@@ -1,0 +1,22 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+if exist ".venv\Scripts\pythonw.exe" goto run
+echo First start: preparing the tool (about a minute)...
+where py >nul 2>nul && (py -3 -m venv .venv) || (python -m venv .venv)
+if not exist ".venv\Scripts\python.exe" (
+  echo.
+  echo Python 3 was not found. Install it from https://www.python.org/downloads/
+  echo ^(tick "Add python.exe to PATH"^), then start this file again.
+  pause
+  exit /b 1
+)
+".venv\Scripts\python.exe" -m pip install --quiet --upgrade pip
+".venv\Scripts\python.exe" -m pip install --quiet -r requirements.txt
+if errorlevel 1 (
+  echo Installing paramiko failed. Check the internet connection and try again.
+  pause
+  exit /b 1
+)
+:run
+start "" ".venv\Scripts\pythonw.exe" "%~dp0iceroot_node_tool.pyw"

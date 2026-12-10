@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IceRoot testnet node setup</title>
+<meta name="description" content="Unofficial step-by-step guide to run an IceRoot heartwood testnet relay node on a fresh Ubuntu 24.04 VPS, with one-click copy for every command.">
+<meta property="og:title" content="IceRoot testnet node setup">
+<meta property="og:description" content="Unofficial community guide: fresh Ubuntu 24.04 VPS to a running, verified heartwood testnet relay.">
+<meta property="og:type" content="website">
+<meta name="claude:search" content="A step-by-step setup guide for running an IceRoot heartwood testnet relay node on a fresh Ubuntu 24.04 server. Enter a username and server address once and every command updates; copy each command in order with one click and tick steps off as you go. Laid out like a ruled checklist with a step rail and command cards, ending in a health-check script.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a calm, exact runbook for someone at a terminal
+   IDEA a ruled site-engineer's checklist: numbered stations, tick marks, nothing skipped
+   PICTURE the live checklist itself: your details, the step rail and the current command cards
+   COLOUR stone ground, white sheets, black ink, brick for the next action; night stone-black
+   TYPE Schibsted Grotesk 800 + Schibsted Grotesk; JetBrains Mono for commands
+   LAYOUT band with title + details + progress; rail left, step sheet right; phone: chips over sheet */
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--sheet:light-dark(#fff,#211e1b);--ink:light-dark(#141210,#ece8e2);--mute:light-dark(#5e5852,#a49d95);--rule:light-dark(#d3cec7,#38332e);--brick:light-dark(#c8371e,#ec5b40);--ok:light-dark(#2d7a4c,#66c18c);--code:light-dark(#f4f2ef,#151311);--hl:light-dark(#fde7c2,#4a3410);--hd:light-dark(#141210,#0d0c0b);--hdink:#ece8e2}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+code,pre,input.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--brick);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--hd);color:var(--hdink);padding:28px 0 26px}
+.top h1{font-weight:800;font-size:clamp(30px,4.4vw,46px);line-height:1.05;letter-spacing:-.02em;margin:0 0 6px;text-wrap:balance}
+.top .by{margin:8px 0 0;font-size:13px;color:color-mix(in srgb,var(--hdink) 60%,transparent)}
+.top .by a{color:var(--hdink);margin-left:12px;white-space:nowrap}
+.top .sub{margin:0;color:color-mix(in srgb,var(--hdink) 72%,transparent);max-width:62ch}
+.head{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;align-items:end}
+.me{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 14px}
+.me label{display:block;font-size:13px;font-weight:600;margin-bottom:4px;color:color-mix(in srgb,var(--hdink) 80%,transparent)}
+.me input{width:100%;height:44px;font-size:16px;padding:0 12px;border-radius:6px;border:1px solid color-mix(in srgb,var(--hdink) 35%,transparent);background:color-mix(in srgb,var(--hdink) 8%,var(--hd));color:var(--hdink)}
+.me input.bad{border-color:var(--brick)}
+.me .hint{grid-column:1/-1;font-size:13px;margin:0;color:color-mix(in srgb,var(--hdink) 65%,transparent);min-height:1.4em}
+.sum{margin-top:18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(13em,1fr));gap:2px;border-top:1px solid color-mix(in srgb,var(--hdink) 22%,transparent);padding-top:12px}
+.sum div{font-size:13px;color:color-mix(in srgb,var(--hdink) 65%,transparent)}
+.sum span{display:block;font:600 14px/1.4 "JetBrains Mono",monospace;color:var(--hdink);overflow-wrap:anywhere}
+.bar{height:6px;background:color-mix(in srgb,var(--hdink) 18%,transparent);border-radius:3px;margin-top:16px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--brick);transition:width .3s}
+.prog{font-size:13px;margin-top:6px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:color-mix(in srgb,var(--hdink) 70%,transparent)}
+.prog button{background:none;border:0;color:inherit;text-decoration:underline;padding:0;font-size:13px}
+@media(max-width:820px){.head{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){.me{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header class="top">
+<div class="wrap">
+<div class="head">
+<div>
+<h1>IceRoot testnet node setup</h1>
+<p class="sub">Fresh Ubuntu 24.04 VPS to a running, verified heartwood relay. Fill in your details once: every command below updates, so what you copy is ready to paste.</p>
+<p class="by">Unofficial community guide by Zuizzi. Not affiliated with IceRoot. <a href="IceRoot-Testnet-Node-Guide.pdf">PDF version</a> <a href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool.zip">Windows tool</a> <a href="https://github.com/Zuizzi/iceroot-node-guide">Source on GitHub</a></p>
+</div>
+<form class="me" id="me" autocomplete="off">
+<div><label for="user">Username to create</label><input id="user" class="mono" data-f="user" placeholder="nodeuser" spellcheck="false" autocapitalize="off"></div>
+<div><label for="ip">VPS IP address</label><input id="ip" class="mono" data-f="ip" placeholder="203.0.113.10" spellcheck="false" inputmode="decimal"></div>
+<p class="hint" id="hint">Saved only in this browser. Nobody else viewing this page sees it.</p>
+</form>
+</div>
+<div class="sum" id="sum"></div>
+<div class="bar"><i id="barfill"></i></div>
+<div class="prog"><span id="progtext"></span><span><button type="button" id="mode">Show all steps</button> &nbsp; <button type="button" id="reset">Reset progress</button></span></div>
+</div>
+</header>
+
+<style>
+.main{display:grid;grid-template-columns:270px minmax(0,1fr);gap:28px;padding-block:26px 60px;align-items:start}
+.rail{position:sticky;top:16px;list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
+.rail a{display:grid;grid-template-columns:30px minmax(0,1fr);gap:8px;align-items:center;padding:8px 6px;color:var(--ink);text-decoration:none;border-bottom:1px solid var(--rule);font-size:14.5px;line-height:1.3;min-height:44px}
+.rail .n{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;border:1.5px solid var(--rule);font-variant-numeric:tabular-nums}
+.rail a.done .n{background:var(--ok);border-color:var(--ok);color:var(--sheet);font-size:0}
+.rail a.done .n::after{content:"\2713";font-size:14px}
+.rail a.cur{background:var(--sheet);font-weight:700}
+.rail a.cur .n{border-color:var(--brick);color:var(--brick)}
+.rail a:hover{background:color-mix(in srgb,var(--sheet) 60%,transparent)}
+.rail code{font-family:inherit}
+@media(max-width:820px){.main{grid-template-columns:minmax(0,1fr)}.rail{position:static;display:flex;overflow-x:auto;gap:6px;border:0;padding-bottom:4px;scroll-snap-type:x proximity}.rail li{flex:none;scroll-snap-align:start}.rail a{grid-template-columns:auto;border:1px solid var(--rule);border-radius:22px;padding:6px}.rail .t{display:none}.rail a.cur{border-color:var(--brick)}}
+</style>
+<main class="wrap main">
+<ol class="rail" id="rail">
+<li><a href="#step-0" data-i="0"><span class="n">i</span><span class="t">Before you start</span></a></li>
+<li><a href="#step-1" data-i="1"><span class="n">1</span><span class="t">Connect as root in Termius</span></a></li>
+<li><a href="#step-2" data-i="2"><span class="n">2</span><span class="t">Update the system without any prompts</span></a></li>
+<li><a href="#step-3" data-i="3"><span class="n">3</span><span class="t">Create the user, enable linger, set up the firewall</span></a></li>
+<li><a href="#step-4" data-i="4"><span class="n">4</span><span class="t">Connect as <span class="v" data-v="user">nodeuser</span> and check the machine</span></a></li>
+<li><a href="#step-5" data-i="5"><span class="n">5</span><span class="t">Download and verify the release</span></a></li>
+<li><a href="#step-6" data-i="6"><span class="n">6</span><span class="t">Install the heartwood binary</span></a></li>
+<li><a href="#step-7" data-i="7"><span class="n">7</span><span class="t">Configuration, join bundle and seed peers</span></a></li>
+<li><a href="#step-8" data-i="8"><span class="n">8</span><span class="t">Create the node key</span></a></li>
+<li><a href="#step-9" data-i="9"><span class="n">9</span><span class="t">Run the relay as a service</span></a></li>
+<li><a href="#step-10" data-i="10"><span class="n">10</span><span class="t">Confirm the node is on the right chain</span></a></li>
+<li><a href="#step-11" data-i="11"><span class="n">11</span><span class="t">Back up the key and test a reboot</span></a></li>
+<li><a href="#step-12" data-i="12"><span class="n">12</span><span class="t">Health check</span></a></li>
+<li><a href="#step-13" data-i="13"><span class="n">13</span><span class="t">Everyday commands and maintenance</span></a></li>
+</ol>
+
+<style>
+.pane{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:clamp(18px,3vw,34px);margin-bottom:22px}
+body:not(.all) .pane{display:none}
+body:not(.all) .pane.cur{display:block}
+.kicker{margin:0 0 2px;font-size:13px;font-weight:600;color:var(--brick)}
+.pane h2{font-weight:800;font-size:clamp(25px,3vw,34px);line-height:1.08;letter-spacing:-.02em;margin:0 0 16px;text-wrap:balance}
+.pane p,.pane li{max-width:70ch}
+.pane ul{padding-left:1.2em}
+.pane :not(pre)>code{font-size:.88em;background:var(--code);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.v{background:var(--hl);border-radius:3px;padding:0 2px}
+.v.set{background:none;padding:0}
+.cmd{margin:18px 0;border:1px solid var(--rule);border-radius:8px;overflow:hidden;background:var(--code)}
+.cmdbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 6px 6px 14px;border-bottom:1px solid var(--rule);font-size:13px;font-weight:600;color:var(--mute)}
+.copy{min-height:36px;min-width:92px;padding:0 14px;border-radius:6px;border:0;background:var(--brick);color:#fff;font-weight:700;font-size:14px}
+.cmd.copied .copy{background:var(--ok)}
+.cmd.copied .cmdbar span::after{content:" \00b7  copied";color:var(--ok)}
+.cmd pre{margin:0;padding:14px;overflow-x:auto;font-size:13.5px;line-height:1.55;tab-size:2}
+.note{border-left:4px solid var(--ok);background:color-mix(in srgb,var(--ok) 9%,var(--sheet));padding:10px 14px;border-radius:0 8px 8px 0;margin:14px 0;font-size:15px}
+.note b{display:block;font-size:13px;color:var(--ok)}
+.note ul{margin:4px 0 0;padding-left:1.1em}.note p{margin:4px 0 0}
+.note.warn{border-color:var(--brick);background:color-mix(in srgb,var(--brick) 8%,var(--sheet))}.note.warn b{color:var(--brick)}
+.note.tip{border-color:var(--mute);background:color-mix(in srgb,var(--mute) 8%,var(--sheet))}.note.tip b{color:var(--mute)}
+.scroll{overflow-x:auto;margin:14px 0}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th{text-align:left;font-size:13px;color:var(--mute);border-bottom:2px solid var(--ink);padding:6px 10px 6px 0}
+td{border-bottom:1px solid var(--rule);padding:8px 10px 8px 0;vertical-align:top}
+.record{border:2px dashed var(--brick);border-radius:8px;padding:14px;margin:16px 0}
+.record b{display:block}.record p{margin:2px 0 10px;font-size:14px;color:var(--mute)}
+.record label{display:block;font-size:13px;font-weight:600;margin:8px 0 4px}
+.record small{font-weight:400;color:var(--mute)}
+.record input{width:100%;height:44px;font:15px "JetBrains Mono",monospace;padding:0 10px;border:1px solid var(--rule);border-radius:6px;background:var(--code);color:var(--ink)}
+.record input.bad{border-color:var(--brick)}
+.nav{display:flex;justify-content:space-between;gap:12px;margin-top:26px;padding-top:16px;border-top:1px solid var(--rule)}
+.nav button{min-height:44px;padding:0 18px;border-radius:6px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);font-weight:600}
+.nav .next{background:var(--ink);color:var(--sheet);border-color:var(--ink)}
+body.all .nav{display:none}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--sheet);padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100% - 32px)}
+.toast.on{opacity:1}
+@media(max-width:600px){.cmd pre{font-size:12.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--rule)}.stack td{border:0;padding:2px 0}.stack td:first-child{font-weight:700}}
+</style>
+<div id="panes">
+<section class="pane" id="step-0" data-i="0"><p class="kicker">Start here</p><h2>Before you start</h2>
+<p>This guide installs an IceRoot <strong>relay</strong> node. A relay follows the public testnet and checks every block and transaction. It holds a node key but no validator keys and no funds, so it does not validate or earn rewards.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Requirement</th><th>Value</th></tr></thead><tbody><tr><td>OS</td><td>Ubuntu 24.04 LTS, x86-64, fresh install</td></tr><tr><td>CPU / RAM</td><td>4 vCPU / 8 GB (planning estimate)</td></tr><tr><td>Disk</td><td>250 GB local NVMe/SSD, not network storage</td></tr><tr><td>Network</td><td>1 Gbit/s, public IPv4</td></tr><tr><td>Clock</td><td>synchronized (chrony, installed in step 2)</td></tr></tbody></table></div>
+<p><strong>How to use this guide:</strong> run every grey block in order, one block at a time. After each block, compare the result with the <strong>Expect</strong> box. If something differs, stop and fix it before moving on.</p>
+<div class="note tip"><b>Tip</b><p>In Termius, paste with <strong>right-click &gt; Paste</strong> or <strong>Ctrl+Shift+V</strong> (Cmd+V on Mac). If Termius warns about pasting several lines, confirm it.</p></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
+<section class="pane" id="step-1" data-i="1"><p class="kicker">Step 1 of 13</p><h2>Connect as root in Termius</h2>
+<ul><li>Open <strong>Hosts &gt; New Host</strong>.</li><li>Address <code><span class="v" data-v="ip">YOUR_VPS_IP</span></code>, port <code>22</code>, username <code>root</code>, password: the root password from your VPS provider.</li><li>Save, then double-click the host to connect. When asked to trust the host fingerprint, choose <strong>Continue / yes</strong>.</li></ul>
+<p>Optional check that the server is really fresh:</p>
+<div class="cmd" data-id="s1c1"><div class="cmdbar"><span>Command</span><button type="button" class="copy">Copy</button></div><pre><code>lsb_release -ds; uname -m
+awk -F: '$7 ~ /(bash|sh)$/ {print $1}' /etc/passwd
+ls /home; ufw status</code></pre></div>
+<div class="note expect"><b>Expect</b><ul><li><code>Ubuntu 24.04.x LTS</code> and <code>x86_64</code></li><li>only <code>root</code> in the user list, <code>/home</code> empty</li><li><code>Status: inactive</code></li></ul></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
+<section class="pane" id="step-2" data-i="2"><p class="kicker">Step 2 of 13</p><h2>Update the system without any prompts</h2>
+<p>A normal <code>apt upgrade</code> on a fresh VPS can stop and ask questions: the keyboard layout, the console character set (the Cyrillic/Latin question), whether to replace a modified <code>sshd_config</code>, and which services to restart. The settings below answer all of them automatically:</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Setting</th><th>Effect</th></tr></thead><tbody><tr><td>DEBIAN_FRONTEND=noninteractive</td><td>no dialogs; keyboard = US, charset = UTF-8 defaults</td></tr><tr><td>UCF_FORCE_CONFFOLD=1</td><td>keeps your current sshd_config (SSH keeps working)</td></tr><tr><td>--force-confdef / --force-confold</td><td>same for every other changed config file</td></tr><tr><td>NEEDRESTART_MODE=a</td><td>restarts affected services automatically</td></tr></tbody></table></div>
+<div class="cmd" data-id="s2c1"><div class="cmdbar"><span>Command</span><button type="button" class="copy">Copy</button></div><pre><code>export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a UCF_FORCE_CONFFOLD=1
+APT="-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+apt-get update
+apt-get $APT full-upgrade
+apt-get $APT install curl tar jq gnupg chrony ufw netcat-openbsd</code></pre></div>
+<div class="note expect"><b>Expect</b><ul><li>the run finishes and returns to the prompt without asking anything</li><li>the last lines mention <code>chrony</code> being set up</li></ul></div>
+<div class="note tip"><b>Tip</b><p>A kernel update may print a notice that a reboot is needed. That is fine; the reboot happens at the end of step 3.</p></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
+<section class="pane" id="step-3" data-i="3"><p class="kicker">Step 3 of 13</p><h2>Create the user, enable linger, set up the firewall</h2>
+<div class="cmd" data-id="s3c1"><div class="cmdbar"><span>Command 1 of 4</span><button type="button" class="copy">Copy</button></div><pre><code>adduser --gecos "" <span class="v" data-v="user">nodeuser</span></code></pre></div>
+<div class="note expect"><b>Expect</b><ul><li>asks twice for a new password for <span class="v" data-v="user">nodeuser</span>: choose a strong one and save it in your password manager</li></ul></div>
+<div class="cmd" data-id="s3c2"><div class="cmdbar"><span>Command 2 of 4</span><button type="button" class="copy">Copy</button></div><pre><code>usermod -aG sudo <span class="v" data-v="user">nodeuser</span>
+[ -d /root/.ssh ] &amp;&amp; rsync --archive --chown=<span class="v" data-v="user">nodeuser</span>:<span class="v" data-v="user">nodeuser</span> /root/.ssh /home/<span class="v" data-v="user">nodeuser</span>
+loginctl enable-linger <span class="v" data-v="user">nodeuser</span></code></pre></div>
+<p>Linger lets the node keep running when nobody is logged in. Next, the firewall. SSH is allowed <strong>first</strong> so you cannot lock yourself out:</p>
+<div class="cmd" data-id="s3c3"><div class="cmdbar"><span>Command 3 of 4</span><button type="button" class="copy">Copy</button></div><pre><code>ufw allow OpenSSH
+ufw allow 17668/tcp
+ufw --force enable
+ufw status</code></pre></div>
+<div class="note expect"><b>Expect</b><ul><li><code>Status: active</code></li><li><code>OpenSSH</code> ALLOW and <code>17668/tcp</code> ALLOW (plus v6 lines)</li></ul></div>
+<div class="note warn"><b>Caution</b><p>Never open port <strong>17669</strong>. It is the node API and must stay on localhost. If your provider has a cloud firewall, open <strong>17668/TCP</strong> there too.</p></div>
+<div class="cmd" data-id="s3c4"><div class="cmdbar"><span>Command 4 of 4</span><button type="button" class="copy">Copy</button></div><pre><code>reboot</code></pre></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
+<section class="pane" id="step-4" data-i="4"><p class="kicker">Step 4 of 13</p><h2>Connect as <span class="v" data-v="user">nodeuser</span> and check the machine</h2>
+<ul><li>In Termius create a second host: address <code><span class="v" data-v="ip">YOUR_VPS_IP</span></code>, port <code>22</code>, username <code><span class="v" data-v="user">nodeuser</span></code>, the password from step 3.</li><li>Wait about a minute after the reboot, then connect. Use this host from now on, never root.</li></ul>
+<div class="cmd" data-id="s4c1"><div class="cmdbar"><span>Command</span><button type="button" class="copy">Copy</button></div><pre><code>uname -m
+nproc; free -h; df -h ~
+timedatectl show -p NTPSynchronized --value</code></pre></div>
+<div class="note expect"><b>Expect</b><ul><li><code>x86_64</code></li><li>4+ CPUs, about 8 GB RAM, about 250 GB disk</li><li><code>yes</code> on the last line (if <code>no</code>, wait a minute and run it again)</li></ul></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
+<section class="pane" id="step-5" data-i="5"><p class="kicker">Step 5 of 13</p><h2>Download and verify the release</h2>
+<div class="cmd" data-id="s5c1"><div class="cmdbar"><span>Command 1 of 2</span><button type="button" class="copy">Copy</button></div><pre><code>mkdir -p ~/heartwood-dl &amp;&amp; cd ~/heartwood-dl
+VER=v0.1.0-testnet.2
+BASE=https://github.com/iceroot-network/heartwood-core/releases/download/$VER
+FILE=heartwood-$VER-x86_64-unknown-linux-gnu.tar.gz
+curl -fLO "$BASE/$FILE"
+curl -fLO "$BASE/SHA256SUMS"
+curl -fLO "$BASE/SHA256SUMS.asc"
+curl -fLO "$BASE/signing-key.asc"
+curl -fLO "$BASE/join-bundle.tar.gz"</code></pre></div>
+<div class="cmd" data-id="s5c2"><div class="cmdbar"><span>Command 2 of 2</span><button type="button" class="copy">Copy</button></div><pre><code>gpg --import signing-key.asc
+gpg --fingerprint 53D39696212AC109D478F9E1F97F54EADC7EA44B
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS</code></pre></div>
+<div class="note expect"><b>Expect</b><ul><li>fingerprint <code>53D3 9696 212A C109 D478  F9E1 F97F 54EA DC7E A44B</code></li><li><code>Good signature</code> (a "key is not certified" warning is normal)</li><li>both files reported as <code>OK</code></li></ul></div>
+<div class="note warn"><b>Caution</b><p>If the signature or a checksum fails, stop here. Do not install the files.</p></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
+<section class="pane" id="step-6" data-i="6"><p class="kicker">Step 6 of 13</p><h2>Install the heartwood binary</h2>
+<div class="cmd" data-id="s6c1"><div class="cmdbar"><span>Command</span><button type="button" class="copy">Copy</button></div><pre><code>tar -xzf "$FILE"
+cat BUILD-INFO.txt
+mkdir -p ~/.local/bin
+install -m 755 heartwood ~/.local/bin/heartwood
+echo 'export PATH="$HOME/.local/bin:$PATH"' &gt;&gt; ~/.bashrc
+export PATH="$HOME/.local/bin:$PATH"
+heartwood version --verbose</code></pre></div>
+<div class="note expect"><b>Expect</b><ul><li><code>features: none</code> in the version output</li><li>builds that list <code>devnet</code>, <code>difftest</code> or <code>malicious</code> are not for this network</li></ul></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
+<section class="pane" id="step-7" data-i="7"><p class="kicker">Step 7 of 13</p><h2>Configuration, join bundle and seed peers</h2>
+<div class="cmd" data-id="s7c1"><div class="cmdbar"><span>Command 1 of 2</span><button type="button" class="copy">Copy</button></div><pre><code>heartwood config publish --network testnet
+chmod 700 ~/.config/heartwood ~/.config/heartwood/testnet
+install -d -m 700 ~/.config/heartwood/testnet/crypto
+tar -xzf ~/heartwood-dl/join-bundle.tar.gz -C ~/.config/heartwood/testnet/crypto
+cat ~/.config/heartwood/testnet/crypto/exceptions.json</code></pre></div>
+<div class="note expect"><b>Expect</b><ul><li>the last command prints <code>{}</code></li></ul></div>
+<div class="cmd" data-id="s7c2"><div class="cmdbar"><span>Command 2 of 2</span><button type="button" class="copy">Copy</button></div><pre><code>cat &gt; ~/.config/heartwood/testnet/peers.json &lt;&lt;'EOF'
+{
+  "list": [
+    { "ip": "2.31.201.27", "port": 17668,
+      "nodeId": "45924de95710292eecfb5a1df3ff0364c625bb7973f4a24c3a231f2db2ed8575" },
+    { "ip": "2.31.191.43", "port": 17668,
+      "nodeId": "9c2db97363d6cade782193cfbd683ea8d96328c7a4d5b487a712da0109c52fbf" },
+    { "ip": "89.167.66.184", "port": 17668,
+      "nodeId": "d0f5ba377208cb6cde06b22a71ea7c5dca709ed2ce36b13a3a6520d237f1dba3" }
+  ]
+}
+EOF
+jq '.list | length' ~/.config/heartwood/testnet/peers.json</code></pre></div>
+<div class="note expect"><b>Expect</b><ul><li><code>3</code></li></ul></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
+<section class="pane" id="step-8" data-i="8"><p class="kicker">Step 8 of 13</p><h2>Create the node key</h2>
+<div class="cmd" data-id="s8c1"><div class="cmdbar"><span>Command</span><button type="button" class="copy">Copy</button></div><pre><code>(umask 077; head -c 24 /dev/urandom | base64 &gt; ~/heartwood-node.pass)
+cd ~/.config/heartwood/testnet
+heartwood key new node.key --passphrase-file ~/heartwood-node.pass
+heartwood config node-key --network testnet --keystore node.key
+heartwood config node-key --network testnet --show-node-id \
+  --passphrase-file ~/heartwood-node.pass
+cd ~</code></pre></div>
+<div class="note expect"><b>Expect</b><ul><li><code>Wrote the key file node.key</code>, key kind <code>ml-dsa-65</code></li><li><code>Wrote the node key file .../node-key.json</code></li><li>a 64-character node ID on the last line</li></ul></div>
+<div class="record">
+<b>Record your node</b>
+<p>Paste the values step 8 printed. They stay in this browser and appear in the summary at the top.</p>
+<label for="nodeid">Node ID <small>(last line of the output)</small></label>
+<input id="nodeid" data-f="nodeid" spellcheck="false" autocomplete="off" placeholder="64 hex characters">
+<label for="keyid">Key ID <small>(the "key id:" line)</small></label>
+<input id="keyid" data-f="keyid" spellcheck="false" autocomplete="off" placeholder="64 hex characters">
+</div>
+<p>The key holds no funds, but it is your node's identity. The backup is in step 11.</p><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
+<section class="pane" id="step-9" data-i="9"><p class="kicker">Step 9 of 13</p><h2>Run the relay as a service</h2>
+<div class="cmd" data-id="s9c1"><div class="cmdbar"><span>Command 1 of 2</span><button type="button" class="copy">Copy</button></div><pre><code>heartwood service install --role relay --network testnet
+U=~/.config/systemd/user/heartwood-testnet-relay.service
+PF='--passphrase-file=%h/heartwood-node.pass'
+sed -i "s|^\(ExecStart=.* --network=testnet\)\$|\1 $PF|" "$U"
+grep ExecStart "$U"</code></pre></div>
+<div class="note expect"><b>Expect</b><ul><li>the ExecStart line ends with <code>--passphrase-file=%h/heartwood-node.pass</code></li></ul></div>
+<div class="note warn"><b>Caution</b><p>If it does not end that way, the sed pattern did not match. Do not continue; fix the line first.</p></div>
+<div class="cmd" data-id="s9c2"><div class="cmdbar"><span>Command 2 of 2</span><button type="button" class="copy">Copy</button></div><pre><code>loginctl show-user "$USER" -p Linger
+systemctl --user daemon-reload
+systemctl --user enable --now heartwood-testnet-relay.service
+systemctl --user status heartwood-testnet-relay.service --no-pager -l</code></pre></div>
+<div class="note expect"><b>Expect</b><ul><li><code>Linger=yes</code></li><li><code>enabled</code> and <code>active (running)</code></li><li>log lines with <code>Opened a TLS connection</code> to the seed peers</li></ul></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
+<section class="pane" id="step-10" data-i="10"><p class="kicker">Step 10 of 13</p><h2>Confirm the node is on the right chain</h2>
+<div class="cmd" data-id="s10c1"><div class="cmdbar"><span>Command 1 of 2</span><button type="button" class="copy">Copy</button></div><pre><code>curl -fsS -X POST -H 'Content-Type: application/json' \
+  -d '{"network_identifier": {"blockchain": "iceroot", "network": "testnet"}}' \
+  http://127.0.0.1:17669/api/network/status \
+  | jq -c '{sync_status, genesis: .genesis_block_identifier.hash,
+            chain_id: .metadata.chain_id}'</code></pre></div>
+<div class="note expect"><b>Expect</b><ul><li>genesis <code>355df584875be7a1f2d5c581afc3e6cb161e70fc9ea114922336139c16a9f454</code></li><li>chain_id <code>17668</code></li><li><code>synced: true</code> once caught up</li></ul></div>
+<p>If <code>target_index</code> is 0, look for <code>Median Network Height</code> in the logs. When it equals your <code>current_index</code>, the whole testnet is at that height and you are fully synced. When the network grows, <code>current_index</code> climbs on its own.</p>
+<div class="cmd" data-id="s10c2"><div class="cmdbar"><span>Command 2 of 2</span><button type="button" class="copy">Copy</button></div><pre><code>heartwood relay status --network testnet
+heartwood doctor --network testnet
+journalctl --user -u heartwood-testnet-relay.service -n 40 --no-pager</code></pre></div>
+<div class="note expect"><b>Expect</b><ul><li><code>N of N peers on the network are responsive</code></li><li><code>Accepted a TLS connection from ...</code> lines from peers outside the seed list, which proves port 17668 is reachable from the internet</li><li>UNKNOWN on some peer checks in <code>doctor</code> is expected</li></ul></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
+<section class="pane" id="step-11" data-i="11"><p class="kicker">Step 11 of 13</p><h2>Back up the key and test a reboot</h2>
+<ul><li>In Termius open <strong>SFTP</strong> and choose the <strong><span class="v" data-v="user">nodeuser</span></strong> host.</li><li>Turn on <strong>show hidden files</strong> (<code>.config</code> is hidden).</li><li>Download <code>~/.config/heartwood/testnet/node.key</code> and <code>~/heartwood-node.pass</code>.</li><li>Store the two files in <strong>different</strong> places (e.g. password manager + encrypted drive).</li></ul>
+<div class="cmd" data-id="s11c1"><div class="cmdbar"><span>Command 1 of 2</span><button type="button" class="copy">Copy</button></div><pre><code>rm -rf ~/heartwood-dl
+sudo reboot</code></pre></div>
+<p>Reconnect after a minute:</p>
+<div class="cmd" data-id="s11c2"><div class="cmdbar"><span>Command 2 of 2</span><button type="button" class="copy">Copy</button></div><pre><code>systemctl --user status heartwood-testnet-relay.service --no-pager -l</code></pre></div>
+<div class="note expect"><b>Expect</b><ul><li><code>active (running)</code> without you starting anything</li><li><code>Blockchain 100% in sync</code> in the log lines</li></ul></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
+<section class="pane" id="step-12" data-i="12"><p class="kicker">Step 12 of 13</p><h2>Health check</h2>
+<p>This script checks the service, sync, chain identity, ports, clock, disk, memory and recent errors in one go. Install it once:</p>
+<div class="cmd" data-id="s12c1"><div class="cmdbar"><span>Command 1 of 2</span><button type="button" class="copy">Copy</button></div><pre><code>cat &gt; ~/heartwood-health.sh &lt;&lt;'EOF'
+#!/usr/bin/env bash
+# Heartwood testnet relay - health check
+export PATH="$HOME/.local/bin:$PATH"
+UNIT=heartwood-testnet-relay.service
+GENESIS=355df584875be7a1f2d5c581afc3e6cb161e70fc9ea114922336139c16a9f454
+FAILS=0
+ok() { printf '%2s[ OK ] %s\n' '' "$*"; }
+warn() { printf '%2s[WARN] %s\n' '' "$*"; }
+bad() { printf '%2s[FAIL] %s\n' '' "$*"; FAILS=$((FAILS+1)); }
+svc() { systemctl --user "$@" 2&gt;/dev/null; }
+logs() { journalctl --user -u "$UNIT" --no-pager "$@" 2&gt;/dev/null; }
+
+echo "=== Heartwood testnet relay health check - $(date '+%F %T %Z') ==="
+echo; echo "Service"
+if svc is-active --quiet "$UNIT"; then
+  ok "relay running since $(svc show -p ActiveEnterTimestamp --value "$UNIT")"
+else
+  bad "relay service is NOT running"
+fi
+svc is-enabled --quiet "$UNIT" &amp;&amp; ok "starts automatically at boot" \
+  || bad "not enabled at boot"
+LG=$(loginctl show-user "$USER" -p Linger --value 2&gt;/dev/null)
+[ "$LG" = yes ] &amp;&amp; ok "linger on (runs while logged out)" || bad "linger is off"
+R=$(svc show -p NRestarts --value "$UNIT")
+[ "${R:-0}" -gt 0 ] &amp;&amp; warn "service auto-restarted $R time(s)" \
+  || ok "no crash restarts"
+
+echo; echo "Sync"
+BODY='{"network_identifier": {"blockchain": "iceroot", "network": "testnet"}}'
+J=$(curl -fsS -m 5 -X POST -H 'Content-Type: application/json' -d "$BODY" \
+  http://127.0.0.1:17669/api/network/status 2&gt;/dev/null)
+if [ -z "$J" ]; then
+  bad "node API on 127.0.0.1:17669 is not answering"
+else
+  G=$(jq -r '.genesis_block_identifier.hash // empty' &lt;&lt;&lt;"$J")
+  C=$(jq -r '.metadata.chain_id // empty' &lt;&lt;&lt;"$J")
+  S=$(jq -r '.sync_status.synced // empty' &lt;&lt;&lt;"$J")
+  H=$(jq -r '.sync_status.current_index // "?"' &lt;&lt;&lt;"$J")
+  T=$(jq -r '.sync_status.target_index // "?"' &lt;&lt;&lt;"$J")
+  [ "$G" = "$GENESIS" ] &amp;&amp; ok "genesis hash matches" || bad "WRONG genesis: $G"
+  [ "$C" = 17668 ] &amp;&amp; ok "chain id 17668" || bad "WRONG chain id: $C"
+  [ "$S" = true ] &amp;&amp; ok "synced - height $H (target $T)" \
+    || warn "still syncing - height $H of $T"
+fi
+
+echo; echo "Network"
+PORTS=$(ss -Htln | awk '{print $4}')
+grep -qE ':17668$' &lt;&lt;&lt;"$PORTS" &amp;&amp; ok "P2P port 17668 listening" \
+  || bad "P2P port 17668 is not listening"
+API=$(grep -E ':17669$' &lt;&lt;&lt;"$PORTS")
+if [ -z "$API" ]; then
+  bad "API port 17669 is not listening"
+elif grep -qvE '^(127\.0\.0\.1|\[::1\]):17669$' &lt;&lt;&lt;"$API"; then
+  bad "API 17669 is exposed beyond localhost: $API"
+else
+  ok "API port 17669 is localhost-only"
+fi
+P=$(logs --since "-10 min" | grep -oE '[0-9]+ of [0-9]+ peers on the network' | tail -1)
+[ -n "$P" ] &amp;&amp; ok "$P are responsive" || warn "no peer check logged in last 10 min"
+
+echo; echo "System"
+NTP=$(timedatectl show -p NTPSynchronized --value 2&gt;/dev/null)
+[ "$NTP" = yes ] &amp;&amp; ok "clock synchronized" || bad "clock is NOT synchronized"
+D=$(df --output=pcent "$HOME" | tail -1 | tr -dc '0-9')
+[ "$D" -lt 85 ] &amp;&amp; ok "disk ${D}% used" || bad "disk ${D}% used - free up space"
+ok "memory $(free -h | awk '/^Mem:/ {print $3 " used of " $2}')"
+ok "load $(cut -d' ' -f1-3 /proc/loadavg), $(uptime -p)"
+E=$(logs --since "-1 hour" | grep -ciE 'error|panic|fatal')
+[ "${E:-0}" -eq 0 ] &amp;&amp; ok "no errors in the last hour of logs" \
+  || warn "$E error line(s) in the last hour - see log lines below"
+
+echo; echo "Relay status"
+heartwood relay status --network testnet 2&gt;&amp;1 | awk '{printf "%2s%s\n", "", $0}'
+echo; echo "Last 5 log lines"
+logs -n 5 -o cat | cut -c1-150 | awk '{printf "%2s%s\n", "", $0}'
+echo
+if [ "$FAILS" -eq 0 ]; then echo "RESULT: healthy"
+else echo "RESULT: $FAILS problem(s) found"; fi
+EOF
+chmod +x ~/heartwood-health.sh
+echo "alias health='~/heartwood-health.sh'" &gt;&gt; ~/.bashrc
+source ~/.bashrc</code></pre></div>
+<p>From now on, just type:</p>
+<div class="cmd" data-id="s12c2"><div class="cmdbar"><span>Command 2 of 2</span><button type="button" class="copy">Copy</button></div><pre><code>health</code></pre></div>
+<div class="note expect"><b>Expect</b><ul><li>every line marked <code>[ OK ]</code></li><li><code>RESULT: healthy</code> at the end</li></ul></div>
+<div class="scroll"><table class="stack"><thead><tr><th>Result line</th><th>What to do</th></tr></thead><tbody><tr><td>relay service is NOT running</td><td>systemctl --user restart heartwood-testnet-relay.service, then read the logs</td></tr><tr><td>not enabled at boot</td><td>systemctl --user enable heartwood-testnet-relay.service</td></tr><tr><td>linger is off</td><td>sudo loginctl enable-linger <span class="v" data-v="user">nodeuser</span></td></tr><tr><td>node API is not answering</td><td>service is starting or crashed: wait 30 s, then check logs</td></tr><tr><td>WRONG genesis / chain id</td><td>stop the service; redo step 5 and 7 with verified files</td></tr><tr><td>still syncing</td><td>normal after start or reset; run again in a few minutes</td></tr><tr><td>API exposed beyond localhost</td><td>stop the service and ask for help before running again</td></tr><tr><td>clock is NOT synchronized</td><td>sudo systemctl restart chrony</td></tr><tr><td>disk 85%+ used</td><td>check: du -sh ~/.local/share/heartwood/testnet/*</td></tr><tr><td>service auto-restarted N times</td><td>it crashed at some point: read the logs</td></tr></tbody></table></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
+<section class="pane" id="step-13" data-i="13"><p class="kicker">Step 13 of 13</p><h2>Everyday commands and maintenance</h2>
+<p><strong>Logs and control</strong></p>
+<div class="cmd" data-id="s13c1"><div class="cmdbar"><span>Command 1 of 6</span><button type="button" class="copy">Copy</button></div><pre><code>journalctl --user -u heartwood-testnet-relay.service -f
+systemctl --user restart heartwood-testnet-relay.service
+systemctl --user stop heartwood-testnet-relay.service
+systemctl --user start heartwood-testnet-relay.service</code></pre></div>
+<p>The first command follows the log live; press <strong>Ctrl+C</strong> to exit.</p>
+<p><strong>Ubuntu updates later (as <span class="v" data-v="user">nodeuser</span>, still without prompts)</strong></p>
+<p>Run <code>sudo -v</code> on its own first and type your password, so the password prompt cannot swallow the pasted lines. Then:</p>
+<div class="cmd" data-id="s13c2"><div class="cmdbar"><span>Command 2 of 6</span><button type="button" class="copy">Copy</button></div><pre><code>sudo -v</code></pre></div>
+<div class="cmd" data-id="s13c3"><div class="cmdbar"><span>Command 3 of 6</span><button type="button" class="copy">Copy</button></div><pre><code>sudo apt-get update
+sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a UCF_FORCE_CONFFOLD=1 \
+  apt-get -y -o Dpkg::Options::=--force-confdef \
+  -o Dpkg::Options::=--force-confold full-upgrade
+[ -f /var/run/reboot-required ] &amp;&amp; echo 'REBOOT NEEDED' || echo 'no reboot needed'</code></pre></div>
+<p><strong>Upgrading heartwood to a new release</strong></p>
+<p>Read the release announcement first. If it says the store layout changes, back up <code>~/.local/share/heartwood/testnet/database</code> before installing. Replace <code>vNEW</code> with the new version:</p>
+<div class="cmd" data-id="s13c4"><div class="cmdbar"><span>Command 4 of 6</span><button type="button" class="copy">Copy</button></div><pre><code>mkdir -p ~/heartwood-dl &amp;&amp; cd ~/heartwood-dl
+VER=vNEW
+BASE=https://github.com/iceroot-network/heartwood-core/releases/download/$VER
+FILE=heartwood-$VER-x86_64-unknown-linux-gnu.tar.gz
+curl -fLO "$BASE/$FILE"; curl -fLO "$BASE/SHA256SUMS"; curl -fLO "$BASE/SHA256SUMS.asc"
+gpg --verify SHA256SUMS.asc SHA256SUMS &amp;&amp; sha256sum -c --ignore-missing SHA256SUMS</code></pre></div>
+<div class="cmd" data-id="s13c5"><div class="cmdbar"><span>Command 5 of 6</span><button type="button" class="copy">Copy</button></div><pre><code>systemctl --user stop heartwood-testnet-relay.service
+tar -xzf "$FILE"
+install -m 755 heartwood ~/.local/bin/heartwood
+heartwood version --verbose
+systemctl --user start heartwood-testnet-relay.service
+cd ~ &amp;&amp; rm -rf ~/heartwood-dl
+health</code></pre></div>
+<p><strong>Reset the database (re-sync from scratch)</strong></p>
+<div class="cmd" data-id="s13c6"><div class="cmdbar"><span>Command 6 of 6</span><button type="button" class="copy">Copy</button></div><pre><code>systemctl --user stop heartwood-testnet-relay.service
+rm -rf ~/.local/share/heartwood/testnet/database
+systemctl --user start heartwood-testnet-relay.service</code></pre></div>
+<div class="note warn"><b>Caution</b><p>A reset keeps your node key. Never delete <code>~/.config/heartwood</code> unless you have the backup from step 11; it contains the key.</p></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Finish</button></div></section>
+</div>
+</main>
+<style>
+.foot{border-top:1px solid var(--rule);padding-block:18px 28px;font-size:13px;color:var(--mute)}
+.foot p{margin:0 0 4px;max-width:90ch}
+</style>
+<footer class="wrap foot">
+<p>Unofficial community guide by Zuizzi. Not affiliated with or endorsed by IceRoot.</p>
+<p>Commands follow the official IceRoot testnet documentation at the time of writing. Check the <a href="https://docs.iceroot.com/network/run-a-testnet-node/" style="color:inherit">official docs</a> for changes before you run them.</p>
+</footer>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const KEY = "iceroot-guide-v1";
+const N = 14;
+let st = {user: "", ip: "", nodeid: "", keyid: "", cur: 0, done: [], copied: []};
+try { Object.assign(st, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const RE = {
+  user: /^[a-z_][a-z0-9_-]{0,31}$/,
+  ip: /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$|^(?=.{1,253}$)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/,
+  nodeid: /^[0-9a-f]{64}$/i, keyid: /^[0-9a-f]{64}$/i
+};
+const DEF = {user: "nodeuser", ip: "YOUR_VPS_IP"};
+const MSG = {user: "Username: lowercase letters, digits, - or _, starting with a letter.",
+             ip: "VPS address: an IPv4 address such as 203.0.113.10 or a hostname."};
+const toast = t => { const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.h); toast.h = setTimeout(() => el.classList.remove("on"), 1800); };
+
+function valid(f) { const v = st[f]; return !v || RE[f].test(v); }
+function apply() {
+  for (const f of ["user", "ip"]) {
+    const ok = st[f] && RE[f].test(st[f]);
+    const val = ok ? st[f] : DEF[f];
+    $$(`.v[data-v="${f}"]`).forEach(s => { s.textContent = val; s.classList.toggle("set", !!ok); });
+  }
+  $$("[data-f]").forEach(i => i.classList.toggle("bad", !valid(i.dataset.f)));
+  const errs = ["user", "ip"].filter(f => !valid(f)).map(f => MSG[f]);
+  $("#hint").textContent = errs.length ? errs.join(" ") : "Saved only in this browser. Nobody else viewing this page sees it.";
+  const rows = [["Username", st.user || "not set"], ["VPS address", st.ip || "not set"],
+                ["Node ID", st.nodeid || "after step 8"], ["Key ID", st.keyid || "after step 8"]];
+  $("#sum").innerHTML = rows.map(() => "<div><span></span></div>").join("");
+  $$("#sum div").forEach((d, i) => { d.prepend(rows[i][0]); d.querySelector("span").textContent = rows[i][1]; });
+}
+function render() {
+  st.cur = Math.max(0, Math.min(N - 1, st.cur));
+  $$(".pane").forEach(p => p.classList.toggle("cur", +p.dataset.i === st.cur));
+  $$("#rail a").forEach(a => {
+    a.classList.toggle("cur", +a.dataset.i === st.cur);
+    a.classList.toggle("done", st.done.includes(+a.dataset.i));
+  });
+  $$(".cmd").forEach(c => c.classList.toggle("copied", st.copied.includes(c.dataset.id)));
+  const d = st.done.length;
+  $("#barfill").style.width = (d / N * 100) + "%";
+  $("#progtext").textContent = d === N ? "All steps done. Run health any time." : `${d} of ${N} sections done`;
+  $(".pane.cur .prev").disabled = st.cur === 0;
+  save();
+}
+function go(i, scroll = true) {
+  st.cur = i; render();
+  if (location.hash !== "#step-" + i) history.replaceState(null, "", "#step-" + i);
+  if (scroll && !document.body.classList.contains("all")) $("#panes").scrollIntoView({block: "start"});
+  const a = $(`#rail a[data-i="${i}"]`); if (a) a.scrollIntoView({block: "nearest", inline: "nearest"});
+}
+
+$$("[data-f]").forEach(i => {
+  i.value = st[i.dataset.f] || "";
+  i.addEventListener("input", () => { st[i.dataset.f] = i.value.trim(); apply(); save(); });
+});
+$("#me").addEventListener("submit", e => e.preventDefault());
+$("#rail").addEventListener("click", e => {
+  const a = e.target.closest("a"); if (!a) return;
+  e.preventDefault();
+  if (document.body.classList.contains("all")) { $("#step-" + a.dataset.i).scrollIntoView(); return; }
+  go(+a.dataset.i);
+});
+$("#panes").addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.classList.contains("next")) {
+    if (!st.done.includes(st.cur)) st.done.push(st.cur);
+    if (st.cur < N - 1) go(st.cur + 1); else { render(); toast("Setup complete"); }
+  } else if (b.classList.contains("prev")) {
+    go(st.cur - 1);
+  } else if (b.classList.contains("copy")) {
+    const box = b.closest(".cmd");
+    if (box.querySelector(".v:not(.set)")) toast("Fill in your username and VPS address at the top first");
+    const text = box.querySelector("code").textContent;
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch (err) {
+      const t = document.createElement("textarea"); t.value = text; t.style.position = "fixed"; t.style.opacity = "0";
+      document.body.append(t); t.select();
+      try { ok = document.execCommand("copy"); } catch (e2) {}
+      t.remove();
+    }
+    if (ok) {
+      if (!st.copied.includes(box.dataset.id)) st.copied.push(box.dataset.id);
+      b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1400); render();
+    } else {
+      const r = document.createRange(); r.selectNodeContents(box.querySelector("code"));
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      toast("Copy blocked here: the command is selected, press Ctrl+C");
+    }
+  }
+});
+$("#mode").addEventListener("click", () => {
+  const all = document.body.classList.toggle("all");
+  $("#mode").textContent = all ? "One step at a time" : "Show all steps";
+  if (!all) go(st.cur);
+});
+$("#reset").addEventListener("click", () => {
+  st.done = []; st.copied = []; st.cur = 0; go(0); toast("Progress reset. Your details are kept.");
+});
+window.addEventListener("hashchange", () => {
+  const m = location.hash.match(/^#step-(\d+)$/); if (m && +m[1] !== st.cur) go(+m[1]);
+});
+const m = location.hash.match(/^#step-(\d+)$/);
+if (m) st.cur = +m[1];
+apply(); render();
+}
+</script>
+</body>
+</html>

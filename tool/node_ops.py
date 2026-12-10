@@ -1,0 +1,442 @@
+"""IceRoot node tool - SSH connection and node operations (no GUI code here)."""
+import base64
+import hashlib
+import json
+import os
+import re
+import shlex
+import socket
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+import paramiko
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+APP = "IceRootNodeTool"
+UNIT = "heartwood-testnet-relay.service"
+REPO = "iceroot-network/heartwood-core"
+SIGNING_FPR = "53D39696212AC109D478F9E1F97F54EADC7EA44B"
+GENESIS = "355df584875be7a1f2d5c581afc3e6cb161e70fc9ea114922336139c16a9f454"
+CHAIN_ID = 17668
+HERE = Path(__file__).resolve().parent
+
+# Every remote command starts with this, so systemctl --user and heartwood work over SSH.
+PRE = ('export XDG_RUNTIME_DIR="/run/user/$(id -u)"; '
+       'export PATH="$HOME/.local/bin:$PATH"; UNIT=' + UNIT + '; ')
+
+
+# ---------------------------------------------------------------- local files
+
+def app_dir() -> Path:
+    base = os.environ.get("APPDATA") or os.path.join(Path.home(), ".config")
+    d = Path(base) / APP
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def default_key_path() -> Path:
+    return Path.home() / ".ssh" / "iceroot_node_ed25519"
+
+
+def known_hosts_path() -> Path:
+    p = app_dir() / "known_hosts"
+    p.touch(exist_ok=True)
+    return p
+
+
+def load_config() -> dict:
+    cfg = {"host": "", "port": 22, "user": "", "key": str(default_key_path()),
+           "backup_db": False}
+    try:
+        cfg.update(json.loads((app_dir() / "config.json").read_text("utf-8")))
+    except (OSError, ValueError):
+        pass
+    return cfg
+
+
+def save_config(cfg: dict):
+    (app_dir() / "config.json").write_text(json.dumps(cfg, indent=2), "utf-8")
+
+
+def ensure_key(path) -> tuple:
+    """Create an Ed25519 key pair if missing. Returns (path, public_key_line, created)."""
+    path = Path(path)
+    pub = path.with_name(path.name + ".pub")
+    created = False
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        k = Ed25519PrivateKey.generate()
+        priv = k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH,
+                               serialization.NoEncryption())
+        line = k.public_key().public_bytes(serialization.Encoding.OpenSSH,
+                                           serialization.PublicFormat.OpenSSH).decode()
+        path.write_bytes(priv)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+        pub.write_text(line + " iceroot-node-tool@" + socket.gethostname() + "\n")
+        created = True
+    if not pub.exists():
+        k = paramiko.Ed25519Key.from_private_key_file(str(path))
+        pub.write_text(f"{k.get_name()} {k.get_base64()} iceroot-node-tool\n")
+    return path, pub.read_text().strip(), created
+
+
+def fingerprint(key) -> str:
+    return "SHA256:" + base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip("=")
+
+
+# ---------------------------------------------------------------- SSH
+
+class UnknownHost(Exception):
+    def __init__(self, hostname, key):
+        self.hostname, self.key = hostname, key
+        super().__init__(f"Unknown server {hostname} ({key.get_name()} {fingerprint(key)})")
+
+
+class _AskPolicy(paramiko.MissingHostKeyPolicy):
+    def missing_host_key(self, client, hostname, key):
+        raise UnknownHost(hostname, key)
+
+
+def trust_host(hostname: str, key):
+    hk = paramiko.HostKeys()
+    p = known_hosts_path()
+    hk.load(str(p))
+    hk.add(hostname, key.get_name(), key)
+    hk.save(str(p))
+
+
+class Node:
+    def __init__(self, host, port, user, key_path):
+        self.host, self.port, self.user, self.key_path = host, int(port), user, str(key_path)
+        self.client = None
+
+    def _client(self):
+        c = paramiko.SSHClient()
+        c.load_host_keys(str(known_hosts_path()))
+        c.set_missing_host_key_policy(_AskPolicy())
+        return c
+
+    def connect(self, password=None, timeout=15):
+        c = self._client()
+        kw = dict(hostname=self.host, port=self.port, username=self.user, timeout=timeout,
+                  banner_timeout=timeout, auth_timeout=timeout)
+        if password is not None:
+            kw.update(password=password, look_for_keys=False, allow_agent=False)
+        else:
+            kw.update(key_filename=self.key_path, look_for_keys=False, allow_agent=False)
+        c.connect(**kw)
+        c.get_transport().set_keepalive(20)
+        self.close()
+        self.client = c
+        return self
+
+    def alive(self):
+        t = self.client and self.client.get_transport()
+        return bool(t and t.is_active())
+
+    def close(self):
+        if self.client:
+            try:
+                self.client.close()
+            except Exception:
+                pass
+        self.client = None
+
+    def run(self, script, on_line=None, stop=None, timeout=None, env_pre=True):
+        """Run a bash script remotely. Streams lines to on_line. Returns (exit_code, output)."""
+        if not self.alive():
+            self.connect()
+        chan = self.client.get_transport().open_session()
+        chan.set_combine_stderr(True)
+        if timeout:
+            chan.settimeout(timeout)
+        chan.exec_command("bash -s")
+        chan.sendall(((PRE if env_pre else "") + "\n" + script + "\n").encode())
+        chan.shutdown_write()
+        buf, out = b"", []
+
+        def emit(chunk):
+            nonlocal buf
+            buf += chunk
+            *lines, buf = buf.split(b"\n")
+            for ln in lines:
+                s = ln.decode("utf-8", "replace").rstrip("\r")
+                out.append(s)
+                if on_line:
+                    on_line(s)
+        while True:
+            if stop is not None and stop.is_set():
+                chan.close()
+                return (-1, "\n".join(out))
+            if chan.recv_ready():
+                emit(chan.recv(65536))
+            elif chan.eof_received or chan.closed:
+                while chan.recv_ready():
+                    emit(chan.recv(65536))
+                break
+            else:
+                chan.status_event.wait(0.1)
+                if chan.exit_status_ready():
+                    time.sleep(0.05)  # let trailing output arrive before EOF check
+        if buf:
+            s = buf.decode("utf-8", "replace")
+            out.append(s)
+            if on_line:
+                on_line(s)
+        return chan.recv_exit_status(), "\n".join(out)
+
+    def get(self, remote, local):
+        sftp = self.client.open_sftp()
+        try:
+            sftp.get(remote, str(local))
+        finally:
+            sftp.close()
+
+    def put_text(self, remote, text, mode=0o755):
+        sftp = self.client.open_sftp()
+        try:
+            with sftp.file(remote, "w") as f:
+                f.write(text)
+            sftp.chmod(remote, mode)
+        finally:
+            sftp.close()
+
+
+def install_key_with_password(host, port, user, password, pub_line) -> str:
+    """Log in once with the password and add our public key to authorized_keys."""
+    n = Node(host, port, user, "").connect(password=password)
+    try:
+        q = shlex.quote(pub_line)
+        rc, out = n.run(
+            "set -e; umask 077; mkdir -p ~/.ssh; touch ~/.ssh/authorized_keys; "
+            f"grep -qxF {q} ~/.ssh/authorized_keys || echo {q} >> ~/.ssh/authorized_keys; "
+            "chmod 700 ~/.ssh; chmod 600 ~/.ssh/authorized_keys; echo KEY-INSTALLED",
+            env_pre=False)
+        if rc != 0 or "KEY-INSTALLED" not in out:
+            raise RuntimeError("Could not add the key: " + out[-300:])
+    finally:
+        n.close()
+    return "ok"
+
+
+def sudo_script(inner: str) -> str:
+    """Wrap a root command; the sudo password arrives through a here-doc, never in argv."""
+    return ("IFS= read -r SUDOPW <<'__PW__'\n{pw}\n__PW__\n"
+            "printf '%s\\n' \"$SUDOPW\" | sudo -S -p '' -v 2>/dev/null || "
+            "{ echo 'Wrong sudo password.'; exit 9; }\nunset SUDOPW\n" + inner)
+
+
+def with_password(script: str, password: str) -> str:
+    if "\n__PW__" in password or "\n" in password:
+        raise ValueError("Password contains a line break")
+    return script.replace("{pw}", password, 1)
+
+
+# ---------------------------------------------------------------- remote scripts
+
+STATUS = r"""
+kv() { printf '%s=%s\n' "$1" "$2"; }
+kv active "$(systemctl --user is-active $UNIT 2>/dev/null)"
+kv enabled "$(systemctl --user is-enabled $UNIT 2>/dev/null)"
+kv since "$(systemctl --user show -p ActiveEnterTimestamp --value $UNIT 2>/dev/null)"
+kv restarts "$(systemctl --user show -p NRestarts --value $UNIT 2>/dev/null)"
+kv version "$(heartwood version 2>/dev/null | head -1)"
+kv api "$(curl -fsS -m 5 -X POST -H 'Content-Type: application/json' \
+  -d '{"network_identifier": {"blockchain": "iceroot", "network": "testnet"}}' \
+  http://127.0.0.1:17669/api/network/status 2>/dev/null | tr -d '\n')"
+kv peers "$(journalctl --user -u $UNIT --since -10min --no-pager 2>/dev/null \
+  | grep -oE '[0-9]+ of [0-9]+ peers on the network' | tail -1)"
+kv netheight "$(journalctl --user -u $UNIT --since -30min --no-pager 2>/dev/null \
+  | grep -oE 'Median Network Height: [0-9]+' | tail -1 | grep -oE '[0-9]+$')"
+kv disk "$(df --output=pcent "$HOME" | tail -1 | tr -dc 0-9)"
+kv mem "$(free -h | awk '/^Mem:/ {print $3 " of " $2}')"
+kv uptime "$(uptime -p)"
+kv reboot "$([ -f /var/run/reboot-required ] && echo yes || echo no)"
+kv health "$([ -x "$HOME/heartwood-health.sh" ] && echo yes || echo no)"
+kv ntp "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)"
+"""
+
+HEALTH = 'if [ -x "$HOME/heartwood-health.sh" ]; then "$HOME/heartwood-health.sh"; ' \
+         'else echo "Health check not installed. Use Install health check."; exit 3; fi'
+
+LOGS = "journalctl --user -u $UNIT -f -n 60 --no-pager -o cat"
+
+RESTART = """set -e
+echo ">> Restarting relay"
+systemctl --user restart $UNIT
+sleep 4
+systemctl --user is-active $UNIT
+systemctl --user status $UNIT --no-pager -l -n 8 | tail -n 8"""
+
+STOP = 'echo ">> Stopping relay"; systemctl --user stop $UNIT; systemctl --user is-active $UNIT || true'
+START = 'echo ">> Starting relay"; systemctl --user start $UNIT; sleep 3; systemctl --user is-active $UNIT'
+
+RESET_DB = """set -euo pipefail
+DB="$HOME/.local/share/heartwood/testnet/database"
+echo ">> Stopping relay"
+systemctl --user stop $UNIT
+echo ">> Deleting $DB"
+rm -rf "$DB"
+echo ">> Starting relay (it will re-sync from the network)"
+systemctl --user start $UNIT
+sleep 4
+systemctl --user is-active $UNIT
+echo ">> Reset done. The node key in ~/.config/heartwood was not touched."
+"""
+
+APT_OPTS = "-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+UPDATE_UBUNTU = sudo_script(f"""set -e
+echo ">> apt-get update"
+sudo env DEBIAN_FRONTEND=noninteractive apt-get update
+echo ">> apt-get full-upgrade (no prompts, existing config files kept)"
+sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a UCF_FORCE_CONFFOLD=1 \\
+  apt-get {APT_OPTS} full-upgrade
+sudo apt-get -y autoremove
+if [ -f /var/run/reboot-required ]; then echo ">> REBOOT NEEDED"; else echo ">> No reboot needed"; fi
+""")
+
+REBOOT = sudo_script('echo ">> Rebooting server now"; sudo systemctl reboot')
+
+UPGRADE = r"""set -euo pipefail
+VER=__VER__
+BACKUP_DB=__BACKUP__
+FPR=__FPR__
+BASE="https://github.com/iceroot-network/heartwood-core/releases/download/$VER"
+FILE="heartwood-$VER-x86_64-unknown-linux-gnu.tar.gz"
+D="$(mktemp -d "$HOME/heartwood-upgrade.XXXXXX")"
+trap 'cd "$HOME"; rm -rf "$D"' EXIT
+cd "$D"
+echo ">> Downloading $VER"
+for f in "$FILE" SHA256SUMS SHA256SUMS.asc signing-key.asc; do curl -fsSLO "$BASE/$f"; done
+echo ">> Checking the signing key"
+export GNUPGHOME="$D/gnupg"; mkdir -m 700 "$GNUPGHOME"
+gpg --batch --quiet --import signing-key.asc 2>/dev/null
+if ! gpg --batch --with-colons --fingerprint | grep -q "^fpr:::::::::$FPR:"; then
+  echo "!! The release is signed with a different key than the one pinned in this tool."
+  echo "!! Stopping. Check the IceRoot announcement before upgrading by hand."; exit 2
+fi
+echo ">> Verifying signature and checksum"
+gpg --batch --verify SHA256SUMS.asc SHA256SUMS 2>&1 | grep -E 'Good signature|BAD' || true
+gpg --batch --verify SHA256SUMS.asc SHA256SUMS 2>/dev/null
+sha256sum -c --ignore-missing SHA256SUMS | grep -F "$FILE: OK"
+tar -xzf "$FILE"
+./heartwood version --verbose | tee ver.txt
+if grep -q 'features:' ver.txt && ! grep -q 'features: none' ver.txt; then
+  echo "!! This build has extra features enabled and is not for the testnet. Stopping."; exit 3
+fi
+echo ">> Stopping relay"
+systemctl --user stop $UNIT
+if [ "$BACKUP_DB" = 1 ]; then
+  B="$HOME/heartwood-db-backup-$(date +%Y%m%d-%H%M).tar.gz"
+  echo ">> Backing up database to $B"
+  tar -czf "$B" -C "$HOME/.local/share/heartwood/testnet" database
+fi
+cp -p "$HOME/.local/bin/heartwood" "$HOME/.local/bin/heartwood.prev"
+install -m 755 heartwood "$HOME/.local/bin/heartwood"
+echo ">> Starting relay"
+systemctl --user start $UNIT
+sleep 6
+if ! systemctl --user is-active --quiet $UNIT; then
+  echo "!! The new version did not start. Rolling back to the previous binary."
+  install -m 755 "$HOME/.local/bin/heartwood.prev" "$HOME/.local/bin/heartwood"
+  systemctl --user start $UNIT; exit 4
+fi
+heartwood version || true
+echo ">> Upgrade to $VER done. The previous binary is kept as ~/.local/bin/heartwood.prev"
+"""
+
+
+def upgrade_script(tag: str, backup_db: bool) -> str:
+    if not re.fullmatch(r"v?[0-9A-Za-z.\-]+", tag):
+        raise ValueError("Unexpected release tag: " + tag)
+    return (UPGRADE.replace("__VER__", shlex.quote(tag))
+            .replace("__BACKUP__", "1" if backup_db else "0").replace("__FPR__", SIGNING_FPR))
+
+
+def health_script_text() -> str:
+    return (HERE / "heartwood-health.sh").read_text("utf-8")
+
+
+# ---------------------------------------------------------------- parsing
+
+def parse_status(out: str) -> dict:
+    d = {}
+    for ln in out.splitlines():
+        if "=" in ln:
+            k, v = ln.split("=", 1)
+            d[k.strip()] = v.strip()
+    api = {}
+    try:
+        api = json.loads(d.get("api") or "{}")
+    except ValueError:
+        pass
+    ss = api.get("sync_status") or {}
+    d["synced"] = ss.get("synced")
+    d["height"] = ss.get("current_index")
+    d["target"] = ss.get("target_index")
+    d["genesis_ok"] = (api.get("genesis_block_identifier") or {}).get("hash") == GENESIS if api else None
+    d["chain_ok"] = (api.get("metadata") or {}).get("chain_id") == CHAIN_ID if api else None
+    d["api_ok"] = bool(api)
+    return d
+
+
+VER_RE = re.compile(r"v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)")
+
+
+def parse_version(text: str):
+    m = VER_RE.search(text or "")
+    return m.group(1) if m else None
+
+
+def _key(v: str):
+    """Sort key for versions like 0.1.0-testnet.2 (pre-release tags compared piece by piece)."""
+    core, _, pre = v.lstrip("v").partition("-")
+    nums = tuple(int(x) for x in core.split("."))
+    parts = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in re.split(r"[.\-]", pre) if p)
+    return nums, (1,) if not pre else (0,), parts
+
+
+def is_newer(latest: str, installed: str) -> bool:
+    try:
+        return _key(latest) > _key(installed)
+    except (ValueError, AttributeError):
+        return False
+
+
+def latest_release(include_pre=True, opener=None):
+    """Newest testnet release from GitHub: dict(tag, url, published, name) or None."""
+    url = f"https://api.github.com/repos/{REPO}/releases?per_page=20"
+    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
+                                               "User-Agent": APP})
+    with (opener or urllib.request.urlopen)(req, timeout=15) as r:
+        rels = json.loads(r.read().decode())
+    best = None
+    for rel in rels:
+        if rel.get("draft") or (rel.get("prerelease") and not include_pre):
+            continue
+        tag = rel.get("tag_name", "")
+        if "testnet" not in tag:
+            continue
+        assets = {a.get("name") for a in rel.get("assets", [])}
+        if f"heartwood-{tag}-x86_64-unknown-linux-gnu.tar.gz" not in assets:
+            continue
+        v = parse_version(tag)
+        if v and (best is None or _key(v) > _key(best["version"])):
+            best = {"tag": tag, "version": v, "url": rel.get("html_url", ""),
+                    "published": (rel.get("published_at") or "")[:10], "name": rel.get("name") or tag}
+    return best
+
+
+def ssh_command(host, port, user, key):
+    return ["ssh", "-i", str(key), "-p", str(port), "-o", f"UserKnownHostsFile={known_hosts_path()}",
+            "-o", "IdentitiesOnly=yes", f"{user}@{host}"]
+
+
+def is_windows():
+    return sys.platform.startswith("win")
