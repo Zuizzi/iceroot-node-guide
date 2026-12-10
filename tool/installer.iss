@@ -49,6 +49,8 @@ Name: "{userdesktop}\IceRoot Node Tool"; Filename: "{app}\IceRoot Node Tool.exe"
 
 [Run]
 Filename: "{app}\IceRoot Node Tool.exe"; Description: "Start IceRoot Node Tool"; Flags: nowait postinstall skipifsilent
+; after an update started from inside the tool (silent install): open the new version again
+Filename: "{app}\IceRoot Node Tool.exe"; Parameters: "--updated"; Flags: nowait; Check: WizardSilent
 
 [UninstallRun]
 Filename: "{cmd}"; Parameters: "/c taskkill /im ""IceRoot Node Tool.exe"" /f"; Flags: runhidden; RunOnceId: "StopTool"

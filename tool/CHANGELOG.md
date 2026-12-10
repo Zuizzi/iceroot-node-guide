@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5
+
+- Built-in updater for the installed version: Update now downloads the new installer from GitHub,
+  checks it against the release's SHA256SUMS.txt, installs it silently and opens the new version.
+  Settings, saved nodes, history and keys are kept.
+- Update notice: NEW badge next to the button on the start screen, a marker in the footer on every
+  screen, and a tray notification.
+- Check for updates link on the start screen.
+- Portable and Python versions open the download page instead.
+- Releases include SHA256SUMS.txt for all downloads.
+
 ## 1.4
 
 - IceRoot Validator section (third tile on the start screen): sync proof with the five checks the team

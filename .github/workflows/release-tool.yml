@@ -38,7 +38,7 @@ jobs:
             echo "exists=0" >> "$GITHUB_OUTPUT"
           fi
       - name: Check the code
-        run: python3 -m py_compile tool/node_ops.py tool/node_setup.py tool/node_watch.py tool/iceroot_node_tool.pyw
+        run: python3 -m py_compile tool/node_ops.py tool/node_setup.py tool/node_watch.py tool/node_update.py tool/iceroot_node_tool.pyw
 
   windows:
     needs: check
@@ -105,7 +105,7 @@ jobs:
         run: |
           d="src/IceRoot Node Tool"
           mkdir -p "$d"
-          cp tool/iceroot_node_tool.pyw tool/node_ops.py tool/node_setup.py tool/node_watch.py \
+          cp tool/iceroot_node_tool.pyw tool/node_ops.py tool/node_setup.py tool/node_watch.py tool/node_update.py \
              tool/heartwood-health.sh tool/icon.ico tool/requirements.txt "tool/Start IceRoot Node Tool.bat" \
              tool/README.md tool/CHANGELOG.md "$d/"
           (cd src && zip -qr ../dist/IceRoot-Node-Tool.zip "IceRoot Node Tool")
@@ -118,8 +118,10 @@ jobs:
           - `IceRoot-Node-Tool.zip`: Python version; needs Python 3.10+, run `Start IceRoot Node Tool.bat`.
           EOF
           sed -i 's/^          //' notes.md
+          (cd dist && sha256sum IceRoot-Node-Tool-Setup.exe IceRoot-Node-Tool-Portable.zip IceRoot-Node-Tool.zip > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
           ls -la dist
       - name: Create release
         run: |
           gh release create "v$VER" dist/IceRoot-Node-Tool-Setup.exe dist/IceRoot-Node-Tool-Portable.zip \
-            dist/IceRoot-Node-Tool.zip --title "IceRoot Node Tool $VER" --notes-file notes.md --target "$GITHUB_SHA"
+            dist/IceRoot-Node-Tool.zip dist/SHA256SUMS.txt --title "IceRoot Node Tool $VER" --notes-file notes.md --target "$GITHUB_SHA"

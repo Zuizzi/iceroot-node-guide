@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import node_ops as ops  # noqa: E402
 import node_setup as setup  # noqa: E402
 import node_watch as watch  # noqa: E402
+import node_update as upd  # noqa: E402
 
 try:  # tray icon and notifications (Windows); the tool works without them
     import pystray
@@ -25,7 +26,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "1.4"
+VERSION = "1.5"
 TOOL_REPO = "Zuizzi/iceroot-node-guide"
 THEMES = {
     "light": {  # Axiom style, lighter and bluer
@@ -131,6 +132,10 @@ class App(tk.Tk):
         foot.pack(side="bottom", fill="x")
         ttk.Label(foot, text=f"v{VERSION}  |  Unofficial community tool by Zuizzi, not affiliated with or "
                   f"endorsed by IceRoot", foreground=C["mute"], font=(FONT[0], 8)).pack(side="left")
+        # shown on every screen once a newer version is published
+        self.l_foot_update = tk.Label(foot, text="", bg=C["bg"], fg=C["brick"], cursor="hand2",
+                                      font=(FONT[0], 8, "bold"))
+        self.l_foot_update.bind("<Button-1>", lambda _e: self.show("home"))
         self.theme_labels = {}
         for label in ("Dark", "Light", "System"):
             key = label.lower()
@@ -882,8 +887,20 @@ class App(tk.Tk):
         self.l_last.pack(anchor="w", pady=(22, 0))
         if self.cfg.get("host") and self.cfg.get("user"):
             self.l_last.config(text=f"Last node: {self.cfg['user']}@{self.cfg['host']}:{self.cfg.get('port', 22)}")
-        self.l_update = tk.Label(wrap, text="", bg=C["bg"], fg=C["brick"], cursor="hand2", font=(FONT[0], 10))
-        self.l_update.pack(anchor="w", pady=(6, 0))
+        uf = ttk.Frame(wrap)
+        uf.pack(anchor="w", pady=(8, 0))
+        self.l_update = ttk.Label(uf, text=f"IceRoot Node Tool {VERSION}", foreground=C["mute"])
+        self.l_update.pack(side="left")
+        self.b_update = ttk.Button(uf, text="Update now", style="Accent.TButton", command=self.update_tool)
+        self.l_badge = tk.Label(uf, text=" NEW ", bg=C["brick"], fg="#fffffe", font=(FONT[0], 8, "bold"))
+        self.l_check = tk.Label(uf, text="Check for updates", bg=C["bg"], fg=C["accent"], cursor="hand2",
+                                font=(FONT[0], 9, "underline"))
+        self.l_check.pack(side="left", padx=(14, 0))
+        self.l_check.bind("<Button-1>", lambda _e: threading.Thread(
+            target=self._t_tool_update, args=(True,), daemon=True).start())
+        self.tool_rel = None
+        if "--updated" in sys.argv:
+            self.l_update.config(text=f"Updated to IceRoot Node Tool {VERSION}.", foreground=C["ok"])
         ttk.Label(wrap, text="Unofficial community tool by Zuizzi. Not affiliated with or endorsed by IceRoot.",
                   foreground=C["mute"], font=(FONT[0], 9)).pack(side="bottom", anchor="w")
         links = ttk.Frame(wrap)
@@ -930,23 +947,82 @@ class App(tk.Tk):
             w.bind("<Leave>", leave)
             w.bind("<Button-1>", lambda _e: cmd())
 
-    def _t_tool_update(self):
-        import json
-        import urllib.request
+    def _t_tool_update(self, manual=False):
         try:
-            req = urllib.request.Request(f"https://api.github.com/repos/{TOOL_REPO}/releases/latest",
-                                         headers={"User-Agent": ops.APP})
-            with urllib.request.urlopen(req, timeout=10) as r:
-                rel = json.loads(r.read().decode())
-            tag = rel.get("tag_name", "").lstrip("v")
-            if tag and ops.is_newer(tag + ".0" * (2 - tag.count(".")), VERSION + ".0" * (2 - VERSION.count("."))):
-                self.ui(self._show_tool_update, tag, rel.get("html_url", ""))
-        except Exception:  # noqa: BLE001  offline or no release: stay quiet
-            pass
+            rel = upd.latest()
+        except Exception as e:  # noqa: BLE001  offline or no release
+            if manual:
+                msg = f"Could not reach GitHub: {e}"
+                self.ui(lambda: self.l_update.config(text=msg, foreground=C["warn"]))
+            return
+        if rel["version"] and upd.is_newer(rel["version"], VERSION):
+            self.ui(self._show_tool_update, rel)
+        elif manual:
+            self.ui(lambda: self.l_update.config(text=f"You have the latest version ({VERSION}).",
+                                                 foreground=C["ok"]))
 
-    def _show_tool_update(self, tag, url):
-        self.l_update.config(text=f"Tool version {tag} is available (you have {VERSION}). Open download page")
-        self.l_update.bind("<Button-1>", lambda _e: webbrowser.open("https://zuizzi.github.io/iceroot-node-guide/tool/"))
+    def _show_tool_update(self, rel):
+        self.tool_rel = rel
+        kind = upd.install_type()
+        self.l_update.config(text=f"Version {rel['version']} is available (you have {VERSION}).",
+                             foreground=C["brick"])
+        self.b_update.config(text="Update now" if kind == "installed" else "Open download page")
+        self.b_update.pack(side="left", padx=(12, 0), before=self.l_check)
+        self.l_badge.pack(side="left", padx=(6, 0), before=self.l_check)
+        self.l_foot_update.config(text=f"\u25cf Update {rel['version']} available")
+        self.l_foot_update.pack(side="left", padx=(14, 0))
+        if self.tray is not None and not getattr(self, "_told_update", False):
+            self._told_update = True
+            try:
+                self.tray.notify(f"Version {rel['version']} is available. Open the tool to update.",
+                                 "IceRoot Node Tool update")
+            except Exception:  # noqa: BLE001
+                pass
+
+    def update_tool(self):
+        rel = self.tool_rel
+        if not rel:
+            return
+        if upd.install_type() != "installed":
+            webbrowser.open(upd.PAGE)
+            return
+        if self.setup_running:
+            messagebox.showinfo("Update", "Finish the node setup first.", parent=self)
+            return
+        if not messagebox.askyesno(
+                "Update IceRoot Node Tool",
+                f"Update to version {rel['version']}?\n\nThe tool downloads the installer from GitHub, checks its "
+                "SHA-256, closes, installs the new version and opens again. Your nodes keep running on their "
+                "servers; settings, saved nodes, history and keys are kept.", parent=self):
+            return
+        self.b_update.state(["disabled"])
+
+        def prog(got, total):
+            pct = f"{got * 100 // total}%" if total else f"{got // 1048576} MB"
+            self.ui(lambda: self.l_update.config(text=f"Downloading version {rel['version']}... {pct}",
+                                                 foreground=C["mute"]))
+
+        def run():
+            try:
+                setup = upd.fetch_installer(rel, prog)
+            except Exception as e:  # noqa: BLE001
+                msg = f"Update failed: {e}"
+                self.ui(lambda: (self.l_update.config(text=msg, foreground=C["brick"]),
+                                 self.b_update.state(["!disabled"])))
+                return
+            self.ui(self._launch_update, setup)
+        threading.Thread(target=run, daemon=True).start()
+
+    def _launch_update(self, setup):
+        self.l_update.config(text="Checksum OK. Installing; the tool opens again in a moment.", foreground=C["ok"])
+        self.update()
+        try:
+            upd.run_installer(setup)
+        except OSError as e:
+            self.l_update.config(text=f"Could not start the installer: {e}", foreground=C["brick"])
+            self.b_update.state(["!disabled"])
+            return
+        self.after(800, self._quit_all)
 
     # ------------------------------------------------------------ setup screen
     def _build_setup(self, S):
