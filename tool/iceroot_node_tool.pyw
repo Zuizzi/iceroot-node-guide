@@ -674,7 +674,6 @@ class App(tk.Tk):
         links = ttk.Frame(wrap)
         links.pack(side="bottom", anchor="w", pady=(0, 10))
         for text, url in (("Web guide", "https://zuizzi.github.io/iceroot-node-guide/"),
-                          ("PDF guide", f"https://github.com/{TOOL_REPO}/raw/main/IceRoot-Testnet-Node-Guide.pdf"),
                           ("Official IceRoot docs", "https://docs.iceroot.com/network/run-a-testnet-node/"),
                           ("Source and updates", f"https://github.com/{TOOL_REPO}")):
             lab = tk.Label(links, text=text, bg=C["bg"], fg=C["ink"], cursor="hand2",
