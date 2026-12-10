@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1
+
+- Start screen: removed the duplicate disclaimer line above the footer.
+
 ## 1.6
 
 - Tray menu: version line, Update to X (shown when a new version is out), Open, Check nodes now,

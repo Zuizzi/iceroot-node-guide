@@ -26,7 +26,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "1.6"
+VERSION = "1.6.1"
 
 
 def _tray_icon_class():
@@ -916,10 +916,8 @@ class App(tk.Tk):
         self.tool_rel = None
         if "--updated" in sys.argv:
             self.l_update.config(text=f"Updated to IceRoot Node Tool {VERSION}.", foreground=C["ok"])
-        ttk.Label(wrap, text="Unofficial community tool by Zuizzi. Not affiliated with or endorsed by IceRoot.",
-                  foreground=C["mute"], font=(FONT[0], 9)).pack(side="bottom", anchor="w")
         links = ttk.Frame(wrap)
-        links.pack(side="bottom", anchor="w", pady=(0, 10))
+        links.pack(side="bottom", anchor="w", pady=(0, 4))
         for text, url in (("IceRoot website", "https://iceroot.com/"),
                           ("IceRoot documentation", "https://docs.iceroot.com/"),
                           ("Official testnet node guide", "https://docs.iceroot.com/network/run-a-testnet-node/"),
