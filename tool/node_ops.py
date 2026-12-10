@@ -92,6 +92,17 @@ def ensure_key(path) -> tuple:
     return path, pub.read_text().strip(), created
 
 
+def load_key(path):
+    """Load an RSA, ECDSA or Ed25519 private key in OpenSSH or PEM format (e.g. a provider .pem)."""
+    try:
+        return paramiko.PKey.from_path(str(path))
+    except paramiko.PasswordRequiredException:
+        raise RuntimeError(f"The key file {path} is protected with a passphrase; "
+                           "use a key without a passphrase for this tool.")
+    except FileNotFoundError:
+        raise RuntimeError(f"No such file: {path}")
+
+
 def fingerprint(key) -> str:
     return "SHA256:" + base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip("=")
 
@@ -135,7 +146,7 @@ class Node:
         if password is not None:
             kw.update(password=password, look_for_keys=False, allow_agent=False)
         else:
-            kw.update(key_filename=self.key_path, look_for_keys=False, allow_agent=False)
+            kw.update(pkey=load_key(self.key_path), look_for_keys=False, allow_agent=False)
         c.connect(**kw)
         c.get_transport().set_keepalive(20)
         self.close()

@@ -1,0 +1,264 @@
+"""IceRoot Node Tool - status history, alert rules and the background watcher (no GUI code)."""
+import csv
+import re
+import threading
+import time
+from pathlib import Path
+
+import node_ops as ops
+
+FIELDS = ["ts", "active", "api", "synced", "height", "netheight", "peers_ok", "peers_total", "disk"]
+BEHIND_BLOCKS = 50        # alert when the network is this many blocks ahead
+UNSYNCED_CHECKS = 3       # ... or when the node reports "not synced" this many checks in a row
+UNREACHABLE_CHECKS = 2    # alert after this many failed connections in a row
+RELEASE_EVERY = 6 * 3600  # seconds between GitHub release checks
+KEEP_DAYS = 31
+
+DEFAULT_ALERTS = {"enabled": False, "interval": 5, "behind": True, "disk": True, "release": True,
+                  "disk_pct": 90, "tray": True, "autostart": False}
+
+
+# ---------------------------------------------------------------- node profiles
+
+def node_name(n):
+    return n.get("name") or f"{n['user']}@{n['host']}" + (f":{n['port']}" if int(n.get("port", 22)) != 22 else "")
+
+
+def migrate(cfg):
+    """Older configs had one host/port/user; turn that into the first saved node."""
+    cfg.setdefault("nodes", [])
+    cfg.setdefault("alerts", {})
+    for k, v in DEFAULT_ALERTS.items():
+        cfg["alerts"].setdefault(k, v)
+    if not cfg["nodes"] and cfg.get("host") and cfg.get("user"):
+        n = {"host": cfg["host"], "port": int(cfg.get("port", 22)), "user": cfg["user"],
+             "key": cfg.get("key"), "watch": True}
+        n["name"] = node_name(n)
+        cfg["nodes"].append(n)
+        cfg["current"] = n["name"]
+    return cfg
+
+
+def upsert_node(cfg, host, port, user, key, watch=True, name=None):
+    for n in cfg["nodes"]:
+        if (n["host"], int(n["port"]), n["user"]) == (host, int(port), user):
+            n.update(key=key)
+            cfg["current"] = n["name"]
+            return n
+    n = {"host": host, "port": int(port), "user": user, "key": key, "watch": watch}
+    n["name"] = name or node_name(n)
+    cfg["nodes"].append(n)
+    cfg["current"] = n["name"]
+    return n
+
+
+# ---------------------------------------------------------------- history
+
+def history_path(n) -> Path:
+    d = ops.app_dir() / "history"
+    d.mkdir(exist_ok=True)
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{n['user']}@{n['host']}_{n['port']}")
+    return d / f"{safe}.csv"
+
+
+def peers_split(text):
+    m = re.search(r"(\d+) of (\d+)", text or "")
+    return (int(m.group(1)), int(m.group(2))) if m else ("", "")
+
+
+def record(n, d, ts=None):
+    """Append one status check (parsed by ops.parse_status, or None when unreachable)."""
+    p = history_path(n)
+    ts = int(ts or time.time())
+    if d is None:
+        row = [ts, 0, 0, "", "", "", "", "", ""]
+    else:
+        ok, total = peers_split(d.get("peers"))
+        syn = d.get("synced")
+        row = [ts, int(d.get("active") == "active"), int(bool(d.get("api_ok"))),
+               "" if syn is None else int(bool(syn)), d.get("height") if d.get("height") is not None else "",
+               d.get("netheight") or "", ok, total, d.get("disk") or ""]
+    new = not p.exists()
+    with p.open("a", newline="") as f:
+        w = csv.writer(f)
+        if new:
+            w.writerow(FIELDS)
+        w.writerow(row)
+    if p.stat().st_size > 2_000_000:
+        prune(p)
+
+
+def prune(p, keep_days=KEEP_DAYS):
+    cut = time.time() - keep_days * 86400
+    rows = [r for r in _read(p) if r["ts"] >= cut]
+    with p.open("w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(FIELDS)
+        for r in rows:
+            w.writerow(["" if r[k] is None else r[k] for k in FIELDS])
+
+
+def _num(v):
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return None
+
+
+def _read(p):
+    out = []
+    try:
+        with p.open(newline="") as f:
+            for r in csv.DictReader(f):
+                row = {k: _num(r.get(k)) for k in FIELDS}
+                if row["ts"]:
+                    out.append(row)
+    except OSError:
+        pass
+    return out
+
+
+def load(n, since=None):
+    rows = _read(history_path(n))
+    return [r for r in rows if since is None or r["ts"] >= since]
+
+
+def summary(rows, interval_s=300):
+    """Uptime share and basic facts for a range of rows."""
+    if not rows:
+        return {}
+    up = sum(1 for r in rows if r["active"])
+    hs = [r["height"] for r in rows if r["height"] is not None]
+    return {"checks": len(rows), "uptime": 100.0 * up / len(rows), "first": rows[0]["ts"],
+            "last": rows[-1]["ts"], "height_from": hs[0] if hs else None, "height_to": hs[-1] if hs else None,
+            "down_checks": len(rows) - up}
+
+
+# ---------------------------------------------------------------- alert rules
+
+def problems(d, st, settings):
+    """Current problems for one node. d = parsed status or None (unreachable). st = per-node counters."""
+    out = {}
+    if d is None:
+        st["fails"] = st.get("fails", 0) + 1
+        if st["fails"] >= UNREACHABLE_CHECKS:
+            out["unreachable"] = "Cannot reach the server over SSH."
+        else:
+            out.update(st.get("problems", {}))  # one failed check: keep the previous state
+            out.pop("unreachable", None)
+        return out
+    st["fails"] = 0
+    if d.get("active") != "active":
+        out["down"] = f"The relay service is {d.get('active') or 'not running'}."
+    elif not d.get("api_ok"):
+        out["api"] = "The relay runs but its API does not answer."
+    if d.get("genesis_ok") is False or d.get("chain_ok") is False:
+        out["chain"] = "The node reports a different genesis hash or chain ID."
+    if settings.get("behind", True) and d.get("api_ok"):
+        st["unsynced"] = 0 if d.get("synced") else st.get("unsynced", 0) + 1
+        h, nh = d.get("height"), _num(d.get("netheight"))
+        gap = (nh - h) if (isinstance(h, int) and nh is not None) else 0
+        if gap > BEHIND_BLOCKS:
+            out["behind"] = f"{gap} blocks behind the network (height {h}, network {nh})."
+        elif st["unsynced"] >= UNSYNCED_CHECKS:
+            out["behind"] = f"Not synced for {st['unsynced']} checks in a row (height {h})."
+    ok, total = peers_split(d.get("peers"))
+    if d.get("api_ok") and ok == 0 and total != "":
+        out["peers"] = "No responsive peers."
+    disk = _num(d.get("disk"))
+    if settings.get("disk", True) and disk is not None and disk >= int(settings.get("disk_pct", 90)):
+        out["disk"] = f"Disk {disk}% full."
+    return out
+
+
+TITLES = {"unreachable": "Server unreachable", "down": "Relay stopped", "api": "Relay not answering",
+          "chain": "Wrong chain", "behind": "Relay falling behind", "peers": "No peers", "disk": "Disk almost full"}
+RECOVERED = {"unreachable": "Server reachable again", "down": "Relay running again",
+             "api": "Relay answering again", "chain": "Chain check OK again", "behind": "Relay caught up",
+             "peers": "Peers back", "disk": "Disk space OK again"}
+
+
+def changes(old, new):
+    """Notifications for problems that appeared or cleared since the last check."""
+    out = []
+    for k, msg in new.items():
+        if k not in old:
+            out.append(("bad", TITLES.get(k, k), msg))
+    for k in old:
+        if k not in new:
+            out.append(("ok", RECOVERED.get(k, k), ""))
+    return out
+
+
+# ---------------------------------------------------------------- background watcher
+
+class Watcher(threading.Thread):
+    """Checks every watched node on a timer. notify(node, level, title, text); on_status(node, d)."""
+
+    def __init__(self, get_cfg, notify, on_status=None, latest=ops.latest_release):
+        super().__init__(daemon=True)
+        self.get_cfg, self.notify, self.on_status, self.latest = get_cfg, notify, on_status, latest
+        self.state = {}
+        self.wake = threading.Event()
+        self.stop_ev = threading.Event()
+        self.last_release_check = 0
+        self.release = None
+
+    def stop(self):
+        self.stop_ev.set()
+        self.wake.set()
+
+    def check_now(self):
+        self.wake.set()
+
+    def run(self):
+        while not self.stop_ev.is_set():
+            cfg = self.get_cfg()
+            al = cfg.get("alerts", {})
+            if al.get("enabled"):
+                self.check_all(cfg)
+            interval = max(1, int(al.get("interval", 5))) * 60
+            self.wake.wait(interval)
+            self.wake.clear()
+
+    def check_all(self, cfg):
+        al = cfg.get("alerts", {})
+        if al.get("release", True) and time.time() - self.last_release_check > RELEASE_EVERY:
+            self.last_release_check = time.time()
+            try:
+                self.release = self.latest()
+            except Exception:  # noqa: BLE001  offline: try again next time
+                self.last_release_check = time.time() - RELEASE_EVERY + 1800
+        for n in cfg.get("nodes", []):
+            if n.get("watch") and not self.stop_ev.is_set():
+                self.check_node(n, al)
+
+    def check_node(self, n, settings):
+        name = node_name(n)
+        st = self.state.setdefault(name, {"problems": {}})
+        d = None
+        try:
+            node = ops.Node(n["host"], n["port"], n["user"], n["key"]).connect(timeout=12)
+            try:
+                d = ops.parse_status(node.run(ops.STATUS, timeout=60)[1])
+            finally:
+                node.close()
+        except ops.UnknownHost:
+            d = None
+        except Exception:  # noqa: BLE001
+            d = None
+        record(n, d)
+        new = problems(d, st, settings)
+        for level, title, text in changes(st["problems"], new):
+            self.notify(name, level, title, text)
+        st["problems"] = new
+        if d and self.release and settings.get("release", True):
+            inst = ops.parse_version(d.get("version"))
+            tag = self.release["tag"]
+            if inst and ops.is_newer(self.release["version"], inst) and st.get("told_release") != tag:
+                st["told_release"] = tag
+                self.notify(name, "info", "heartwood upgrade available",
+                            f"{tag} is out (installed {inst}). Open Monitor > Upgrade.")
+        if self.on_status:
+            self.on_status(name, d, new)
+        return new

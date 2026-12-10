@@ -40,7 +40,8 @@ def peers_json():
 
 
 class Setup:
-    """p: host, port, root_password, user, user_password, key, harden (bool)."""
+    """p: host, port, admin_user (default root), admin_password, admin_key (optional key file),
+    user, user_password, key (the tool's key), harden (bool)."""
 
     def __init__(self, p, log, state, ask_trust):
         self.p = p
@@ -50,7 +51,7 @@ class Setup:
         self.tag = None
         self.result = {}
         self.steps = [
-            ("connect_root", "Connect as root", self.s_connect_root),
+            ("connect_root", "Connect as admin", self.s_connect_root),
             ("check", "Check the server", self.s_check),
             ("update", "Update Ubuntu (no prompts)", self.s_update),
             ("user", "Create user, SSH key, linger", self.s_user),
@@ -69,8 +70,15 @@ class Setup:
         self.steps.append(("cleanup", "Clean up", self.s_cleanup))
 
     # ------------------------------------------------------------------ driver
+    def admin(self):
+        return (self.p.get("admin_user") or "root").strip()
+
     def validate(self):
         p = self.p
+        if not USER_RE.match(self.admin()) and self.admin() != "root":
+            raise SetupError("Admin user: the login your provider gave you, such as root or ubuntu.")
+        if self.admin() == p.get("user"):
+            raise SetupError("The new user must be different from the admin login.")
         if not p.get("host"):
             raise SetupError("Fill in the VPS address.")
         if not USER_RE.match(p.get("user", "")) or p["user"] == "root":
@@ -118,6 +126,24 @@ class Setup:
             self.s_connect_root()
         return self.root
 
+    def _rootrun(self, script, what):
+        """Run a script as root: directly when logged in as root, else through sudo."""
+        if self.admin() == "root":
+            return self._run(self._root(), script, what)
+        if "\n__ROOT__\n" in "\n" + script + "\n":
+            raise SetupError("internal: script contains the sudo delimiter")
+        pw = self.p.get("admin_password") or ""
+        unlock = ""
+        if pw:
+            unlock = here_doc("SUDOPW", pw) + (
+                "printf '%s\\n' \"$SUDOPW\" | sudo -S -p '' -v 2>/dev/null || "
+                "{ echo '!! The admin password was not accepted by sudo.'; exit 9; }\nunset SUDOPW\n")
+        wrapped = (unlock +
+                   "sudo -n true 2>/dev/null || { echo '!! sudo needs a password: fill in the admin "
+                   "password.'; exit 9; }\n"
+                   "sudo -H bash -s <<'__ROOT__'\n" + ops.EXTRA_PRE + script + "\n__ROOT__\n")
+        return self._run(self._root(), wrapped, what)
+
     def _user(self):
         if not (self.node and self.node.alive()):
             self.node = ops.Node(self.p["host"], self.p["port"], self.p["user"], self.p["key"]).connect()
@@ -125,22 +151,31 @@ class Setup:
 
     # ------------------------------------------------------------------ root steps
     def s_connect_root(self):
-        pw = self.p.get("root_password") or None
-        n = ops.Node(self.p["host"], self.p["port"], "root", self.p["key"])
+        adm = self.admin()
+        pw = self.p.get("admin_password") or None
+        keyfile = self.p.get("admin_key") or self.p["key"]
+        n = ops.Node(self.p["host"], self.p["port"], adm, keyfile)
         try:
-            n.connect(password=pw)
+            # a provider key file, if given, wins; otherwise the password; otherwise the tool's key
+            n.connect(password=None if self.p.get("admin_key") else pw)
         except ops.UnknownHost:
             raise
         except Exception as e:  # noqa: BLE001
-            if "Authentication" in str(e):
-                raise SetupError("Root login failed. Check the root password from your VPS provider "
-                                 "(or leave it empty if the tool's key is already on root).")
+            if "Authentication" in str(e) or "not a valid" in str(e) or "No such file" in str(e):
+                raise SetupError(f"Login as {adm} failed. Check the admin login and password (or key "
+                                 "file) from your VPS provider.")
             raise
         self.root = n
-        self.log(f"   connected to root@{self.p['host']}:{self.p['port']}")
+        how = "key file" if self.p.get("admin_key") else ("password" if pw else "the tool's key")
+        self.log(f"   connected to {adm}@{self.p['host']}:{self.p['port']} with {how}")
+        if adm != "root":
+            out = self._rootrun("echo ROOT-OK $(id -u)", "sudo check")
+            if "ROOT-OK 0" not in out:
+                raise SetupError(f"{adm} cannot run commands as root with sudo.")
+            self.log(f"   {adm} can use sudo")
 
     def s_check(self):
-        out = self._run(self._root(), r"""
+        out = self._rootrun(r"""
 . /etc/os-release
 echo "os=$PRETTY_NAME"; echo "ver=$VERSION_ID"; echo "arch=$(uname -m)"; echo "cpu=$(nproc)"
 echo "ram=$(awk '/MemTotal/ {printf "%.1f", $2/1048576}' /proc/meminfo)"
@@ -161,13 +196,13 @@ echo "users=$(awk -F: '$3>=1000 && $3<65534 {print $1}' /etc/passwd | tr '\n' ' 
             warn.append(f"{d.get('disk')} GB free disk (250 recommended)")
         for w in warn:
             self.log(f"   [WARN] {w}")
-        others = [u for u in d.get("users", "").split() if u != self.p["user"]]
+        others = [u for u in d.get("users", "").split() if u not in (self.p["user"], self.admin())]
         if others:
             self.log(f"   [WARN] the server already has users: {' '.join(others)} (not a fresh install?)")
         self.log("   server looks good" if not warn else "   continuing with the warnings above")
 
     def s_update(self):
-        self._run(self._root(), f"""set -e
+        self._rootrun(f"""set -e
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a UCF_FORCE_CONFFOLD=1
 apt-get update
 apt-get {APT} full-upgrade
@@ -178,7 +213,7 @@ echo "   packages ready" """, "Ubuntu update")
         u = self.p["user"]
         _, pub, _ = ops.ensure_key(self.p["key"])
         q, qu = shlex.quote(pub), shlex.quote(u)
-        self._run(self._root(), here_doc("UPW", self.p["user_password"]) + f"""set -e
+        self._rootrun(here_doc("UPW", self.p["user_password"]) + f"""set -e
 U={qu}
 if id "$U" >/dev/null 2>&1; then echo "   user $U exists"; else adduser --disabled-password --gecos "" "$U" >/dev/null; echo "   user $U created"; fi
 printf '%s:%s\\n' "$U" "$UPW" | chpasswd
@@ -195,7 +230,7 @@ echo "   sudo, SSH key and linger set" """, "Creating the user")
     def s_firewall(self):
         port = int(self.p["port"])
         extra = f"ufw allow {port}/tcp\n" if port != 22 else ""
-        self._run(self._root(), f"""set -e
+        self._rootrun(f"""set -e
 ufw allow OpenSSH
 {extra}ufw allow 17668/tcp
 ufw --force enable
@@ -205,7 +240,7 @@ ufw status""", "Firewall")
         root = self._root()
         self.log("   rebooting the server (about a minute)")
         try:
-            root.run("nohup sh -c 'sleep 2; systemctl reboot' >/dev/null 2>&1 &")
+            self._rootrun("nohup sh -c 'sleep 2; systemctl reboot' >/dev/null 2>&1 &", "Reboot")
         except Exception:  # noqa: BLE001
             pass
         root.close()

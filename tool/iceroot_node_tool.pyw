@@ -16,11 +16,55 @@ from tkinter import filedialog, messagebox, ttk
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import node_ops as ops  # noqa: E402
 import node_setup as setup  # noqa: E402
+import node_watch as watch  # noqa: E402
 
-VERSION = "1.1"
+try:  # tray icon and notifications (Windows); the tool works without them
+    import pystray
+    from PIL import Image, ImageDraw
+except Exception:  # noqa: BLE001
+    pystray = None
+
+VERSION = "1.2"
 TOOL_REPO = "Zuizzi/iceroot-node-guide"
-C = {"bg": "#f4f2ef", "panel": "#ffffff", "ink": "#141210", "mute": "#6b645d", "rule": "#d8d3cc",
-     "brick": "#c8371e", "ok": "#2d7a4c", "warn": "#b7791f", "term": "#151311", "termink": "#e9e5df"}
+THEMES = {
+    "light": {  # Axiom style, lighter and bluer
+        "bg": "#eef4fb", "panel": "#ffffff", "ink": "#1a2436", "mute": "#6b7a90", "rule": "#d5dfec",
+        "border": "#c4d1e3", "accent": "#2d6cdf", "accent_h": "#255fc4", "onaccent": "#ffffff",
+        "hover": "#f1f6fd", "press": "#e1eaf7", "dis_bg": "#eef2f7", "dis_fg": "#a3afc0",
+        "brick": "#c62828", "danger_h": "#fdecec", "ok": "#1a7f37", "warn": "#b54708", "field": "#ffffff",
+        "faint": "#b6c3d4", "grid": "#e8eef6", "strip": "#e9eff7", "net": "#9ec0f2", "net_l": "#4f86df",
+        "term": "#0f1d33", "termink": "#e3ebf7", "t_ok": "#7fd6a0", "t_bad": "#ff8f80", "t_warn": "#f3c46d",
+        "t_me": "#9fc1ff", "t_dim": "#8796ad"},
+    "dark": {
+        "bg": "#0e1522", "panel": "#162032", "ink": "#e4ebf5", "mute": "#93a3b8", "rule": "#25324a",
+        "border": "#33435d", "accent": "#4b8bff", "accent_h": "#3a78ea", "onaccent": "#ffffff",
+        "hover": "#1d2a40", "press": "#22324c", "dis_bg": "#141d2c", "dis_fg": "#5d6b80",
+        "brick": "#ff6b5e", "danger_h": "#2a1c22", "ok": "#4fc58b", "warn": "#f0b357", "field": "#0f1828",
+        "faint": "#4a5a72", "grid": "#1f2b3e", "strip": "#1c2738", "net": "#3d6fc4", "net_l": "#6f9cf0",
+        "term": "#0a101b", "termink": "#d7e1ee", "t_ok": "#7fd6a0", "t_bad": "#ff8f80", "t_warn": "#f3c46d",
+        "t_me": "#9fc1ff", "t_dim": "#8796ad"},
+}
+C = dict(THEMES["light"])
+
+
+def system_theme():
+    """'dark' when Windows apps use the dark theme, else 'light'."""
+    if not ops.is_windows():
+        return "light"
+    try:
+        import winreg
+        k = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                           r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        return "light" if winreg.QueryValueEx(k, "AppsUseLightTheme")[0] else "dark"
+    except OSError:
+        return "light"
+
+
+def use_theme(choice):
+    name = system_theme() if choice not in ("light", "dark") else choice
+    C.clear()
+    C.update(THEMES[name])
+    return name
 FONT = ("Segoe UI", 10) if ops.is_windows() else ("DejaVu Sans", 10)
 MONO = ("Consolas", 10) if ops.is_windows() else ("DejaVu Sans Mono", 9)
 
@@ -32,7 +76,10 @@ class App(tk.Tk):
         self.configure(bg=C["bg"])
         self.minsize(1000, 680)
         self.geometry("1180x740")
-        self.cfg = ops.load_config()
+        self.cfg = watch.migrate(ops.load_config())
+        self.cfg.setdefault("theme", "system")
+        ops.save_config(self.cfg)
+        self.theme = use_theme(self.cfg["theme"])
         self.node = None
         self.q = queue.Queue()
         self.busy = False
@@ -44,24 +91,112 @@ class App(tk.Tk):
         self.setup_failed = None
         self.setup_running = False
         self.monitor_started = False
+        self.tray = None
+        self.tray_told = False
+        self.node_problems = {}
+        self.last_status = None
+        self.step_states = {}
+        self.cur_screen = "home"
+        self.foot = None
+        self.screens = {}
+        self._build_all()
+        self.after(100, self._pump)
+        self.protocol("WM_DELETE_WINDOW", self._quit)
+        self.watcher = watch.Watcher(lambda: self.cfg, self._notify,
+                                     lambda name, d, pr: self.ui(self._watch_status, name, d, pr))
+        self.watcher.start()
+        self._sync_tray()
+        if "--tray" in sys.argv and self.tray:
+            self.withdraw()
+            self.show("monitor")
+        else:
+            self.show("home")
+        threading.Thread(target=self._t_tool_update, daemon=True).start()
+
+    # ------------------------------------------------------------ themes and layout
+    def _build_all(self):
+        if self.foot is not None:
+            self.foot.destroy()
+        for f in self.screens.values():
+            f.destroy()
         self._style()
-        foot = ttk.Frame(self, padding=(16, 4, 16, 8))
+        self.foot = foot = ttk.Frame(self, padding=(16, 4, 16, 8))
         foot.pack(side="bottom", fill="x")
         ttk.Label(foot, text=f"v{VERSION}  |  Unofficial community tool by Zuizzi, not affiliated with or "
-                  f"endorsed by IceRoot  |  settings: {ops.app_dir()}", foreground=C["mute"],
-                  font=(FONT[0], 8)).pack(side="left")
-        self.screens = {}
-        for name in ("home", "monitor", "setup"):
-            self.screens[name] = ttk.Frame(self)
+                  f"endorsed by IceRoot", foreground=C["mute"], font=(FONT[0], 8)).pack(side="left")
+        for label in ("Dark", "Light", "System"):
+            key = label.lower()
+            on = self.cfg.get("theme", "system") == key
+            lab = tk.Label(foot, text=label, bg=C["bg"], fg=C["accent"] if on else C["mute"], cursor="hand2",
+                           font=(FONT[0], 8, "bold" if on else "normal"))
+            lab.pack(side="right", padx=(6, 0))
+            lab.bind("<Button-1>", lambda _e, k=key: self.set_theme(k))
+        ttk.Label(foot, text="Theme:", foreground=C["mute"], font=(FONT[0], 8)).pack(side="right", padx=(18, 0))
+        for label, url in (("docs.iceroot.com", "https://docs.iceroot.com/"), ("iceroot.com", "https://iceroot.com/")):
+            lab = tk.Label(foot, text=label, bg=C["bg"], fg=C["accent"], cursor="hand2", font=(FONT[0], 8, "underline"))
+            lab.pack(side="right", padx=(10, 0))
+            lab.bind("<Button-1>", lambda _e, u=url: webbrowser.open(u))
+        self.screens = {n: ttk.Frame(self) for n in ("home", "monitor", "setup")}
         self._build_home(self.screens["home"])
         self._build(self.screens["monitor"])
         self._build_setup(self.screens["setup"])
-        self.after(100, self._pump)
-        self.protocol("WM_DELETE_WINDOW", self._quit)
-        self.show("home")
-        threading.Thread(target=self._t_tool_update, daemon=True).start()
+        self.after(60, self._title_bar)
+
+    def _title_bar(self):
+        """Dark window title bar on Windows 10/11 when the dark theme is on."""
+        if not ops.is_windows():
+            return
+        try:
+            import ctypes
+            hwnd = ctypes.windll.user32.GetParent(self.winfo_id())
+            val = ctypes.c_int(1 if self.theme == "dark" else 0)
+            for attr in (20, 19):
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(val), ctypes.sizeof(val))
+        except Exception:  # noqa: BLE001
+            pass
+
+    def set_theme(self, choice):
+        if self.setup_running:
+            messagebox.showinfo("Theme", "Change the theme after setup has finished.", parent=self)
+            return
+        out = self.out.get("1.0", "end-1c")
+        sout = self.sout.get("1.0", "end-1c")
+        form = {k: v.get() for k, v in self.sv.items()}
+        harden = self.v_harden.get()
+        task = self.l_stask.cget("text")
+        result = (self.l_result.cget("text"), self.l_result.cget("foreground"))
+        self.cfg["theme"] = choice
+        ops.save_config(self.cfg)
+        self.theme = use_theme(choice)
+        self._build_all()
+        for ln in out.split("\n"):
+            self._write(ln)
+        for ln in sout.split("\n") if sout else []:
+            self._swrite(ln)
+        for k, v in form.items():
+            self.sv[k].set(v)
+        self.v_harden.set(harden)
+        self.l_stask.config(text=task)
+        if self.engine:
+            names = [t for _i, t, _f in self.engine.steps]
+            for i, (f, ic, lb) in enumerate(self.step_rows):
+                if i < len(names):
+                    lb.config(text=names[i])
+                    f.pack(anchor="w", fill="x")
+                else:
+                    f.pack_forget()
+            self.l_result.config(text=result[0], foreground=C["ok"] if result[0] else C["ink"])
+        for i, st in self.step_states.items():
+            if i < len(self.step_rows):
+                self._step_state(i, st)
+        self._setup_buttons()
+        self.show(self.cur_screen)
+        if self.last_status:
+            self._show_status(self.last_status)
+        self._update_tray_icon()
 
     def show(self, name):
+        self.cur_screen = name
         for n, f in self.screens.items():
             if n != name:
                 f.pack_forget()
@@ -71,6 +206,8 @@ class App(tk.Tk):
             self.v_port.set(str(self.cfg.get("port", 22)))
             self.v_user.set(self.cfg.get("user", ""))
             self._key_label()
+            self._fill_nodes()
+            self._show_alert_stat()
             self._refresh_buttons()
             if not self.monitor_started and self.cfg.get("host") and self.cfg.get("user") \
                     and Path(self.cfg["key"]).exists():
@@ -81,6 +218,7 @@ class App(tk.Tk):
     def _style(self):
         s = ttk.Style(self)
         s.theme_use("clam")
+        self.configure(bg=C["bg"])
         s.configure(".", font=FONT, background=C["bg"], foreground=C["ink"])
         s.configure("TFrame", background=C["bg"])
         s.configure("Panel.TFrame", background=C["panel"])
@@ -90,17 +228,38 @@ class App(tk.Tk):
         s.configure("Val.TLabel", background=C["panel"], font=(FONT[0], 11, "bold"))
         s.configure("H.TLabel", background=C["panel"], font=(FONT[0], 10, "bold"))
         s.configure("Title.TLabel", font=(FONT[0], 17, "bold"))
-        s.configure("TButton", padding=(10, 4), background=C["panel"], bordercolor="#bdb6ad",
-                    lightcolor=C["panel"], darkcolor=C["panel"], relief="solid", borderwidth=1)
-        s.map("TButton", background=[("disabled", C["bg"]), ("active", "#ebe7e1")],
-              foreground=[("disabled", "#a9a29a")])
-        s.configure("Accent.TButton", background=C["ink"], foreground="#ffffff", bordercolor=C["ink"])
-        s.map("Accent.TButton", background=[("disabled", "#cfcac3"), ("active", "#2c2824")])
+        s.configure("TButton", padding=(10, 4), background=C["panel"], foreground=C["ink"],
+                    bordercolor=C["border"], lightcolor=C["panel"], darkcolor=C["panel"], relief="solid",
+                    borderwidth=1, focuscolor=C["accent"])
+        s.map("TButton", background=[("disabled", C["dis_bg"]), ("pressed", C["press"]), ("active", C["hover"])],
+              foreground=[("disabled", C["dis_fg"])], bordercolor=[("active", C["accent"])])
+        s.configure("Accent.TButton", background=C["accent"], foreground=C["onaccent"], bordercolor=C["accent"],
+                    lightcolor=C["accent"], darkcolor=C["accent"])
+        s.map("Accent.TButton", background=[("disabled", C["dis_bg"]), ("pressed", C["accent_h"]),
+                                            ("active", C["accent_h"])],
+              foreground=[("disabled", C["dis_fg"])], bordercolor=[("disabled", C["border"])])
         s.configure("Danger.TButton", foreground=C["brick"], bordercolor=C["brick"],
                     font=(FONT[0], 10, "bold"))
-        s.map("Danger.TButton", background=[("active", "#fbeae6")])
-        s.configure("TEntry", fieldbackground="#ffffff", bordercolor=C["rule"], padding=4)
-        s.configure("TCheckbutton", background=C["panel"])
+        s.map("Danger.TButton", background=[("active", C["danger_h"])], bordercolor=[("active", C["brick"])],
+              foreground=[("disabled", C["dis_fg"])])
+        s.configure("TEntry", fieldbackground=C["field"], foreground=C["ink"], bordercolor=C["border"],
+                    lightcolor=C["field"], darkcolor=C["field"], insertcolor=C["ink"], padding=4)
+        s.map("TEntry", fieldbackground=[("disabled", C["dis_bg"])], foreground=[("disabled", C["dis_fg"])],
+              bordercolor=[("focus", C["accent"])])
+        s.configure("TCombobox", fieldbackground=C["field"], foreground=C["ink"], background=C["panel"],
+                    bordercolor=C["border"], arrowcolor=C["ink"], lightcolor=C["field"], darkcolor=C["field"])
+        s.map("TCombobox", fieldbackground=[("readonly", C["field"])], foreground=[("readonly", C["ink"])],
+              selectbackground=[("readonly", C["field"])], selectforeground=[("readonly", C["ink"])])
+        self.option_add("*TCombobox*Listbox.background", C["field"])
+        self.option_add("*TCombobox*Listbox.foreground", C["ink"])
+        self.option_add("*TCombobox*Listbox.selectBackground", C["accent"])
+        s.configure("TCheckbutton", background=C["panel"], foreground=C["ink"], indicatorbackground=C["field"],
+                    indicatorforeground=C["accent"], upperbordercolor=C["border"], lowerbordercolor=C["border"])
+        s.map("TCheckbutton", background=[("active", C["panel"])], indicatorbackground=[("selected", C["field"])])
+        for sb in ("TScrollbar", "Vertical.TScrollbar"):
+            s.configure(sb, background=C["border"], troughcolor=C["panel"], bordercolor=C["panel"],
+                        arrowcolor=C["mute"], lightcolor=C["border"], darkcolor=C["border"], gripcount=0)
+            s.map(sb, background=[("active", C["faint"])])
         s.configure("Back.TButton", padding=(8, 2), font=(FONT[0], 9))
         s.configure("Big.TLabel", font=(FONT[0], 24, "bold"))
         s.configure("TileT.TLabel", background=C["panel"], font=(FONT[0], 15, "bold"))
@@ -114,8 +273,8 @@ class App(tk.Tk):
             side="left", padx=(0, 12), pady=(4, 0))
         ttk.Label(top, text="Monitor IceRoot Node", style="Title.TLabel").pack(side="left")
         ttk.Label(top, text="heartwood testnet relay", foreground=C["mute"]).pack(side="left", padx=10, pady=(6, 0))
-        ttk.Label(top, text="Unofficial community tool by Zuizzi. Not affiliated with IceRoot.",
-                  foreground=C["mute"], font=(FONT[0], 9)).pack(side="right", pady=(6, 0))
+        ttk.Button(top, text="History", command=self.open_history).pack(side="right", pady=(4, 0))
+        ttk.Button(top, text="Alerts and tray...", command=self.open_alerts).pack(side="right", padx=6, pady=(4, 0))
 
         # connection
         con = ttk.Frame(M, style="Panel.TFrame", padding=12)
@@ -135,9 +294,22 @@ class App(tk.Tk):
         self.b_term = ttk.Button(bf, text="Open SSH terminal", command=self.open_terminal)
         for b in (self.b_keysetup, self.b_connect, self.b_term):
             b.pack(side="left", padx=(0, 6))
-        self.l_key = ttk.Label(con, text="", style="Mute.TLabel")
-        self.l_key.grid(row=2, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        nf = ttk.Frame(con, style="Panel.TFrame")
+        nf.grid(row=2, column=0, columnspan=4, sticky="w", pady=(10, 0))
+        ttk.Label(nf, text="Saved nodes", style="Mute.TLabel").pack(side="left", padx=(0, 6))
+        self.v_node = tk.StringVar()
+        self.cb_nodes = ttk.Combobox(nf, textvariable=self.v_node, state="readonly", width=30)
+        self.cb_nodes.pack(side="left")
+        self.cb_nodes.bind("<<ComboboxSelected>>", lambda _e: self.pick_node(self.v_node.get()))
+        ttk.Button(nf, text="Save node", style="Back.TButton", command=self.save_node).pack(side="left", padx=(6, 0))
+        ttk.Button(nf, text="Remove", style="Back.TButton", command=self.remove_node).pack(side="left", padx=(6, 0))
+        self.v_watch = tk.BooleanVar(value=True)
+        ttk.Checkbutton(nf, text="Watch with alerts", variable=self.v_watch,
+                        command=self.toggle_watch).pack(side="left", padx=(12, 0))
+        self.l_key = ttk.Label(nf, text="", style="Mute.TLabel")
+        self.l_key.pack(side="left", padx=(16, 0))
         self._key_label()
+        self._fill_nodes()
 
         # status strip
         st = ttk.Frame(M, style="Panel.TFrame", padding=(12, 8))
@@ -145,7 +317,7 @@ class App(tk.Tk):
         self.stat = {}
         for i, (k, lab) in enumerate((("relay", "Relay"), ("sync", "Sync"), ("peers", "Peers"),
                                       ("version", "Version"), ("latest", "Latest release"),
-                                      ("server", "Server"))):
+                                      ("server", "Server"), ("alerts", "Alerts"))):
             f = ttk.Frame(st, style="Panel.TFrame")
             f.grid(row=0, column=i, sticky="nw", padx=(0, 14))
             st.columnconfigure(i, weight=1)
@@ -214,16 +386,18 @@ class App(tk.Tk):
         self.out.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y", pady=(6, 0))
         self.out.pack(fill="both", expand=True, pady=(6, 0))
-        for tag, col in (("ok", "#7ad19c"), ("bad", "#ff8a73"), ("warn", "#f0c36b"),
-                         ("me", "#9fb7ff"), ("dim", "#8f877e")):
+        for tag, col in (("ok", C["t_ok"]), ("bad", C["t_bad"]), ("warn", C["t_warn"]),
+                         ("me", C["t_me"]), ("dim", C["t_dim"])):
             self.out.tag_configure(tag, foreground=col)
         self._refresh_buttons()
-        self.log("Fill in the VPS address and username, then Set up key login (once) and Connect.", "dim")
+        if not getattr(self, "_hinted", False):
+            self._hinted = True
+            self.log("Fill in the VPS address and username, then Set up key login (once) and Connect.", "dim")
 
     # ------------------------------------------------------------ helpers
     def _key_label(self):
         k = Path(self.cfg["key"])
-        self.l_key.config(text=f"SSH key: {k}" + ("" if k.exists() else "  (not created yet)"))
+        self.l_key.config(text=f"SSH key: {k.name}" + ("" if k.exists() else " (not created yet)"))
 
     def log(self, text, tag=None):
         self.q.put(("log", text, tag))
@@ -344,6 +518,11 @@ class App(tk.Tk):
         rc, out = n.run(ops.STATUS)
         d = ops.parse_status(out)
         self.installed = ops.parse_version(d.get("version"))
+        host, port, user = fields
+        try:
+            watch.record({"host": host, "port": port, "user": user}, d)
+        except OSError:
+            pass
         self.ui(self._show_status, d)
         self.log(self._status_text(d))
 
@@ -360,6 +539,7 @@ class App(tk.Tk):
         return "   " + " | ".join(bits)
 
     def _show_status(self, d):
+        self.last_status = d
         act = d.get("active") or "unknown"
         v, s = self.stat["relay"]
         v.config(text=act.capitalize(), foreground=C["ok"] if act == "active" else C["brick"])
@@ -390,6 +570,7 @@ class App(tk.Tk):
                  foreground=C["warn"] if warn else C["ink"])
         s.config(text=f"RAM {d.get('mem', '').replace(' of ', ' / ')}")
         self._show_latest()
+        self._show_alert_stat()
 
     def _show_latest(self):
         v, s = self.stat["latest"]
@@ -673,10 +854,12 @@ class App(tk.Tk):
                   foreground=C["mute"], font=(FONT[0], 9)).pack(side="bottom", anchor="w")
         links = ttk.Frame(wrap)
         links.pack(side="bottom", anchor="w", pady=(0, 10))
-        for text, url in (("Web guide", "https://zuizzi.github.io/iceroot-node-guide/"),
-                          ("Official IceRoot docs", "https://docs.iceroot.com/network/run-a-testnet-node/"),
-                          ("Source and updates", f"https://github.com/{TOOL_REPO}")):
-            lab = tk.Label(links, text=text, bg=C["bg"], fg=C["ink"], cursor="hand2",
+        for text, url in (("IceRoot website", "https://iceroot.com/"),
+                          ("IceRoot documentation", "https://docs.iceroot.com/"),
+                          ("Official testnet node guide", "https://docs.iceroot.com/network/run-a-testnet-node/"),
+                          ("Web guide", "https://zuizzi.github.io/iceroot-node-guide/"),
+                          ("Tool page and updates", "https://zuizzi.github.io/iceroot-node-guide/tool/")):
+            lab = tk.Label(links, text=text, bg=C["bg"], fg=C["accent"], cursor="hand2",
                            font=(FONT[0], 10, "underline"))
             lab.pack(side="left", padx=(0, 18))
             lab.bind("<Button-1>", lambda _e, u=url: webbrowser.open(u))
@@ -689,11 +872,11 @@ class App(tk.Tk):
         cv = tk.Canvas(t, width=56, height=56, bg=C["panel"], highlightthickness=0)
         cv.pack(anchor="w")
         if kind == "setup":
-            cv.create_oval(4, 4, 52, 52, outline=C["brick"], width=3)
-            cv.create_line(28, 16, 28, 40, fill=C["brick"], width=4)
-            cv.create_line(16, 28, 40, 28, fill=C["brick"], width=4)
+            cv.create_oval(4, 4, 52, 52, outline=C["accent"], width=3)
+            cv.create_line(28, 16, 28, 40, fill=C["accent"], width=4)
+            cv.create_line(16, 28, 40, 28, fill=C["accent"], width=4)
         else:
-            cv.create_rectangle(4, 8, 52, 48, outline=C["ink"], width=3)
+            cv.create_rectangle(4, 8, 52, 48, outline=C["accent"], width=3)
             cv.create_line(10, 32, 19, 32, 24, 18, 31, 40, 36, 28, 46, 28, fill=C["ok"], width=3)
         ttk.Label(t, text=title, style="TileT.TLabel").pack(anchor="w", pady=(14, 6))
         ttk.Label(t, text=text, style="TileD.TLabel", wraplength=420, justify="left").pack(anchor="w")
@@ -701,7 +884,7 @@ class App(tk.Tk):
         b.pack(anchor="w", pady=(18, 0))
 
         def enter(_e):
-            outer.config(bg=C["brick"] if kind == "setup" else C["ink"])
+            outer.config(bg=C["accent"])
 
         def leave(_e):
             outer.config(bg=C["rule"])
@@ -740,8 +923,9 @@ class App(tk.Tk):
 
         form = ttk.Frame(body, style="Panel.TFrame", padding=14)
         form.pack(side="left", fill="y")
-        self.sv = {k: tk.StringVar() for k in ("host", "port", "rootpw", "user", "pw1", "pw2")}
+        self.sv = {k: tk.StringVar() for k in ("host", "port", "admin", "rootpw", "adminkey", "user", "pw1", "pw2")}
         self.sv["port"].set("22")
+        self.sv["admin"].set("root")
         self.sv["host"].set(self.cfg.get("host", ""))
         self.s_entries = []
 
@@ -754,10 +938,27 @@ class App(tk.Tk):
                 ttk.Label(form, text=hint, style="Hint.TLabel", wraplength=270, justify="left").pack(anchor="w")
         ttk.Label(form, text="Your fresh VPS", style="H.TLabel").pack(anchor="w")
         field("VPS IP / host", "host")
-        field("SSH port", "port", width=8)
-        field("Root password", "rootpw", show="•",
-              hint="From your VPS provider. Used for the first steps only, not stored. "
-                   "Leave empty if the tool's key is already on root.")
+        r = ttk.Frame(form, style="Panel.TFrame")
+        r.pack(anchor="w", fill="x")
+        for col, (lab, key, w) in enumerate((("SSH port", "port", 7), ("Admin login", "admin", 14))):
+            ttk.Label(r, text=lab, style="Mute.TLabel").grid(row=0, column=col, sticky="w", pady=(6, 1))
+            e = ttk.Entry(r, textvariable=self.sv[key], width=w)
+            e.grid(row=1, column=col, sticky="w", padx=(0, 10))
+            self.s_entries.append(e)
+        ttk.Label(form, text="root on most providers; ubuntu on AWS, Oracle and some others.",
+                  style="Hint.TLabel").pack(anchor="w")
+        field("Admin password", "rootpw", show="•",
+              hint="From your VPS provider. Used during setup only, not stored.")
+        kr = ttk.Frame(form, style="Panel.TFrame")
+        kr.pack(anchor="w", fill="x")
+        ttk.Label(kr, text="Admin key file (optional)", style="Mute.TLabel").grid(row=0, column=0, sticky="w", pady=(6, 1))
+        ke = ttk.Entry(kr, textvariable=self.sv["adminkey"], width=22)
+        ke.grid(row=1, column=0, sticky="w")
+        self.s_entries.append(ke)
+        kb = ttk.Button(kr, text="Browse...", style="Back.TButton", command=lambda: self.sv["adminkey"].set(
+            filedialog.askopenfilename(parent=self, title="Provider key file (.pem or OpenSSH key)") or
+            self.sv["adminkey"].get()))
+        kb.grid(row=1, column=1, padx=(6, 0))
         ttk.Label(form, text="New user for the node", style="H.TLabel").pack(anchor="w", pady=(14, 0))
         field("Username", "user")
         field("Password", "pw1", show="•",
@@ -768,24 +969,23 @@ class App(tk.Tk):
         ttk.Label(form, text="Turns off SSH password logins (safer). Termius then needs the tool's key, "
                   "or use your provider's console.", style="Hint.TLabel", wraplength=270,
                   justify="left").pack(anchor="w")
-        bf = ttk.Frame(form, style="Panel.TFrame")
-        bf.pack(anchor="w", fill="x", pady=(16, 0))
-        self.b_sstart = ttk.Button(bf, text="Start setup", style="Accent.TButton", command=self.start_setup)
-        self.b_sstart.pack(side="left")
-        self.b_sretry = ttk.Button(bf, text="Retry failed step", command=self.retry_setup)
-        self.b_sretry.pack(side="left", padx=6)
-        self.b_sstop = ttk.Button(bf, text="Stop", command=self.stop_setup)
-        self.b_sstop.pack(side="left")
-
         mid = ttk.Frame(body, style="Panel.TFrame", padding=(14, 12))
         mid.pack(side="left", fill="y", padx=(10, 0))
-        ttk.Label(mid, text="Steps", style="H.TLabel").pack(anchor="w", pady=(0, 6))
+        self.b_sstart = ttk.Button(mid, text="Start setup", style="Accent.TButton", command=self.start_setup, width=24)
+        self.b_sstart.pack(anchor="w")
+        bf = ttk.Frame(mid, style="Panel.TFrame")
+        bf.pack(anchor="w", pady=(6, 0))
+        self.b_sretry = ttk.Button(bf, text="Retry failed step", command=self.retry_setup)
+        self.b_sretry.pack(side="left")
+        self.b_sstop = ttk.Button(bf, text="Stop", command=self.stop_setup)
+        self.b_sstop.pack(side="left", padx=(6, 0))
+        ttk.Label(mid, text="Steps", style="H.TLabel").pack(anchor="w", pady=(14, 6))
         self.step_rows = []
         names = [t for _i, t, _f in setup.Setup({"harden": True}, None, None, None).steps]
         for i, name in enumerate(names):
             f = ttk.Frame(mid, style="Panel.TFrame")
             f.pack(anchor="w", fill="x")
-            ic = tk.Label(f, text="○", bg=C["panel"], fg="#b3aca4", width=2, font=(FONT[0], 11))
+            ic = tk.Label(f, text="○", bg=C["panel"], fg=C["faint"], width=2, font=(FONT[0], 11))
             ic.pack(side="left")
             lb = tk.Label(f, text=name, bg=C["panel"], fg=C["mute"], font=FONT, anchor="w")
             lb.pack(side="left")
@@ -813,8 +1013,8 @@ class App(tk.Tk):
         self.sout.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y", pady=(6, 0))
         self.sout.pack(fill="both", expand=True, pady=(6, 0))
-        for tag, col in (("ok", "#7ad19c"), ("bad", "#ff8a73"), ("warn", "#f0c36b"), ("me", "#9fb7ff"),
-                         ("dim", "#8f877e")):
+        for tag, col in (("ok", C["t_ok"]), ("bad", C["t_bad"]), ("warn", C["t_warn"]), ("me", C["t_me"]),
+                         ("dim", C["t_dim"])):
             self.sout.tag_configure(tag, foreground=col)
         self._setup_buttons()
 
@@ -842,10 +1042,11 @@ class App(tk.Tk):
         self.sout.see("end")
 
     def _step_state(self, i, st):
+        self.step_states[i] = st
         f, ic, lb = self.step_rows[i]
         sym, col, tcol = {"run": ("◐", C["warn"], C["ink"]), "ok": ("✓", C["ok"], C["ink"]),
-                          "fail": ("✗", C["brick"], C["brick"]), "todo": ("○", "#b3aca4", C["mute"]),
-                          "skip": ("-", "#b3aca4", "#b3aca4")}[st]
+                          "fail": ("✗", C["brick"], C["brick"]), "todo": ("○", C["faint"], C["mute"]),
+                          "skip": ("-", C["faint"], C["faint"])}[st]
         ic.config(text=sym, fg=col)
         lb.config(fg=tcol, font=(FONT[0], 10, "bold") if st == "run" else FONT)
 
@@ -859,7 +1060,8 @@ class App(tk.Tk):
         except ValueError:
             raise setup.SetupError("SSH port must be a number.")
         _, _, _ = ops.ensure_key(self.cfg["key"])
-        return dict(host=v["host"], port=port, root_password=self.sv["rootpw"].get(), user=v["user"],
+        return dict(host=v["host"], port=port, admin_user=v["admin"] or "root",
+                    admin_password=self.sv["rootpw"].get(), admin_key=v["adminkey"], user=v["user"],
                     user_password=self.sv["pw1"].get(), key=self.cfg["key"], harden=self.v_harden.get())
 
     def start_setup(self):
@@ -887,6 +1089,7 @@ class App(tk.Tk):
                 f.pack_forget()
         self.sout.delete("1.0", "end")
         self.l_result.config(text="")
+        self.step_states = {i: "todo" for i in range(len(names))}
         self._run_setup(0)
 
     def retry_setup(self):
@@ -896,7 +1099,8 @@ class App(tk.Tk):
             except setup.SetupError as e:
                 messagebox.showwarning("Set up new node", str(e), parent=self)
                 return
-            self.engine.p.update(root_password=fresh["root_password"], user_password=fresh["user_password"])
+            self.engine.p.update(admin_password=fresh["admin_password"], admin_key=fresh["admin_key"],
+                                 user_password=fresh["user_password"])
             self._run_setup(self.setup_failed)
 
     def stop_setup(self):
@@ -928,7 +1132,9 @@ class App(tk.Tk):
         eng = self.engine
         if failed is None:
             self.cfg.update(host=eng.p["host"], port=eng.p["port"], user=eng.p["user"], key=eng.p["key"])
+            watch.upsert_node(self.cfg, eng.p["host"], eng.p["port"], eng.p["user"], eng.p["key"], watch=True)
             ops.save_config(self.cfg)
+            self._fill_nodes()
             self.l_last.config(text=f"Last node: {eng.p['user']}@{eng.p['host']}:{eng.p['port']}")
             self.l_stask.config(text="Setup complete. Save the key backup, then open the monitor.")
             self.l_result.config(text=f"Node ID\n{eng.result.get('node_id', '')}\n\nSave the node key and "
@@ -986,12 +1192,269 @@ class App(tk.Tk):
         self.monitor_started = False
         self.show("monitor")
 
+    # ------------------------------------------------------------ saved nodes
+    def _fill_nodes(self):
+        names = [watch.node_name(n) for n in self.cfg["nodes"]]
+        self.cb_nodes["values"] = names
+        cur = self.cfg.get("current")
+        self.v_node.set(cur if cur in names else "")
+        n = self._current_node()
+        self.v_watch.set(bool(n and n.get("watch")))
+
+    def _current_node(self):
+        host, user = self.v_host.get().strip(), self.v_user.get().strip()
+        try:
+            port = int(self.v_port.get().strip() or 22)
+        except ValueError:
+            return None
+        for n in self.cfg["nodes"]:
+            if (n["host"], int(n["port"]), n["user"]) == (host, port, user):
+                return n
+        return None
+
+    def pick_node(self, name):
+        n = next((x for x in self.cfg["nodes"] if watch.node_name(x) == name), None)
+        if not n or self.busy:
+            return
+        if self.stop_logs is not None:
+            self.toggle_logs()
+        if self.node:
+            self.node.close()
+            self.node = None
+        self.v_host.set(n["host"]); self.v_port.set(str(n["port"])); self.v_user.set(n["user"])
+        self.cfg.update(host=n["host"], port=n["port"], user=n["user"], current=name)
+        if n.get("key"):
+            self.cfg["key"] = n["key"]
+        ops.save_config(self.cfg)
+        self.installed = None
+        for v, sub in self.stat.values():
+            v.config(text="-", foreground=C["ink"]); sub.config(text="")
+        self._fill_nodes()
+        self._show_alert_stat()
+        self.task(self._t_status, f"Connecting to {name}")
+
+    def save_node(self):
+        try:
+            host, port, user = self._conn_fields()
+        except ValueError as e:
+            messagebox.showwarning("Save node", str(e), parent=self)
+            return
+        n = watch.upsert_node(self.cfg, host, port, user, self.cfg["key"], watch=self.v_watch.get())
+        ops.save_config(self.cfg)
+        self._fill_nodes()
+        self.log(f">> Saved node {watch.node_name(n)}", "ok")
+
+    def remove_node(self):
+        n = self._current_node()
+        if not n:
+            return
+        if messagebox.askyesno("Remove node", f"Remove {watch.node_name(n)} from the saved nodes?\n\n"
+                               "Nothing changes on the server; its status history is kept.", parent=self):
+            self.cfg["nodes"].remove(n)
+            self.cfg["current"] = ""
+            ops.save_config(self.cfg)
+            self._fill_nodes()
+
+    def toggle_watch(self):
+        n = self._current_node()
+        if not n:
+            self.save_node()
+            n = self._current_node()
+        if n:
+            n["watch"] = self.v_watch.get()
+            ops.save_config(self.cfg)
+            self._show_alert_stat()
+
+    # ------------------------------------------------------------ alerts, tray
+    def _notify(self, node, level, title, text):
+        """Called by the watcher thread."""
+        msg = f"{node}: {text}" if text else node
+        self.log(f"{'!!' if level == 'bad' else '>>'} [alert] {title} - {msg}",
+                 "bad" if level == "bad" else "ok" if level == "ok" else "warn")
+        if self.tray is not None:
+            try:
+                self.tray.notify(msg, title)
+            except Exception:  # noqa: BLE001
+                pass
+        self.ui(self._update_tray_icon)
+
+    def _watch_status(self, name, d, pr):
+        self.node_problems[name] = pr
+        n = self._current_node()
+        if n and watch.node_name(n) == name and d is not None and not self.busy:
+            self.installed = ops.parse_version(d.get("version")) or self.installed
+            self._show_status(d)
+        self._show_alert_stat()
+        self._update_tray_icon()
+
+    def _show_alert_stat(self):
+        v, sub = self.stat["alerts"]
+        al = self.cfg["alerts"]
+        n = self._current_node()
+        if not al.get("enabled"):
+            v.config(text="Off", foreground=C["mute"]); sub.config(text="Alerts and tray...")
+            return
+        if not (n and n.get("watch")):
+            v.config(text="Not watched", foreground=C["mute"]); sub.config(text="tick Watch with alerts")
+            return
+        pr = self.node_problems.get(watch.node_name(n))
+        if pr is None:
+            v.config(text="On", foreground=C["ok"]); sub.config(text=f"every {al['interval']} min")
+        elif pr:
+            v.config(text=f"{len(pr)} problem" + ("s" if len(pr) > 1 else ""), foreground=C["brick"])
+            sub.config(text="; ".join(watch.TITLES.get(k, k) for k in pr))
+        else:
+            v.config(text="All good", foreground=C["ok"]); sub.config(text=f"checked every {al['interval']} min")
+
+    def _tray_image(self, bad=False):
+        img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.rounded_rectangle((2, 2, 62, 62), 12, fill=(20, 18, 16, 255))
+        col = (236, 91, 64, 255) if bad else (102, 193, 140, 255)
+        d.line([(10, 36), (22, 36), (28, 18), (36, 48), (42, 30), (54, 30)], fill=col, width=6, joint="curve")
+        return img
+
+    def _sync_tray(self):
+        want = bool(pystray) and self.cfg["alerts"].get("enabled") and self.cfg["alerts"].get("tray", True)
+        if want and self.tray is None:
+            menu = pystray.Menu(
+                pystray.MenuItem("Open IceRoot Node Tool", lambda *_: self.ui(self._show_window), default=True),
+                pystray.MenuItem("Check now", lambda *_: self.watcher.check_now()),
+                pystray.MenuItem("Quit", lambda *_: self.ui(self._quit_all)))
+            try:
+                self.tray = pystray.Icon("IceRootNodeTool", self._tray_image(), "IceRoot Node Tool", menu)
+                self.tray.run_detached()
+            except Exception as e:  # noqa: BLE001
+                self.tray = None
+                self.log(f"!! Tray icon not available: {e}", "warn")
+        elif not want and self.tray is not None:
+            try:
+                self.tray.stop()
+            except Exception:  # noqa: BLE001
+                pass
+            self.tray = None
+
+    def _update_tray_icon(self):
+        if self.tray is None:
+            return
+        bad = sum(1 for p in self.node_problems.values() if p)
+        try:
+            self.tray.icon = self._tray_image(bad=bool(bad))
+            self.tray.title = "IceRoot Node Tool: " + (f"{bad} node(s) with problems" if bad else "all good")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _show_window(self):
+        self.deiconify()
+        self.lift()
+        self.focus_force()
+
+    def _startup_file(self):
+        appdata = Path(__import__("os").environ.get("APPDATA", ""))
+        return appdata / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "IceRoot Node Tool.cmd"
+
+    def _set_autostart(self, on):
+        if not ops.is_windows():
+            return
+        f = self._startup_file()
+        if on:
+            exe = Path(sys.executable)
+            pyw = exe.with_name("pythonw.exe") if exe.name.lower() == "python.exe" else exe
+            f.write_text(f'@start "" "{pyw}" "{Path(__file__).resolve()}" --tray\r\n', encoding="utf-8")
+        elif f.exists():
+            f.unlink()
+
+    def open_alerts(self):
+        al = self.cfg["alerts"]
+        d = tk.Toplevel(self)
+        d.title("Alerts and tray")
+        d.configure(bg=C["panel"], padx=20, pady=16)
+        d.transient(self)
+        d.resizable(False, False)
+        v = {k: tk.BooleanVar(value=bool(al.get(k))) for k in ("enabled", "behind", "disk", "release", "tray", "autostart")}
+        iv = tk.StringVar(value=str(al.get("interval", 5)))
+        ttk.Label(d, text="Background checks", style="H.TLabel").pack(anchor="w")
+        ttk.Checkbutton(d, text="Check watched nodes in the background", variable=v["enabled"]).pack(anchor="w", pady=(6, 0))
+        r = ttk.Frame(d, style="Panel.TFrame")
+        r.pack(anchor="w", padx=(22, 0), pady=4)
+        ttk.Label(r, text="every", style="Panel.TLabel").pack(side="left")
+        ttk.Combobox(r, textvariable=iv, values=["2", "5", "10", "15", "30", "60"], width=4,
+                     state="readonly").pack(side="left", padx=6)
+        ttk.Label(r, text="minutes", style="Panel.TLabel").pack(side="left")
+        ttk.Label(d, text="Notify me when", style="H.TLabel").pack(anchor="w", pady=(12, 0))
+        ttk.Label(d, text="Always: relay stops, server unreachable, wrong chain, no peers, and when it recovers.",
+                  style="Hint.TLabel", wraplength=380, justify="left").pack(anchor="w")
+        ttk.Checkbutton(d, text=f"the relay falls behind the network (> {watch.BEHIND_BLOCKS} blocks)",
+                        variable=v["behind"]).pack(anchor="w", pady=(4, 0))
+        ttk.Checkbutton(d, text=f"the disk is {al.get('disk_pct', 90)}% full", variable=v["disk"]).pack(anchor="w")
+        ttk.Checkbutton(d, text="a new heartwood release is out", variable=v["release"]).pack(anchor="w")
+        ttk.Label(d, text="Tray", style="H.TLabel").pack(anchor="w", pady=(12, 0))
+        tray_ok = bool(pystray)
+        c1 = ttk.Checkbutton(d, text="Keep running in the tray when the window is closed", variable=v["tray"])
+        c1.pack(anchor="w", pady=(4, 0))
+        c2 = ttk.Checkbutton(d, text="Start with Windows (in the tray)", variable=v["autostart"])
+        c2.pack(anchor="w")
+        if not tray_ok:
+            c1.state(["disabled"]); c2.state(["disabled"])
+            ttk.Label(d, text="Tray icon needs the pystray and pillow packages (installed by the start file).",
+                      style="Hint.TLabel").pack(anchor="w")
+        ttk.Label(d, text="Checks run only while the tool runs. Notifications appear as Windows messages.",
+                  style="Hint.TLabel", wraplength=380, justify="left").pack(anchor="w", pady=(10, 0))
+
+        def save():
+            for k, var in v.items():
+                al[k] = var.get()
+            al["interval"] = int(iv.get())
+            if not tray_ok:
+                al["tray"] = al["autostart"] = False
+            try:
+                self._set_autostart(al["autostart"] and al["enabled"])
+            except OSError as e:
+                self.log(f"!! Could not change Start with Windows: {e}", "bad")
+            ops.save_config(self.cfg)
+            self._sync_tray()
+            self._show_alert_stat()
+            self.watcher.check_now()
+            d.destroy()
+        f = ttk.Frame(d, style="Panel.TFrame")
+        f.pack(fill="x", pady=(14, 0))
+        ttk.Button(f, text="Cancel", command=d.destroy).pack(side="right")
+        ttk.Button(f, text="Save", style="Accent.TButton", command=save).pack(side="right", padx=6)
+        d.bind("<Escape>", lambda _e: d.destroy())
+        d.grab_set()
+
+    # ------------------------------------------------------------ history chart
+    def open_history(self):
+        n = self._current_node()
+        if not n:
+            try:
+                host, port, user = self._conn_fields()
+            except ValueError as e:
+                messagebox.showwarning("History", str(e), parent=self)
+                return
+            n = {"host": host, "port": port, "user": user}
+        HistoryWindow(self, n)
+
+    def _quit(self):
+        if self.tray is not None and self.cfg["alerts"].get("tray") and self.cfg["alerts"].get("enabled") \
+                and not self.setup_running:
+            self.withdraw()
+            if not self.tray_told:
+                self.tray_told = True
+                try:
+                    self.tray.notify("Still watching your nodes. Right-click the tray icon to quit.",
+                                     "IceRoot Node Tool")
+                except Exception:  # noqa: BLE001
+                    pass
+            return
+        self._quit_all()
+
     def copy_out(self):
         self.clipboard_clear()
         self.clipboard_append(self.out.get("1.0", "end-1c"))
         self.l_task.config(text="Output copied")
 
-    def _quit(self):
+    def _quit_all(self):
         if self.setup_running and not messagebox.askyesno(
                 "Setup running", "Setup is still running. Close anyway?\nYou can run Start setup again later: "
                 "every step is safe to repeat and the node key is never overwritten.", parent=self):
@@ -1002,7 +1465,128 @@ class App(tk.Tk):
             self.stop_logs.set()
         if self.node:
             self.node.close()
+        self.watcher.stop()
+        if self.tray is not None:
+            try:
+                self.tray.stop()
+            except Exception:  # noqa: BLE001
+                pass
         self.destroy()
+
+
+class HistoryWindow(tk.Toplevel):
+    """Chart of a node's recorded status checks: relay up/down, height, peers."""
+    RANGES = (("24 hours", 86400), ("7 days", 7 * 86400), ("30 days", 30 * 86400))
+
+    def __init__(self, app, node):
+        super().__init__(app)
+        self.node = node
+        self.title(f"History - {watch.node_name(node)}")
+        self.configure(bg=C["panel"])
+        self.geometry("900x560")
+        self.minsize(640, 440)
+        self.span = 86400
+        top = ttk.Frame(self, style="Panel.TFrame", padding=(14, 10))
+        top.pack(fill="x")
+        ttk.Label(top, text=watch.node_name(node), style="H.TLabel").pack(side="left")
+        self.btns = {}
+        for label, sec in reversed(self.RANGES):
+            b = ttk.Button(top, text=label, style="Back.TButton", command=lambda s=sec: self.set_span(s))
+            b.pack(side="right", padx=2)
+            self.btns[sec] = b
+        self.l_sum = ttk.Label(self, text="", style="Panel.TLabel", padding=(14, 0))
+        self.l_sum.pack(fill="x")
+        self.cv = tk.Canvas(self, bg=C["panel"], highlightthickness=0)
+        self.cv.pack(fill="both", expand=True, padx=8, pady=(4, 10))
+        self.cv.bind("<Configure>", lambda _e: self.draw())
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.set_span(86400)
+
+    def set_span(self, sec):
+        self.span = sec
+        for s, b in self.btns.items():
+            b.configure(style="Accent.TButton" if s == sec else "Back.TButton")
+        self.draw()
+
+    def draw(self):
+        cv = self.cv
+        cv.delete("all")
+        W, H = cv.winfo_width(), cv.winfo_height()
+        if W < 50:
+            return
+        now = time.time()
+        t0 = now - self.span
+        rows = watch.load(self.node, since=t0)
+        sm = watch.summary(rows)
+        if not rows:
+            self.l_sum.config(text="")
+            cv.create_text(W / 2, H / 2, fill=C["mute"], font=FONT, justify="center", text=(
+                "No history for this range yet.\n\nEvery status check is recorded: Refresh status, Connect, "
+                "and the background checks\n(Alerts and tray...) while the tool runs."))
+            return
+        hs = f"height {sm['height_from']} to {sm['height_to']}" if sm.get("height_to") is not None else ""
+        self.l_sum.config(text=f"Relay up {sm['uptime']:.1f}% of {sm['checks']} checks  |  {hs}  |  last check "
+                               f"{time.strftime('%d.%m. %H:%M', time.localtime(sm['last']))}")
+        L, R = 64, 16
+        pw = W - L - R
+
+        def X(ts):
+            return L + (ts - t0) / self.span * pw
+        # time axis labels
+        fmt = "%H:%M" if self.span <= 86400 else "%d.%m."
+        for i in range(7):
+            ts = t0 + i * self.span / 6
+            x = X(ts)
+            cv.create_line(x, 14, x, H - 26, fill=C["grid"])
+            cv.create_text(x, H - 14, text=time.strftime(fmt, time.localtime(ts)), fill=C["mute"],
+                           font=(FONT[0], 8))
+        # panel 1: relay strip
+        y1, y2 = 26, 52
+        cv.create_text(8, (y1 + y2) / 2, text="Relay", anchor="w", fill=C["ink"], font=(FONT[0], 9, "bold"))
+        cv.create_rectangle(L, y1, L + pw, y2, fill=C["strip"], outline="")
+        gap = max(600, self.span / 300)
+        for a, b in zip(rows, rows[1:] + [None]):
+            end = min(b["ts"], a["ts"] + gap) if b else min(now, a["ts"] + gap)
+            col = C["ok"] if a["active"] else C["brick"]
+            cv.create_rectangle(X(a["ts"]), y1, max(X(end), X(a["ts"]) + 1), y2, fill=col, outline="")
+
+        def line_panel(top, bot, title, series, colors, legend):
+            vals = [v for s in series for v in s if v is not None]
+            cv.create_text(8, top + 6, text=title, anchor="w", fill=C["ink"], font=(FONT[0], 9, "bold"))
+            cv.create_line(L, bot, L + pw, bot, fill=C["rule"])
+            if not vals:
+                cv.create_text(L + pw / 2, (top + bot) / 2, text="no data", fill=C["mute"], font=(FONT[0], 9))
+                return
+            lo, hi = min(vals), max(vals)
+            if hi == lo:
+                lo, hi = lo - 1, hi + 1
+
+            def Y(v):
+                return bot - (v - lo) / (hi - lo) * (bot - top - 18) - 4
+            for v in (lo, hi):
+                cv.create_text(L + 4, Y(v) - 8, text=str(int(v)), anchor="w", fill=C["mute"], font=(FONT[0], 8))
+            for s, col in zip(series, colors):
+                pts = []
+                for r, v in zip(rows, s):
+                    if v is None:
+                        if len(pts) >= 4:
+                            cv.create_line(*pts, fill=col, width=2)
+                        pts = []
+                        continue
+                    pts += [X(r["ts"]), Y(v)]
+                if len(pts) >= 4:
+                    cv.create_line(*pts, fill=col, width=2)
+                elif len(pts) == 2:
+                    cv.create_oval(pts[0] - 2, pts[1] - 2, pts[0] + 2, pts[1] + 2, fill=col, outline="")
+            x = L + pw
+            for name, col in reversed(legend):
+                cv.create_text(x, top + 6, text=name, anchor="e", fill=col, font=(FONT[0], 9))
+                x -= 9 * len(name) + 14
+        mid = 70 + (H - 26 - 70) * 0.55
+        line_panel(70, mid, "Height", [[r["netheight"] for r in rows], [r["height"] for r in rows]],
+                   [C["net"], C["ink"]], [("node", C["ink"]), ("network", C["net_l"])])
+        line_panel(mid + 16, H - 30, "Peers", [[r["peers_ok"] for r in rows]], [C["ok"]],
+                   [("responsive peers", C["ok"])])
 
 
 if __name__ == "__main__":

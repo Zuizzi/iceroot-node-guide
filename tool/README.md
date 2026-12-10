@@ -17,9 +17,12 @@ A Windows tool for an IceRoot heartwood **testnet relay**. The start screen has 
 
 ## Set up new IceRoot Node
 
-You need a fresh Ubuntu 24.04 x86-64 VPS and its root password from the provider.
+You need a fresh Ubuntu 24.04 x86-64 VPS and the admin login from the provider.
 
-1. Fill in the VPS address, SSH port and root password.
+1. Fill in the VPS address and SSH port, and the admin login:
+   - **root** with its password on most providers;
+   - a user such as **ubuntu** with sudo on AWS, Oracle and some others, with its password,
+     or with the provider's key file (`.pem` or OpenSSH key) under **Admin key file**.
 2. Choose a username and a password for the new user (for sudo and Termius logins).
 3. Optional: **Key login only after setup** turns off SSH password logins. Termius then needs
    the tool's key (or use the provider's web console).
@@ -29,7 +32,7 @@ The tool then runs these steps and ticks each one off:
 
 | Step | What happens |
 |---|---|
-| Connect as root, check the server | Ubuntu 24.04, x86-64; warns below 4 CPUs, 8 GB RAM, 200 GB free disk |
+| Connect as admin, check the server | Ubuntu 24.04, x86-64; warns below 4 CPUs, 8 GB RAM, 200 GB free disk |
 | Update Ubuntu | `full-upgrade` with no prompts, keeps existing config files; installs curl, jq, gnupg, chrony, ufw |
 | Create user | User with sudo, the tool's SSH key, linger |
 | Firewall | SSH and 17668/tcp only; the API port 17669 stays closed |
@@ -50,6 +53,22 @@ When setup is done: **Save node key**, **Save passphrase** (to two different pla
 
 Passwords are used only while setup runs. They travel inside the encrypted SSH session,
 are passed to the server without appearing in command lines or the output, and are not stored.
+
+## Monitor: saved nodes, alerts, history
+
+- **Saved nodes**: every node set up with the tool is saved. Pick one from the list to switch;
+  **Save node** stores the current address, **Remove** forgets it (nothing changes on the server).
+- **Alerts and tray...**: turn on background checks (every 2 to 60 minutes) for nodes with
+  **Watch with alerts** ticked. Windows notifications appear when the relay stops, the server cannot be
+  reached, the chain is wrong, no peers respond, the relay falls behind the network, the disk is almost
+  full or a new heartwood release is out, and again when the problem is gone. With **Keep running in
+  the tray**, closing the window keeps the checks going (green or red tray icon; right-click > Quit).
+  **Start with Windows** starts the tool in the tray at login.
+- **History**: every status check is recorded on your PC. The chart shows relay up/down, node and
+  network height and responsive peers for 24 hours, 7 days or 30 days.
+
+Checks only run while the tool runs on your PC. Nothing is sent anywhere except to your own server
+over SSH, and to GitHub to look for new releases.
 
 ## Monitor: first use
 
@@ -105,8 +124,11 @@ Always read the release notes first: if a release needs extra steps, do those by
 |---|---|
 | `%APPDATA%\IceRootNodeTool\config.json` | Address, port, username, key path (no passwords) |
 | `%APPDATA%\IceRootNodeTool\known_hosts` | Trusted server keys |
+| `%APPDATA%\IceRootNodeTool\history\` | Status history per node (CSV, last 31 days) |
 | `%USERPROFILE%\.ssh\iceroot_node_ed25519` | The tool's private SSH key (keep it private) |
 
 The same key also works in Termius: import `iceroot_node_ed25519` as a key and attach it to the host.
 
 The start screen shows a note when a newer version of this tool is published on GitHub.
+
+Theme: **System**, **Light** or **Dark** in the footer of the window. System follows the Windows app theme.

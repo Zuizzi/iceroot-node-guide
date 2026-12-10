@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IceRoot Node Tool</title>
+<meta name="description" content="Unofficial Windows tool to set up and monitor an IceRoot heartwood testnet relay on your own VPS. Everything runs on your computer.">
+<meta property="og:title" content="IceRoot Node Tool">
+<meta property="og:description" content="Set up a heartwood testnet relay on a fresh Ubuntu VPS in about 10 minutes, then monitor it with alerts, history and verified upgrades. Unofficial community tool.">
+<meta property="og:type" content="website">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<script>
+try { const t = localStorage.getItem("irt-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+<style>
+/* Same palette as the tool: Axiom-style light blue, and a deep blue dark theme */
+:root{color-scheme:light dark;
+--bg:light-dark(#eef4fb,#0e1522);--panel:light-dark(#ffffff,#162032);--ink:light-dark(#1a2436,#e4ebf5);
+--mute:light-dark(#5f6f86,#93a3b8);--rule:light-dark(#d5dfec,#25324a);--accent:light-dark(#2d6cdf,#4b8bff);
+--accent-h:light-dark(#255fc4,#3a78ea);--soft:light-dark(#dbe6fa,#1b2a44);--ok:light-dark(#1a7f37,#4fc58b);
+--warn:light-dark(#b54708,#f0b357);--head:light-dark(#12233f,#0a101b);--code:light-dark(#f3f7fc,#0f1828)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:70px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+a{color:var(--accent)}
+code{font:0.9em "JetBrains Mono",Consolas,monospace;background:var(--code);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.wrap{max-width:1180px;margin:0 auto;padding:0 max(4vw,16px)}
+.only-dark{display:none!important}
+:root[data-theme=dark] .only-dark{display:block!important}:root[data-theme=dark] .only-light{display:none!important}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .only-dark{display:block!important}:root:not([data-theme=light]) .only-light{display:none!important}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--rule)}
+.nav .wrap{display:flex;align-items:center;gap:18px;min-height:58px;flex-wrap:wrap}
+.brand{font-weight:800;color:var(--ink);text-decoration:none;display:flex;align-items:center;gap:10px}
+.brand svg{flex:none}
+.nav nav{display:flex;gap:16px;margin-left:auto;flex-wrap:wrap;font-size:15px}
+.nav nav a{color:var(--mute);text-decoration:none}
+.nav nav a:hover{color:var(--accent)}
+.tbtn{border:1px solid var(--rule);background:var(--panel);color:var(--ink);border-radius:8px;min-height:36px;padding:0 12px;font:inherit;font-size:14px;cursor:pointer}
+</style>
+<header class="nav">
+<div class="wrap">
+<a class="brand" href="#top"><svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true"><rect x="2" y="2" width="60" height="60" rx="12" fill="#12233f"/><path d="M10 36h12l6-18 8 30 6-18h12" fill="none" stroke="#66c18c" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/></svg>IceRoot Node Tool</a>
+<nav><a href="#features">Features</a><a href="#privacy">Privacy</a><a href="#install">Install</a><a href="#screens">Screenshots</a><a href="#changes">Changes</a><a href="../">Web guide</a></nav>
+<button class="tbtn" type="button" id="theme" aria-label="Switch light or dark theme">Dark</button>
+</div>
+</header>
+
+<style>
+.hero{padding:clamp(34px,6vw,72px) 0 28px}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,0.9fr) minmax(0,1.25fr);gap:clamp(24px,4vw,52px);align-items:center}
+.hero h1{font-size:clamp(34px,4.6vw,52px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;font-weight:800;text-wrap:balance}
+.lead{font-size:18px;color:var(--mute);margin:0 0 22px;max-width:52ch}
+.cta{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:46px;padding:0 20px;border-radius:10px;font-weight:600;text-decoration:none;border:1px solid var(--rule);color:var(--ink);background:var(--panel)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:var(--accent-h)}
+.meta{font-size:14px;color:var(--mute);margin-top:12px}
+.shot{border-radius:12px;overflow:hidden;border:1px solid var(--rule);box-shadow:0 18px 50px -22px rgba(18,35,63,.45);background:var(--panel)}
+.shot img{display:block;width:100%;height:auto}
+.disc{font-size:13px;color:var(--mute);margin-top:18px;max-width:60ch}
+@media(max-width:860px){.hero .wrap{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="hero" id="top">
+<div class="wrap">
+<div>
+<h1>Run an IceRoot relay without living in a terminal</h1>
+<p class="lead">A small Windows tool that turns a fresh Ubuntu 24.04 VPS into a verified heartwood testnet relay, then keeps an eye on it: status, alerts, history and safe upgrades.</p>
+<div class="cta">
+<a class="btn primary" href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool.zip">Download for Windows</a>
+<a class="btn" href="https://github.com/Zuizzi/iceroot-node-guide/tree/main/tool">Source code</a>
+</div>
+<p class="meta">Version 1.2 &middot; free and open source &middot; needs Python 3.10+</p>
+<p class="disc">Unofficial community tool by Zuizzi. Not affiliated with or endorsed by IceRoot. Official information: <a href="https://iceroot.com/">iceroot.com</a> and <a href="https://docs.iceroot.com/">docs.iceroot.com</a>.</p>
+</div>
+<div class="shot">
+<img class="only-light" src="img/light-monitor.webp" width="1180" height="740" alt="Monitor screen: relay active, synced, 8 of 8 peers, alerts on, upgrade check">
+<img class="only-dark" src="img/dark-monitor.webp" width="1180" height="740" alt="Monitor screen in the dark theme">
+</div>
+</div>
+</section>
+
+<style>
+.band{padding:clamp(30px,5vw,60px) 0}
+h2{font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.015em;margin:0 0 8px;font-weight:800}
+.sub{color:var(--mute);margin:0 0 26px;max-width:66ch}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:12px;padding:20px 22px}
+.card h3{margin:10px 0 6px;font-size:18px}
+.card p{margin:0;color:var(--mute);font-size:15px}
+.ic{width:40px;height:40px;border-radius:10px;background:var(--soft);display:grid;place-items:center}
+.ic svg{width:22px;height:22px;stroke:var(--accent);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.grid{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="features">
+<div class="wrap">
+<h2>Two tiles, everything a relay needs</h2>
+<p class="sub">The start screen has two choices: set up a new node, or monitor the ones you have.</p>
+<div class="grid">
+<div class="card"><div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></div><h3>Set up new node</h3><p>Fresh VPS to running relay in about 10 minutes: unattended update, user with SSH key, firewall, verified download, config, node key, service, chain check. Every step is safe to repeat; an existing node key is never overwritten.</p></div>
+<div class="card"><div class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M6 13h3l2-5 3 9 2-4h2"/></svg></div><h3>Monitor</h3><p>Relay state, sync height, peers, version, disk and RAM at a glance. Health check, live logs, restart, Ubuntu updates without prompts, node key backup.</p></div>
+<div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></svg></div><h3>Alerts in the tray</h3><p>Background checks with Windows notifications when the relay stops, falls behind, loses peers, the disk fills up or a new heartwood release is out, and again when it recovers.</p></div>
+<div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M3 20h18"/><path d="M5 16l4-5 4 3 6-8"/></svg></div><h3>History</h3><p>Every check is recorded on your PC. Charts of uptime, node and network height, and responsive peers for 24 hours, 7 days or 30 days.</p></div>
+<div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></svg></div><h3>Verified upgrades</h3><p>Checks the pinned IceRoot signing key, the signature and the checksum before anything changes. Keeps the old binary and rolls back if the new one does not start.</p></div>
+<div class="card"><div class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg></div><h3>Several nodes</h3><p>Save your servers and switch between them. Works with root logins and with providers that give you an ubuntu user with sudo or a .pem key file.</p></div>
+</div>
+</div>
+</section>
+
+<style>
+.privacy{background:var(--head);color:#e6edf7}
+.privacy .wrap{display:grid;grid-template-columns:minmax(0,0.8fr) minmax(0,1.2fr);gap:clamp(20px,4vw,48px);align-items:start}
+.privacy h2{color:#fff}
+.privacy .sub{color:#a9bbd6}
+.plist{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.plist li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);border-radius:10px;padding:12px 14px}
+.plist b{color:#fff}
+.plist svg{width:22px;height:22px;stroke:#66c18c;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;margin-top:2px}
+.plist span{color:#c6d3e6;font-size:15px}
+.privacy code{background:rgba(255,255,255,.08);color:#e6edf7}
+@media(max-width:860px){.privacy .wrap{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band privacy" id="privacy">
+<div class="wrap">
+<div>
+<h2>Everything stays on your computer</h2>
+<p class="sub">No account, no cloud service, no telemetry. The tool talks to two places only: your own server over SSH, and GitHub to look for new releases.</p>
+</div>
+<ul class="plist">
+<li><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg><span><b>Passwords are never stored.</b> Root and sudo passwords are used for the moment they are needed, sent inside the encrypted SSH session and kept out of command lines and logs.</span></li>
+<li><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg><span><b>Your SSH key is yours.</b> The tool creates its own key in <code>%USERPROFILE%\.ssh</code> and only adds the public half to your server.</span></li>
+<li><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg><span><b>Server identity is checked.</b> On first contact you confirm the server's key fingerprint; a changed key is refused afterwards.</span></li>
+<li><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg><span><b>Settings and history are local files</b> in <code>%APPDATA%\IceRootNodeTool</code>. Delete the folder and they are gone.</span></li>
+<li><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg><span><b>Open source.</b> Every command the tool runs on your server is in the code, in plain shell.</span></li>
+</ul>
+</div>
+</section>
+
+<style>
+.steps{counter-reset:s;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;list-style:none;margin:0;padding:0}
+.steps li{background:var(--panel);border:1px solid var(--rule);border-radius:12px;padding:18px 20px;counter-increment:s}
+.steps li::before{content:counter(s);display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;margin-bottom:10px}
+.steps h3{margin:0 0 6px;font-size:17px}
+.steps p{margin:0;color:var(--mute);font-size:15px}
+.note{margin-top:18px;background:var(--soft);border-radius:10px;padding:12px 16px;font-size:15px}
+@media(max-width:860px){.steps{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="install">
+<div class="wrap">
+<h2>Install in three steps</h2>
+<p class="sub">Windows 10 or 11. The first start takes about a minute; after that the window opens straight away.</p>
+<ol class="steps">
+<li><h3>Install Python</h3><p>Python 3.10 or newer from <a href="https://www.python.org/downloads/">python.org</a>. Tick <b>Add python.exe to PATH</b> during install.</p></li>
+<li><h3>Download and unzip</h3><p><a href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool.zip">IceRoot-Node-Tool.zip</a> from the latest release. Unzip it to any folder.</p></li>
+<li><h3>Start</h3><p>Double-click <code>Start IceRoot Node Tool.bat</code>. It prepares a private Python environment in the folder and opens the tool.</p></li>
+</ol>
+<p class="note">Windows may show <b>Windows protected your PC</b> for a downloaded .bat file. Choose <b>More info &gt; Run anyway</b>, or read the file first: it only creates the <code>.venv</code> folder, installs the three packages from <code>requirements.txt</code> and starts the tool.</p>
+</div>
+</section>
+
+<style>
+.gal{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.gal figure{margin:0}
+.gal figcaption{font-size:14px;color:var(--mute);margin-top:8px}
+@media(max-width:760px){.gal{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="screens">
+<div class="wrap">
+<h2>Screenshots</h2>
+<p class="sub">Light and dark themes follow your Windows setting, or pick one in the footer of the tool.</p>
+<div class="gal">
+<figure><div class="shot"><img class="only-light" src="img/light-setup.webp" width="1180" height="740" loading="lazy" alt="Setup screen with all 14 steps ticked and the new node ID"><img class="only-dark" src="img/dark-setup.webp" width="1180" height="740" loading="lazy" alt="Setup screen, dark theme"></div><figcaption>Set up new node: each step ticked off, with the output beside it.</figcaption></figure>
+<figure><div class="shot"><img class="only-light" src="img/light-home.webp" width="1180" height="740" loading="lazy" alt="Start screen with the two tiles"><img class="only-dark" src="img/dark-home.webp" width="1180" height="740" loading="lazy" alt="Start screen, dark theme"></div><figcaption>Start screen: set up or monitor, plus links to the official IceRoot docs.</figcaption></figure>
+<figure><div class="shot"><img class="only-light" src="img/light-history.webp" width="900" height="560" loading="lazy" alt="History chart for 7 days: relay up 99.5 percent, height and peers"><img class="only-dark" src="img/dark-history.webp" width="900" height="560" loading="lazy" alt="History chart, dark theme"></div><figcaption>History: uptime, height against the network, responsive peers.</figcaption></figure>
+<figure><div class="shot"><img class="only-light" src="img/light-alerts.webp" width="430" height="420" loading="lazy" alt="Alerts and tray settings dialog" style="max-width:430px;margin:auto"><img class="only-dark" src="img/dark-alerts.webp" width="430" height="420" loading="lazy" alt="Alerts dialog, dark theme" style="max-width:430px;margin:auto"></div><figcaption>Alerts and tray: interval, what to be notified about, start with Windows.</figcaption></figure>
+</div>
+</div>
+</section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+.log h3{margin:0 0 4px;font-size:17px}
+.log ul{margin:0 0 18px;padding-left:1.1em;color:var(--mute);font-size:15px}
+.faq details{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:12px 16px;margin-bottom:10px}
+.faq summary{font-weight:600;cursor:pointer}
+.faq p{margin:8px 0 0;color:var(--mute);font-size:15px}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="changes">
+<div class="wrap two">
+<div class="log">
+<h2>What changed</h2>
+<h3>Version 1.2</h3>
+<ul><li>Background checks of saved nodes (every 2 to 60 minutes) with Windows notifications when the relay stops, the server is unreachable, the chain is wrong, there are no peers, the relay falls behind the network, the disk is almost full, or a new heartwood release is out; a second notification when it recovers.<li>Tray icon (green or red), close to tray, start with Windows.<li>Saved nodes: switch between servers in Monitor, watch each one with alerts.<li>Status history per node with a chart (relay up/down, node and network height, responsive peers) for 24 hours, 7 days or 30 days.<li>Setup works with a non-root admin login (for example ubuntu with sudo) and with a provider key file (.pem or OpenSSH key).<li>Start file installs new packages automatically after an update.<li>Light theme in Axiom style (light blue) and a dark theme; System follows the Windows setting.<li>Links to iceroot.com, docs.iceroot.com, the official testnet node guide and the tool page.</ul>
+<h3>Version 1.1</h3>
+<ul><li>Start screen with Set up new IceRoot Node and Monitor IceRoot Node.<li>Automatic setup of a fresh Ubuntu 24.04 VPS: update without prompts, user with SSH key and linger, firewall, reboot, verified download, configuration, node key, relay service, chain check, health check, optional key-only SSH. Every step is safe to repeat; an existing node key is never overwritten.<li>Setup report, node key and passphrase download after setup.<li>Notice on the start screen when a newer tool version is published.</ul>
+<h3>Version 1.0</h3>
+<ul><li>Monitor: status, health check, live logs, restart, verified upgrades with rollback, Ubuntu updates without prompts, reboot, node key and passphrase download, database reset.<li>SSH key login set up from the tool; server key fingerprint check.</ul>
+</div>
+<div class="faq">
+<h2>Questions</h2>
+<details><summary>Does it work on a VPS I already set up by hand?</summary><p>Yes, if you followed the guide (systemd user service <code>heartwood-testnet-relay.service</code>). Open Monitor, fill in the address and user, press Set up key login once, then Connect.</p></details>
+<details><summary>Which providers work for the setup?</summary><p>Any fresh Ubuntu 24.04 x86-64 VPS with SSH. Use root and its password on most providers, or an ubuntu user with sudo and its password or .pem key file (AWS, Oracle and similar).</p></details>
+<details><summary>Do alerts work when my PC is off?</summary><p>No. Checks run on your computer while the tool runs (in the tray if you like). Nothing runs in the cloud.</p></details>
+<details><summary>Does it make me a validator?</summary><p>No. It sets up and looks after a relay, which follows and checks the testnet but holds no validator keys. See the official docs for validators.</p></details>
+<details><summary>Mac or Linux?</summary><p>It is written for Windows. The Python code runs elsewhere too, but only Windows is supported.</p></details>
+<details><summary>Something went wrong. Where do I look?</summary><p>The output pane shows every command's result. Copy output and open an issue on <a href="https://github.com/Zuizzi/iceroot-node-guide/issues">GitHub</a>.</p></details>
+</div>
+</div>
+</section>
+
+<style>
+.foot{border-top:1px solid var(--rule);padding:22px 0 34px;font-size:14px;color:var(--mute)}
+.foot .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
+.foot nav{display:flex;gap:16px;flex-wrap:wrap}
+</style>
+<footer class="foot">
+<div class="wrap">
+<span>Unofficial community tool by Zuizzi. Not affiliated with or endorsed by IceRoot.</span>
+<nav><a href="https://iceroot.com/">IceRoot website</a><a href="https://docs.iceroot.com/">IceRoot documentation</a><a href="../">Web guide</a><a href="https://github.com/Zuizzi/iceroot-node-guide">GitHub</a></nav>
+</div>
+</footer>
+
+<script>
+{
+const root = document.documentElement, b = document.getElementById("theme");
+const dark = () => root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+const label = () => { b.textContent = dark() ? "Light" : "Dark"; };
+b.addEventListener("click", () => {
+  root.dataset.theme = dark() ? "light" : "dark";
+  try { localStorage.setItem("irt-theme", root.dataset.theme); } catch (e) {}
+  label();
+});
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", label);
+label();
+}
+</script>
+</body>
+</html>

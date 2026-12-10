@@ -9,7 +9,7 @@ Run an IceRoot heartwood **testnet relay** on a fresh Ubuntu 24.04 VPS.
 | | |
 |---|---|
 | **Web guide** | https://zuizzi.github.io/iceroot-node-guide/ (enter your username and VPS IP once, then copy each command in order) |
-| **Windows tool** | [IceRoot-Node-Tool.zip](https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool.zip) (**Set up new IceRoot Node**: fresh VPS to verified relay automatically; **Monitor IceRoot Node**: status, health check, logs, verified upgrades, Ubuntu updates, key backup, database reset) |
+| **Windows tool** | https://zuizzi.github.io/iceroot-node-guide/tool/ ([download](https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool.zip)): **Set up new IceRoot Node** turns a fresh VPS into a verified relay; **Monitor IceRoot Node** shows status, alerts in the tray, history charts, verified upgrades and more. Everything runs on your own computer. |
 
 ## What the guide covers
 
@@ -27,4 +27,11 @@ Run an IceRoot heartwood **testnet relay** on a fresh Ubuntu 24.04 VPS.
 | Path | Contents |
 |---|---|
 | `index.html` | The web guide (single self-contained page) |
-| `tool/` | Source of the Windows tool; see [tool/README.md](tool/README.md) |
+| `tool/` | Windows tool: source, [README](tool/README.md), [CHANGELOG](tool/CHANGELOG.md) and its web page (`tool/index.html`) |
+| `.github/workflows/release-tool.yml` | Builds the tool zip and publishes release `v<VERSION>` when the tool's `VERSION` changes |
+
+## Releasing a new tool version
+
+1. Change `VERSION` in `tool/iceroot_node_tool.pyw`.
+2. Add a `## <version>` section at the top of `tool/CHANGELOG.md`.
+3. Commit and push. GitHub Actions builds `IceRoot-Node-Tool.zip` and publishes release `v<version>`.

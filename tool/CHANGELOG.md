@@ -1,0 +1,31 @@
+# Changelog
+
+## 1.2
+
+- Background checks of saved nodes (every 2 to 60 minutes) with Windows notifications when the relay stops,
+  the server is unreachable, the chain is wrong, there are no peers, the relay falls behind the network,
+  the disk is almost full, or a new heartwood release is out; a second notification when it recovers.
+- Tray icon (green or red), close to tray, start with Windows.
+- Saved nodes: switch between servers in Monitor, watch each one with alerts.
+- Status history per node with a chart (relay up/down, node and network height, responsive peers)
+  for 24 hours, 7 days or 30 days.
+- Setup works with a non-root admin login (for example ubuntu with sudo) and with a provider key file
+  (.pem or OpenSSH key).
+- Start file installs new packages automatically after an update.
+- Light theme in Axiom style (light blue) and a dark theme; System follows the Windows setting.
+- Links to iceroot.com, docs.iceroot.com, the official testnet node guide and the tool page.
+
+## 1.1
+
+- Start screen with Set up new IceRoot Node and Monitor IceRoot Node.
+- Automatic setup of a fresh Ubuntu 24.04 VPS: update without prompts, user with SSH key and linger,
+  firewall, reboot, verified download, configuration, node key, relay service, chain check, health check,
+  optional key-only SSH. Every step is safe to repeat; an existing node key is never overwritten.
+- Setup report, node key and passphrase download after setup.
+- Notice on the start screen when a newer tool version is published.
+
+## 1.0
+
+- Monitor: status, health check, live logs, restart, verified upgrades with rollback, Ubuntu updates
+  without prompts, reboot, node key and passphrase download, database reset.
+- SSH key login set up from the tool; server key fingerprint check.

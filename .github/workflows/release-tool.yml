@@ -1,0 +1,60 @@
+name: Release IceRoot Node Tool
+
+# Runs when tool files change on main. Creates release v<VERSION> with the zip,
+# but only if that version has no release yet. Bump VERSION in
+# tool/iceroot_node_tool.pyw and add a "## <VERSION>" section to tool/CHANGELOG.md.
+on:
+  push:
+    branches: [main]
+    paths: ["tool/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: v
+        run: |
+          v=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' tool/iceroot_node_tool.pyw)
+          [ -n "$v" ] || { echo "VERSION not found in tool/iceroot_node_tool.pyw"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" >/dev/null 2>&1; then
+            echo "exists=1" >> "$GITHUB_OUTPUT"; echo "v$v is already released, nothing to do."
+          else
+            echo "exists=0" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Check the code
+        if: steps.v.outputs.exists == '0'
+        run: python3 -m py_compile tool/node_ops.py tool/node_setup.py tool/node_watch.py tool/iceroot_node_tool.pyw
+
+      - name: Build zip and release notes
+        if: steps.v.outputs.exists == '0'
+        run: |
+          v="${{ steps.v.outputs.version }}"
+          grep -qx "## $v" tool/CHANGELOG.md || { echo "Add a '## $v' section to tool/CHANGELOG.md"; exit 1; }
+          d="dist/IceRoot Node Tool"
+          mkdir -p "$d"
+          cp tool/iceroot_node_tool.pyw tool/node_ops.py tool/node_setup.py tool/node_watch.py \
+             tool/heartwood-health.sh tool/requirements.txt "tool/Start IceRoot Node Tool.bat" \
+             tool/README.md tool/CHANGELOG.md "$d/"
+          (cd dist && zip -qr IceRoot-Node-Tool.zip "IceRoot Node Tool")
+          awk -v h="## $v" '$0==h {f=1; next} /^## / {f=0} f' tool/CHANGELOG.md > notes.md
+          printf '\n**Install:** unzip, then run `Start IceRoot Node Tool.bat` (needs Python 3.10+).\n' >> notes.md
+
+      - name: Create release
+        if: steps.v.outputs.exists == '0'
+        run: |
+          v="${{ steps.v.outputs.version }}"
+          gh release create "v$v" dist/IceRoot-Node-Tool.zip --title "IceRoot Node Tool $v" \
+            --notes-file notes.md --target "$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
