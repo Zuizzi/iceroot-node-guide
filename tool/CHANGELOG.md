@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.9
+
+- Upgrade uses `heartwood update` on heartwood v0.1.0-testnet.3 and later: release signature check,
+  forger stopped first and started after the relay's sync, rollback if the relay does not start.
+  With Back up database: stop all, database copy, update, start again.
+- Upgrade by hand (testnet.2 and earlier): stops a running forger first, checks the release stamp,
+  first start through `heartwood start`, so later updates know the units.
+- Installed version read from the release stamp (`heartwood version --verbose`); binaries without one
+  count as older than any testnet release.
+- Status: forger service state.
+- Setup: falls back to v0.1.0-testnet.3 when GitHub cannot be reached.
+- Validator: Upgrade order view for `heartwood update` (one host, two hosts, store changes, rollback).
+
 ## 1.8
 
 - Validator watch: tray alerts when the validator registers, gains or loses its seat, moves 5 or more ranks,

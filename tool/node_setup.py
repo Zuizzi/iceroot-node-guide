@@ -11,7 +11,7 @@ import time
 
 import node_ops as ops
 
-FALLBACK_TAG = "v0.1.0-testnet.2"
+FALLBACK_TAG = "v0.1.0-testnet.3"
 USER_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 SEEDS = [
     ("2.31.201.27", "45924de95710292eecfb5a1df3ff0364c625bb7973f4a24c3a231f2db2ed8575"),

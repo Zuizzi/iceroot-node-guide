@@ -26,7 +26,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "1.8"
+VERSION = "1.9"
 
 
 def _tray_icon_class():
@@ -574,7 +574,7 @@ class App(tk.Tk):
         n = self._ensure_node(fields)
         rc, out = n.run(ops.STATUS)
         d = ops.parse_status(out)
-        self.installed = ops.parse_version(d.get("version"))
+        self.installed = ops.installed_version(d)
         host, port, user = fields
         try:
             watch.record({"host": host, "port": port, "user": user}, d)
@@ -777,9 +777,12 @@ class App(tk.Tk):
                 "Upgrade heartwood",
                 f"Upgrade from {self.installed} to {rel['tag']}?\n\n"
                 "Read the release notes first: they say if a database backup or extra steps are needed.\n\n"
-                "The tool will download the release, check the signing key, signature and checksum, "
-                "stop the relay, " + ("back up the database, " if bk else "") +
-                "install the new binary, start the relay, and roll back automatically if it does not start.",
+                "On heartwood v0.1.0-testnet.3 and later the tool runs heartwood update: it checks the "
+                "release signature, stops a forger on this host first, " + ("stops everything and backs up "
+                "the database, " if bk else "") + "swaps the binary, waits for the relay's sync, starts the "
+                "forger last, and rolls back if the relay does not start.\n\n"
+                "On older versions it upgrades by hand once (GPG signature and checksum, same order), so that "
+                "heartwood can update itself from then on.",
                 parent=self):
             return
         self.cfg["backup_db"] = bk
@@ -1432,7 +1435,7 @@ class App(tk.Tk):
         self.node_problems[name] = pr
         n = self._current_node()
         if n and watch.node_name(n) == name and d is not None and not self.busy:
-            self.installed = ops.parse_version(d.get("version")) or self.installed
+            self.installed = ops.installed_version(d) or self.installed
             self._show_status(d)
         self._show_alert_stat()
         self._update_tray_icon()
@@ -2101,13 +2104,23 @@ class App(tk.Tk):
                     f"heartwood forger log --network testnet --lines 5\n"
                     f"heartwood doctor --network testnet\n")
         elif view == self.V_VIEWS[3]:
-            text = ("# Upgrade order for a validator (never skip the order)\n"
-                    "heartwood forger stop --network testnet            # 1. forger first\n"
-                    "systemctl --user stop heartwood-testnet-relay.service   # 2. then the relay\n"
-                    "# 3. replace the binary (verify GPG signature and SHA-256 in two places)\n"
-                    "systemctl --user start heartwood-testnet-relay.service  # 4. start the relay\n"
-                    + self.SYNC_PROOF_CMD + "   # 5. wait for synced: true\n"
-                    "heartwood forger start --network testnet --passphrase-file ~/forger.pass   # 6. forger last\n\n"
+            text = ("# Upgrade order for a validator (heartwood v0.1.0-testnet.3 and later)\n"
+                    "# Read the release announcement first: activation heights, store changes.\n"
+                    "heartwood update --check --network testnet          # is a newer release out?\n\n"
+                    "# Relay and forger on ONE host: one command, in the right order\n"
+                    "heartwood update --network testnet --restart        # forger stopped first, relay synced, forger last\n\n"
+                    "# Relay and forger on TWO hosts\n"
+                    "heartwood stop forger --network testnet             # forger host: 1. forger first\n"
+                    "heartwood update --network testnet --restart        # relay host:  2. new relay, waits for sync\n"
+                    "heartwood update --network testnet --no-restart     # forger host: 3. new binary\n"
+                    "heartwood start forger --network testnet            # forger host: 4. forger last\n\n"
+                    "# When the announcement says the store changes: back up the database first\n"
+                    "heartwood stop all --network testnet\n"
+                    "cp -a ~/.local/share/heartwood/testnet/database ~/heartwood-db-backup\n"
+                    "heartwood update --network testnet --yes\n"
+                    "heartwood start all --network testnet --forger\n\n"
+                    "# Undo the last update: heartwood update --network testnet --rollback\n"
+                    "# Upgrading from testnet.2 or older: by hand once (Monitor > Upgrade does it).\n"
                     "# Install releases before their activation height. Missed slots are not punished;\n"
                     "# two forgers with one key are (jail + withheld rewards).\n")
         elif view == self.V_VIEWS[5]:

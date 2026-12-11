@@ -191,7 +191,7 @@ timedatectl show -p NTPSynchronized --value</code></pre></div>
 <div class="note expect"><b>Expect</b><ul><li><code>x86_64</code></li><li>4+ CPUs, about 8 GB RAM, about 250 GB disk</li><li><code>yes</code> on the last line (if <code>no</code>, wait a minute and run it again)</li></ul></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
 <section class="pane" id="step-5" data-i="5"><p class="kicker">Step 5 of 13</p><h2>Download and verify the release</h2>
 <div class="cmd" data-id="s5c1"><div class="cmdbar"><span>Command 1 of 2</span><button type="button" class="copy">Copy</button></div><pre><code>mkdir -p ~/heartwood-dl &amp;&amp; cd ~/heartwood-dl
-VER=v0.1.0-testnet.2
+VER=v0.1.0-testnet.3
 BASE=https://github.com/iceroot-network/heartwood-core/releases/download/$VER
 FILE=heartwood-$VER-x86_64-unknown-linux-gnu.tar.gz
 curl -fLO "$BASE/$FILE"
@@ -213,7 +213,7 @@ install -m 755 heartwood ~/.local/bin/heartwood
 echo 'export PATH="$HOME/.local/bin:$PATH"' &gt;&gt; ~/.bashrc
 export PATH="$HOME/.local/bin:$PATH"
 heartwood version --verbose</code></pre></div>
-<div class="note expect"><b>Expect</b><ul><li><code>features: none</code> in the version output</li><li>builds that list <code>devnet</code>, <code>difftest</code> or <code>malicious</code> are not for this network</li></ul></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
+<div class="note expect"><b>Expect</b><ul><li><code>release: v0.1.0-testnet.3</code> and <code>features: none</code> in the version output</li><li>builds that list <code>devnet</code>, <code>difftest</code> or <code>malicious</code> are not for this network</li></ul></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
 <section class="pane" id="step-7" data-i="7"><p class="kicker">Step 7 of 13</p><h2>Configuration, join bundle and seed peers</h2>
 <div class="cmd" data-id="s7c1"><div class="cmdbar"><span>Command 1 of 2</span><button type="button" class="copy">Copy</button></div><pre><code>heartwood config publish --network testnet
 chmod 700 ~/.config/heartwood ~/.config/heartwood/testnet
@@ -376,36 +376,54 @@ source ~/.bashrc</code></pre></div>
 <div class="scroll"><table class="stack"><thead><tr><th>Result line</th><th>What to do</th></tr></thead><tbody><tr><td>relay service is NOT running</td><td>systemctl --user restart heartwood-testnet-relay.service, then read the logs</td></tr><tr><td>not enabled at boot</td><td>systemctl --user enable heartwood-testnet-relay.service</td></tr><tr><td>linger is off</td><td>sudo loginctl enable-linger <span class="v" data-v="user">nodeuser</span></td></tr><tr><td>node API is not answering</td><td>service is starting or crashed: wait 30 s, then check logs</td></tr><tr><td>WRONG genesis / chain id</td><td>stop the service; redo step 5 and 7 with verified files</td></tr><tr><td>still syncing</td><td>normal after start or reset; run again in a few minutes</td></tr><tr><td>API exposed beyond localhost</td><td>stop the service and ask for help before running again</td></tr><tr><td>clock is NOT synchronized</td><td>sudo systemctl restart chrony</td></tr><tr><td>disk 85%+ used</td><td>check: du -sh ~/.local/share/heartwood/testnet/*</td></tr><tr><td>service auto-restarted N times</td><td>it crashed at some point: read the logs</td></tr></tbody></table></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
 <section class="pane" id="step-13" data-i="13"><p class="kicker">Step 13 of 13</p><h2>Everyday commands and maintenance</h2>
 <p><strong>Logs and control</strong></p>
-<div class="cmd" data-id="s13c1"><div class="cmdbar"><span>Command 1 of 6</span><button type="button" class="copy">Copy</button></div><pre><code>journalctl --user -u heartwood-testnet-relay.service -f
+<div class="cmd" data-id="s13c1"><div class="cmdbar"><span>Command 1 of 9</span><button type="button" class="copy">Copy</button></div><pre><code>heartwood status --network testnet
+journalctl --user -u heartwood-testnet-relay.service -f
 systemctl --user restart heartwood-testnet-relay.service
 systemctl --user stop heartwood-testnet-relay.service
 systemctl --user start heartwood-testnet-relay.service</code></pre></div>
 <p>The first command follows the log live; press <strong>Ctrl+C</strong> to exit.</p>
 <p><strong>Ubuntu updates later (as <span class="v" data-v="user">nodeuser</span>, still without prompts)</strong></p>
 <p>Run <code>sudo -v</code> on its own first and type your password, so the password prompt cannot swallow the pasted lines. Then:</p>
-<div class="cmd" data-id="s13c2"><div class="cmdbar"><span>Command 2 of 6</span><button type="button" class="copy">Copy</button></div><pre><code>sudo -v</code></pre></div>
-<div class="cmd" data-id="s13c3"><div class="cmdbar"><span>Command 3 of 6</span><button type="button" class="copy">Copy</button></div><pre><code>sudo apt-get update
+<div class="cmd" data-id="s13c2"><div class="cmdbar"><span>Command 2 of 9</span><button type="button" class="copy">Copy</button></div><pre><code>sudo -v</code></pre></div>
+<div class="cmd" data-id="s13c3"><div class="cmdbar"><span>Command 3 of 9</span><button type="button" class="copy">Copy</button></div><pre><code>sudo apt-get update
 sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a UCF_FORCE_CONFFOLD=1 \
   apt-get -y -o Dpkg::Options::=--force-confdef \
   -o Dpkg::Options::=--force-confold full-upgrade
 [ -f /var/run/reboot-required ] &amp;&amp; echo 'REBOOT NEEDED' || echo 'no reboot needed'</code></pre></div>
 <p><strong>Upgrading heartwood to a new release</strong></p>
-<p>Read the release announcement first. If it says the store layout changes, back up <code>~/.local/share/heartwood/testnet/database</code> before installing. Replace <code>vNEW</code> with the new version:</p>
-<div class="cmd" data-id="s13c4"><div class="cmdbar"><span>Command 4 of 6</span><button type="button" class="copy">Copy</button></div><pre><code>mkdir -p ~/heartwood-dl &amp;&amp; cd ~/heartwood-dl
-VER=vNEW
+<p>From <code>v0.1.0-testnet.3</code> on, heartwood updates itself. Read the release announcement first (Discord or the IceRoot network status page). Check for a new release:</p>
+<div class="cmd" data-id="s13c4"><div class="cmdbar"><span>Command 4 of 9</span><button type="button" class="copy">Copy</button></div><pre><code>heartwood update --check --network testnet</code></pre></div>
+<p>Install it. Answer <code>y</code> when it asks <code>go on?</code>:</p>
+<div class="cmd" data-id="s13c5"><div class="cmdbar"><span>Command 5 of 9</span><button type="button" class="copy">Copy</button></div><pre><code>heartwood update --network testnet --restart
+heartwood version --verbose
+health</code></pre></div>
+<div class="note expect"><b>Expect</b><ul><li><code>release:</code> shows the new version</li><li>the health check ends with all checks passed</li></ul></div>
+<p>It checks the release signature, stops a forger first if you run one, swaps the binary, starts the relay, waits for its sync, starts the forger last, and puts the previous binary back if the relay does not start.</p>
+<p>If the announcement says the store layout changes, back up the database first:</p>
+<div class="cmd" data-id="s13c6"><div class="cmdbar"><span>Command 6 of 9</span><button type="button" class="copy">Copy</button></div><pre><code>heartwood stop all --network testnet
+cp -a ~/.local/share/heartwood/testnet/database ~/heartwood-db-backup
+heartwood update --network testnet --yes
+heartwood start all --network testnet</code></pre></div>
+<p>Undo the last update: <code>heartwood update --network testnet --rollback</code></p>
+<p><strong>Still on <code>v0.1.0-testnet.2</code> or older?</strong> That version cannot update itself. Upgrade by hand once:</p>
+<div class="cmd" data-id="s13c7"><div class="cmdbar"><span>Command 7 of 9</span><button type="button" class="copy">Copy</button></div><pre><code>mkdir -p ~/heartwood-dl &amp;&amp; cd ~/heartwood-dl
+VER=v0.1.0-testnet.3
 BASE=https://github.com/iceroot-network/heartwood-core/releases/download/$VER
 FILE=heartwood-$VER-x86_64-unknown-linux-gnu.tar.gz
-curl -fLO "$BASE/$FILE"; curl -fLO "$BASE/SHA256SUMS"; curl -fLO "$BASE/SHA256SUMS.asc"
-gpg --verify SHA256SUMS.asc SHA256SUMS &amp;&amp; sha256sum -c --ignore-missing SHA256SUMS</code></pre></div>
-<div class="cmd" data-id="s13c5"><div class="cmdbar"><span>Command 5 of 6</span><button type="button" class="copy">Copy</button></div><pre><code>systemctl --user stop heartwood-testnet-relay.service
-tar -xzf "$FILE"
-install -m 755 heartwood ~/.local/bin/heartwood
+for f in "$FILE" SHA256SUMS SHA256SUMS.asc signing-key.asc; do curl -fLO "$BASE/$f"; done
+gpg --import signing-key.asc &amp;&amp; gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+tar -xzf "$FILE"</code></pre></div>
+<div class="note expect"><b>Expect</b><ul><li>fingerprint <code>53D3 9696 212A C109 D478  F9E1 F97F 54EA DC7E A44B</code></li><li><code>Good signature</code> and <code>OK</code> for the archive</li></ul></div>
+<div class="cmd" data-id="s13c8"><div class="cmdbar"><span>Command 8 of 9</span><button type="button" class="copy">Copy</button></div><pre><code>systemctl --user stop heartwood-testnet-relay.service
+install -m 755 ~/heartwood-dl/heartwood ~/.local/bin/heartwood
 heartwood version --verbose
-systemctl --user start heartwood-testnet-relay.service
+heartwood start relay --network testnet
 cd ~ &amp;&amp; rm -rf ~/heartwood-dl
 health</code></pre></div>
+<p>Start with <code>heartwood start</code> this once, not <code>systemctl</code>, so heartwood learns your service for later updates. Running a forger on the same server? Stop it first (<code>systemctl --user stop heartwood-testnet-forger.service</code>) and start both with <code>heartwood start all --network testnet --forger</code> instead.</p>
 <p><strong>Reset the database (re-sync from scratch)</strong></p>
-<div class="cmd" data-id="s13c6"><div class="cmdbar"><span>Command 6 of 6</span><button type="button" class="copy">Copy</button></div><pre><code>systemctl --user stop heartwood-testnet-relay.service
+<div class="cmd" data-id="s13c9"><div class="cmdbar"><span>Command 9 of 9</span><button type="button" class="copy">Copy</button></div><pre><code>systemctl --user stop heartwood-testnet-relay.service
 rm -rf ~/.local/share/heartwood/testnet/database
 systemctl --user start heartwood-testnet-relay.service</code></pre></div>
 <div class="note warn"><b>Caution</b><p>A reset keeps your node key. Never delete <code>~/.config/heartwood</code> unless you have the backup from step 11; it contains the key.</p></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Finish</button></div></section>

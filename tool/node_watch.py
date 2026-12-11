@@ -364,7 +364,7 @@ class Watcher(threading.Thread):
             self.notify(name, level, title, text)
         st["problems"] = new
         if d and self.release and settings.get("release", True):
-            inst = ops.parse_version(d.get("version"))
+            inst = ops.installed_version(d)
             tag = self.release["tag"]
             if inst and ops.is_newer(self.release["version"], inst) and st.get("told_release") != tag:
                 st["told_release"] = tag

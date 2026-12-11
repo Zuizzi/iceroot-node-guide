@@ -268,7 +268,10 @@ kv active "$(systemctl --user is-active $UNIT 2>/dev/null)"
 kv enabled "$(systemctl --user is-enabled $UNIT 2>/dev/null)"
 kv since "$(systemctl --user show -p ActiveEnterTimestamp --value $UNIT 2>/dev/null)"
 kv restarts "$(systemctl --user show -p NRestarts --value $UNIT 2>/dev/null)"
-kv version "$(heartwood version 2>/dev/null | head -1)"
+V="$(heartwood version --verbose 2>/dev/null || true)"
+kv version "$(printf '%s\n' "$V" | head -1)"
+kv release "$(printf '%s\n' "$V" | sed -n 's/^release: *//p' | head -1)"
+kv forger "$(systemctl --user is-active heartwood-testnet-forger.service 2>/dev/null)"
 kv api "$(curl -fsS -m 5 -X POST -H 'Content-Type: application/json' \
   -d '{"network_identifier": {"blockchain": "iceroot", "network": "testnet"}}' \
   http://127.0.0.1:17669/api/network/status 2>/dev/null | tr -d '\n')"
@@ -331,6 +334,44 @@ BACKUP_DB=__BACKUP__
 FPR=__FPR__
 BASE="__BASE__/$VER"
 FILE="heartwood-$VER-x86_64-unknown-linux-gnu.tar.gz"
+FORGER=heartwood-testnet-forger.service
+FORGER_ON=0
+systemctl --user is-active --quiet $FORGER && FORGER_ON=1
+backup_db() {
+  [ -d "$HOME/.local/share/heartwood/testnet/database" ] || { echo ">> No database yet, nothing to back up"; return 0; }
+  B="$HOME/heartwood-db-backup-$(date +%Y%m%d-%H%M).tar.gz"
+  echo ">> Backing up database to $B"
+  tar -czf "$B" -C "$HOME/.local/share/heartwood/testnet" database
+}
+start_roles() {
+  if [ "$FORGER_ON" = 1 ]; then
+    echo ">> Starting relay, waiting for sync, then the forger"
+    heartwood start all --network testnet --forger
+  else
+    echo ">> Starting relay"
+    heartwood start relay --network testnet
+  fi
+}
+[ "$FORGER_ON" = 1 ] && echo ">> Forger running on this host: it is stopped first and started after the relay's sync"
+
+if heartwood update --help >/dev/null 2>&1; then
+  # testnet.3 and later: signed update with automatic rollback, built into heartwood
+  echo ">> Upgrading with heartwood update (signature check, restart in order, rollback if the relay fails)"
+  if [ "$BACKUP_DB" = 1 ]; then
+    echo ">> Stopping all roles for the database backup"
+    heartwood stop all --network testnet
+    backup_db
+    heartwood update --network testnet --to "$VER" --yes --no-restart
+    start_roles
+  else
+    heartwood update --network testnet --to "$VER" --yes --restart
+  fi
+  heartwood version --verbose || true
+  echo ">> Upgrade to $VER done. Undo: heartwood update --network testnet --rollback"
+  exit 0
+fi
+
+# by hand: the installed heartwood has no update command yet (testnet.2 and earlier)
 D="$(mktemp -d "$HOME/heartwood-upgrade.XXXXXX")"
 trap 'cd "$HOME"; rm -rf "$D"' EXIT
 cd "$D"
@@ -352,25 +393,30 @@ tar -xzf "$FILE"
 if grep -q 'features:' ver.txt && ! grep -q 'features: none' ver.txt; then
   echo "!! This build has extra features enabled and is not for the testnet. Stopping."; exit 3
 fi
+if grep -q '^release:' ver.txt && ! grep -qx "release: $VER" ver.txt; then
+  echo "!! The binary says it is another release than $VER. Stopping."; exit 3
+fi
+if [ "$FORGER_ON" = 1 ]; then echo ">> Stopping forger"; systemctl --user stop $FORGER; fi
 echo ">> Stopping relay"
 systemctl --user stop $UNIT
-if [ "$BACKUP_DB" = 1 ]; then
-  B="$HOME/heartwood-db-backup-$(date +%Y%m%d-%H%M).tar.gz"
-  echo ">> Backing up database to $B"
-  tar -czf "$B" -C "$HOME/.local/share/heartwood/testnet" database
-fi
+[ "$BACKUP_DB" = 1 ] && backup_db
 cp -p "$HOME/.local/bin/heartwood" "$HOME/.local/bin/heartwood.prev"
 install -m 755 heartwood "$HOME/.local/bin/heartwood"
-echo ">> Starting relay"
-systemctl --user start $UNIT
+if ./heartwood start --help >/dev/null 2>&1; then
+  start_roles   # first start through heartwood, so it knows the units for later updates
+else
+  systemctl --user start $UNIT
+  [ "$FORGER_ON" = 1 ] && systemctl --user start $FORGER
+fi
 sleep 6
 if ! systemctl --user is-active --quiet $UNIT; then
   echo "!! The new version did not start. Rolling back to the previous binary."
   install -m 755 "$HOME/.local/bin/heartwood.prev" "$HOME/.local/bin/heartwood"
   systemctl --user start $UNIT; exit 4
 fi
-heartwood version || true
+heartwood version --verbose || true
 echo ">> Upgrade to $VER done. The previous binary is kept as ~/.local/bin/heartwood.prev"
+echo ">> From now on heartwood can update itself: heartwood update --network testnet --restart"
 """
 
 
@@ -423,6 +469,19 @@ def _key(v: str):
     nums = tuple(int(x) for x in core.split("."))
     parts = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in re.split(r"[.\-]", pre) if p)
     return nums, (1,) if not pre else (0,), parts
+
+
+def installed_version(d):
+    """Installed heartwood version from a status dict: the release stamp (testnet.3 and later) when
+    there is one, else the first line of `heartwood version`."""
+    if not d:
+        return None
+    rel = parse_version(d.get("release") or "")
+    if rel:
+        return rel
+    v = parse_version(d.get("version") or "")
+    # testnet.2 and earlier print only "0.1.0" and have no release stamp: older than any testnet release
+    return f"{v}-testnet.0" if v and "-" not in v else v
 
 
 def is_newer(latest: str, installed: str) -> bool:

@@ -129,7 +129,7 @@ After **Set up new IceRoot Node** the monitor is ready to use. For a node set up
 | | Health check | Runs `~/heartwood-health.sh` and shows the result |
 | | Live logs | Streams the relay log until you press it again |
 | | Restart relay | Restarts the service after confirmation |
-| Upgrade | Check for upgrade | Compares the installed version with the newest testnet release on GitHub |
+| Upgrade | Check for upgrade | Compares the installed release (from `heartwood version --verbose`) with the newest testnet release on GitHub |
 | | Upgrade to ... | Enabled only when a newer release exists (see below) |
 | | Release notes | Opens the release page in the browser |
 | Server | Update Ubuntu | `apt-get update` + `full-upgrade` with no prompts; keeps existing config files |
@@ -143,16 +143,31 @@ sends it inside the encrypted SSH session, and does not store it.
 
 ## How an upgrade works
 
+**heartwood v0.1.0-testnet.3 and later** update themselves. **Upgrade** runs
+`heartwood update --network testnet --to <tag> --yes --restart`, which:
+
+1. Checks the release's ML-DSA-65 signature against the release keys built into heartwood, and the
+   archive's SHA-256, before anything is stopped.
+2. Stops a forger on the same server first, then the relay; swaps the binary (the old one is kept as
+   `heartwood.prev`); starts the relay, waits for its sync, and starts the forger last.
+3. Puts the previous binary back if the relay does not start.
+
+With **Back up database** ticked, the tool stops everything (`heartwood stop all`), copies the database to
+`~/heartwood-db-backup-<date>.tar.gz`, runs `heartwood update ... --no-restart`, and starts the relay again
+(`heartwood start all --forger` when a forger was running). Undo: `heartwood update --network testnet --rollback`.
+
+**testnet.2 and earlier** cannot update themselves, so the tool upgrades them by hand once:
+
 1. Downloads the release archive, `SHA256SUMS`, its signature and the signing key into a temporary folder.
 2. Refuses to continue unless the signing key fingerprint is
    `53D3 9696 212A C109 D478 F9E1 F97F 54EA DC7E A44B` (pinned in `node_ops.py`).
-3. Checks the GPG signature and the SHA-256 checksum, and that the build reports `features: none`.
-4. Stops the relay, optionally backs up the database (checkbox), keeps the old binary as
-   `~/.local/bin/heartwood.prev`, installs the new one and starts the relay.
+3. Checks the GPG signature, the SHA-256 checksum, `features: none` and the release stamp.
+4. Stops the forger (if running) and the relay, optionally backs up the database, keeps the old binary as
+   `~/.local/bin/heartwood.prev`, installs the new one and starts it with `heartwood start relay`
+   (or `heartwood start all --forger`), so heartwood knows the units for later updates.
 5. If the relay does not start, it puts the previous binary back and starts it again.
 
-Nothing on the server changes until every check in steps 2 and 3 has passed.
-Always read the release notes first: if a release needs extra steps, do those by hand.
+Always read the release announcement first: if a release needs extra steps, do those by hand.
 
 ## Files
 
