@@ -20,6 +20,7 @@ import node_setup as setup  # noqa: E402
 import node_watch as watch  # noqa: E402
 import node_update as upd  # noqa: E402
 import node_forger as forger  # noqa: E402
+import node_draft as draft  # noqa: E402
 
 try:  # tray icon and notifications (Windows); the tool works without them
     import pystray
@@ -27,7 +28,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.0.3"
+VERSION = "2.0.4"
 
 
 def _tray_icon_class():
@@ -114,6 +115,10 @@ class App(tk.Tk):
         self.setup_stop = None
         self.setup_failed = None
         self.setup_running = False
+        self.setup_role = None
+        self.draft_step = 0
+        self.draft_job = None
+        self.draft_restoring = False
         self.monitor_started = False
         self.tray = None
         self.tray_told = False
@@ -131,6 +136,8 @@ class App(tk.Tk):
                                      on_validator=lambda name, cur, n: self.ui(self._v_watch_result, cur, n))
         self.watcher.start()
         self._sync_tray()
+        self._watch_draft()
+        self.after(700, self._offer_resume)
         if "--tray" in sys.argv and self.tray:
             self.withdraw()
             self.show("monitor")
@@ -1706,6 +1713,8 @@ class App(tk.Tk):
             self.show("setup")
             return
         self.setup_role = role
+        if not self.engine:
+            self._restore_draft(role)
         self.l_stitle.config(text="Set up a forger node" if role == "forger" else "Set up a relay node")
         relays = [watch.node_name(n) for n in self.cfg["nodes"] if watch.role(n) == "relay"]
         self.cb_frelay["values"] = relays
@@ -1741,6 +1750,118 @@ class App(tk.Tk):
         if role == "forger" and not relays:
             messagebox.showinfo("Set up a forger node", "A forger needs a relay. Set up a relay node first, or "
                                 "add your existing relay under Deployed > Add an existing node.", parent=self)
+
+    # ------------------------------------------------------------ unfinished setup (draft)
+    def _draft_vars(self):
+        return ({k: v for k, v in self.sv.items()}, {k: v for k, v in self.fv.items()})
+
+    def _watch_draft(self):
+        sv, fv = self._draft_vars()
+        for v in list(sv.values()) + list(fv.values()) + [self.v_harden, self.v_link]:
+            v.trace_add("write", lambda *_a: self._draft_soon())
+
+    def _draft_soon(self):
+        if self.draft_restoring or not self.setup_role:
+            return
+        if self.draft_job:
+            self.after_cancel(self.draft_job)
+        self.draft_job = self.after(800, self._save_draft)
+
+    def _save_draft(self):
+        self.draft_job = None
+        if not self.setup_role:
+            return
+        sv, fv = self._draft_vars()
+        fields = {k: v.get() for k, v in sv.items() if k not in draft.SECRET_KEYS}
+        if self.setup_role == "forger":
+            fields.update({"f_" + k: v.get() for k, v in fv.items() if k not in draft.SECRET_KEYS})
+        fields.update(harden=bool(self.v_harden.get()), link=self.v_link.get())
+        secrets = {k: v.get() for k, v in sv.items() if k in draft.SECRET_KEYS}
+        if self.setup_role == "forger":
+            secrets.update({k: v.get() for k, v in fv.items() if k in draft.SECRET_KEYS})
+        if not (fields.get("host") or fields.get("user") or any(secrets.values())) and not self.draft_step:
+            return
+        try:
+            draft.save(self.setup_role, fields, secrets, self.draft_step,
+                       self.engine.result if self.engine else {})
+        except OSError:
+            pass
+
+    def _offer_resume(self):
+        d = draft.load()
+        if not d or not d.get("step") or self.engine:
+            return
+        what = "forger" if d["role"] == "forger" else "relay"
+        host = d["fields"].get("host") or "?"
+        if messagebox.askyesno(
+                "Unfinished setup",
+                f"The {what} setup of {host} stopped at step {d['step'] + 1} ({d.get('saved')}).\n\n"
+                "Open it again with everything you filled in, and continue from that step?", parent=self):
+            self.open_setup(d["role"])
+        else:
+            if messagebox.askyesno("Unfinished setup", "Forget it? The form starts empty next time.", parent=self):
+                draft.clear()
+
+    def _restore_draft(self, role):
+        d = draft.load()
+        if not d or d["role"] != role:
+            return
+        f, sec = d["fields"], d.get("secrets") or {}
+        sv, fv = self._draft_vars()
+        self.draft_restoring = True
+        try:
+            for k, v in sv.items():
+                if k in draft.SECRET_KEYS:
+                    if sec.get(k):
+                        v.set(sec[k])
+                elif k in f:
+                    v.set(f[k])
+            if role == "forger":
+                for k, v in fv.items():
+                    if k in draft.SECRET_KEYS:
+                        if sec.get(k):
+                            v.set(sec[k])
+                    elif "f_" + k in f:
+                        v.set(f["f_" + k])
+            self.v_harden.set(bool(f.get("harden")))
+            if f.get("link") in ("wireguard", "public"):
+                self.v_link.set(f["link"])
+        finally:
+            self.draft_restoring = False
+        self.draft_step = int(d.get("step") or 0)
+        if not self.draft_step:
+            return
+        cls = forger.ForgerSetup if role == "forger" else setup.Setup
+        try:
+            p = self._setup_params()
+        except setup.SetupError:
+            p = None
+        if p is None:
+            self.pending_draft = d   # Start setup continues from the saved step once the form is complete
+            return
+        eng = cls(p, self._slog, lambda i, st: self.ui(self._step_state, i, st), self._ask_trust_blocking)
+        eng.result.update(d.get("result") or {})
+        self.engine = eng
+        n = min(self.draft_step, len(eng.steps))
+        self.step_states = {i: ("ok" if i < n else "todo") for i in range(len(eng.steps))}
+        for i, (fr, ic, lb) in enumerate(self.step_rows):
+            if i < len(eng.steps):
+                lb.config(text=eng.steps[i][1])
+                fr.pack(anchor="w", fill="x", before=self.l_result)
+                st = self.step_states[i]
+                sym, col = ("✓", C["ok"]) if st == "ok" else ("○", C["faint"])
+                ic.config(text=sym, fg=col)
+                lb.config(fg=C["ink"] if st == "ok" else C["mute"], font=FONT)
+            else:
+                fr.pack_forget()
+        self.setup_failed = n
+        self.l_stask.config(text=f"Unfinished setup restored. Retry failed step continues with step {n + 1}.")
+        missing = [k for k in ("rootpw", "pw1", "relaypw", "kpass") if k in draft.SECRET_KEYS and not sec.get(k)]
+        self.sout.delete("1.0", "end")
+        self._swrite(f">> Unfinished setup from {d.get('saved')} restored: steps 1 to {n} are done.")
+        self._swrite(f"   Press Retry failed step to continue with step {n + 1}."
+                     + ("" if not missing or sys.platform == "win32" else
+                        " Type the passwords again first (they are kept only on Windows)."))
 
     def _f_link_changed(self):
         self.e_relaypw.state(["!disabled"] if self.v_link.get() == "wireguard" and not self.setup_running
@@ -1778,6 +1899,9 @@ class App(tk.Tk):
 
     def _step_state(self, i, st):
         self.step_states[i] = st
+        if st in ("ok", "fail") and self.engine is not None:
+            self.draft_step = i + 1 if st == "ok" else i
+            self._save_draft()
         f, ic, lb = self.step_rows[i]
         sym, col, tcol = {"run": ("◐", C["warn"], C["ink"]), "ok": ("✓", C["ok"], C["ink"]),
                           "fail": ("✗", C["brick"], C["brick"]), "todo": ("○", C["faint"], C["mute"]),
@@ -1848,7 +1972,19 @@ class App(tk.Tk):
         self.sout.delete("1.0", "end")
         self.l_result.config(text="")
         self.step_states = {i: "todo" for i in range(len(names))}
-        self._run_setup(0)
+        start, pend = 0, getattr(self, "pending_draft", None)
+        self.pending_draft = None
+        if pend and pend.get("role") == self.setup_role and pend.get("step"):
+            start = min(int(pend["step"]), len(names) - 1)
+            eng.result.update(pend.get("result") or {})
+            for i in range(start):
+                self._step_state(i, "todo")
+                self.step_states[i] = "ok"
+                self.step_rows[i][1].config(text="✓", fg=C["ok"])
+            self._swrite(f">> Continuing the unfinished setup with step {start + 1}.")
+        self.draft_step = start
+        self._save_draft()
+        self._run_setup(start)
 
     def retry_setup(self):
         if self.engine and self.setup_failed is not None:
@@ -1892,6 +2028,8 @@ class App(tk.Tk):
         self.setup_failed = failed
         eng = self.engine
         if failed is None:
+            draft.clear()
+            self.draft_step = 0
             self.cfg.update(host=eng.p["host"], port=eng.p["port"], user=eng.p["user"], key=eng.p["key"])
             if isinstance(eng, forger.ForgerSetup):
                 watch.upsert_node(self.cfg, eng.p["host"], eng.p["port"], eng.p["user"], eng.p["key"], watch=True,
@@ -2994,6 +3132,11 @@ def selftest():
         assert k.public_key()
     except Exception as e:  # noqa: BLE001
         problems.append(f"crypto: {e}")
+    if ops.is_windows():
+        try:
+            assert draft.unseal(draft.seal({"pw1": "selftest ž"})) == {"pw1": "selftest ž"}
+        except Exception as e:  # noqa: BLE001
+            problems.append(f"dpapi: {e!r}")
     try:
         r = tk.Tk()
         r.destroy()

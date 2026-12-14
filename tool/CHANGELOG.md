@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.4
+
+- Setup remembers an unfinished deploy: form fields, chosen key files, the step reached and what earlier steps
+  found. After the app is closed or updated it offers to continue from that step. Passwords and the key
+  passphrase are kept only sealed with Windows DPAPI for your Windows user, and the file is removed when the
+  setup finishes.
+- Upgrade: when the relay does not stay up on the new release, the output shows its last log lines and
+  service status (the reason heartwood rolled back).
+
 ## 2.0.3
 
 - Key login only after setup never loosens root login: a server with `PermitRootLogin no` keeps it; only `yes`

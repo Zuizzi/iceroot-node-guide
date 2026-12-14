@@ -88,6 +88,13 @@ When setup is done: **Save node key**, **Save passphrase** (to two different pla
 Passwords are used only while setup runs. They travel inside the encrypted SSH session,
 are passed to the server without appearing in command lines or the output, and are not stored.
 
+### Unfinished setup
+
+If setup stops (app closed, PC restarted, tool updated), the form, the chosen key files, the step reached and
+what earlier steps found are kept in `setup-draft.json` in the app folder. On the next start the tool offers to
+continue from that step. Passwords and the key passphrase are kept only on Windows, sealed with DPAPI for your
+Windows user; elsewhere you type them again. The file is removed when setup finishes.
+
 ## IceRoot Validator
 
 For applying as a validator on the public testnet and running one afterwards:
