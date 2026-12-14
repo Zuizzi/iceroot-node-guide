@@ -6,6 +6,7 @@ import threading
 import time
 from pathlib import Path
 
+import node_forger as forger
 import node_ops as ops
 
 FIELDS = ["ts", "active", "api", "synced", "height", "netheight", "peers_ok", "peers_total", "disk"]
@@ -19,7 +20,8 @@ RANK_STEP = 5             # report a rank change of at least this many places
 BAD_STATUS = ("jailed", "banned", "inactive", "suspended", "removed")
 
 DEFAULT_ALERTS = {"enabled": False, "interval": 5, "behind": True, "disk": True, "release": True,
-                  "disk_pct": 90, "tray": True, "autostart": False, "validator": False}
+                  "disk_pct": 90, "tray": True, "autostart": False, "validator": False,
+                  "auto_drop": True}
 
 
 # ---------------------------------------------------------------- node profiles
@@ -43,13 +45,19 @@ def migrate(cfg):
     return cfg
 
 
-def upsert_node(cfg, host, port, user, key, watch=True, name=None):
+def role(n):
+    return (n or {}).get("role") or "relay"
+
+
+def upsert_node(cfg, host, port, user, key, watch=True, name=None, **extra):
+    """Add or update a saved node. extra: role ('relay' or 'forger') and, for a forger, relay (the
+    relay's node name), address (validator), link ('wireguard' or 'public')."""
     for n in cfg["nodes"]:
         if (n["host"], int(n["port"]), n["user"]) == (host, int(port), user):
-            n.update(key=key)
+            n.update(key=key, **extra)
             cfg["current"] = n["name"]
             return n
-    n = {"host": host, "port": int(port), "user": user, "key": key, "watch": watch}
+    n = {"host": host, "port": int(port), "user": user, "key": key, "watch": watch, **extra}
     n["name"] = name or node_name(n)
     cfg["nodes"].append(n)
     cfg["current"] = n["name"]
@@ -175,9 +183,39 @@ def problems(d, st, settings):
     return out
 
 
-TITLES = {"forger": "Forger not attesting", "unreachable": "Server unreachable", "down": "Relay stopped", "api": "Relay not answering",
+def forger_problems(d, st, settings):
+    """Current problems of a forger node. d = parsed forger status or None (unreachable)."""
+    out = {}
+    if d is None:
+        st["fails"] = st.get("fails", 0) + 1
+        if st["fails"] >= UNREACHABLE_CHECKS:
+            out["unreachable"] = "Cannot reach the forger server over SSH."
+        else:
+            out.update(st.get("problems", {}))
+            out.pop("unreachable", None)
+        return out
+    st["fails"] = 0
+    if d.get("active") != "active":
+        out["fdown"] = f"The forger service is {d.get('active') or 'not running'}."
+    if d.get("link") == "down":
+        out["link"] = "The forger cannot reach its relay's P2P port."
+    state, text = forger.signing_state(d)
+    if state == "missing":
+        out["record"] = ("The validator has no signing record and the forger will not sign. "
+                         "Open the forger page > Fix first start.")
+    if d.get("refuse") and "record" not in out:
+        out["refuse"] = d["refuse"][:200]
+    disk = _num(d.get("disk"))
+    if settings.get("disk", True) and disk is not None and disk >= int(settings.get("disk_pct", 90)):
+        out["disk"] = f"Disk {disk}% full."
+    return out
+
+
+TITLES = {"fdown": "Forger stopped", "link": "Forger lost its relay", "record": "No signing record",
+          "refuse": "Forger refuses to sign", "forger": "Forger not attesting", "unreachable": "Server unreachable", "down": "Relay stopped", "api": "Relay not answering",
           "chain": "Wrong chain", "behind": "Relay falling behind", "peers": "No peers", "disk": "Disk almost full"}
-RECOVERED = {"forger": "Forger attesting again", "unreachable": "Server reachable again", "down": "Relay running again",
+RECOVERED = {"fdown": "Forger running again", "link": "Forger reaches its relay again",
+             "record": "Signing record present", "refuse": "Forger signing again", "forger": "Forger attesting again", "unreachable": "Server reachable again", "down": "Relay running again",
              "api": "Relay answering again", "chain": "Chain check OK again", "behind": "Relay caught up",
              "peers": "Peers back", "disk": "Disk space OK again"}
 
@@ -325,7 +363,38 @@ class Watcher(threading.Thread):
             if n.get("watch") and not self.stop_ev.is_set():
                 self.check_node(n, al, validator_target(cfg, n))
 
+    def check_forger(self, n, settings):
+        name = node_name(n)
+        st = self.state.setdefault(name, {"problems": {}})
+        d = None
+        try:
+            node = ops.Node(n["host"], n["port"], n["user"], n["key"]).connect(timeout=12)
+            try:
+                d = forger.parse_forger_status(node.run(forger.FORGER_STATUS, timeout=60)[1])
+                # first block signed: drop --never-signed right after a signature, well before the next slot
+                if settings.get("auto_drop", True) and forger.signing_state(d)[0] == "drop" \
+                        and d.get("record_age") is not None and d["record_age"] < 240:
+                    rc, _out = node.run(forger.DROP_NEVER_SIGNED, timeout=120)
+                    if rc == 0:
+                        self.notify(name, "ok", "First block signed",
+                                    "Signing record written; the forger now runs without --never-signed.")
+                        d = forger.parse_forger_status(node.run(forger.FORGER_STATUS, timeout=60)[1])
+            finally:
+                node.close()
+        except Exception:  # noqa: BLE001
+            d = None
+        new = forger_problems(d, st, settings)
+        for level, title, text in changes(st.get("problems", {}), new):
+            self.notify(name, level, title, text)
+        st["problems"] = new
+        st["last"] = d
+        if self.on_status:
+            self.on_status(name, d, new)
+        return new
+
     def check_node(self, n, settings, vtarget=None):
+        if role(n) == "forger":
+            return self.check_forger(n, settings)
         name = node_name(n)
         st = self.state.setdefault(name, {"problems": {}})
         d = vlist = None

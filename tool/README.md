@@ -3,11 +3,37 @@
 > Unofficial community tool by Zuizzi. Not affiliated with or endorsed by IceRoot.
 > Use at your own risk and check the official IceRoot documentation for changes.
 
-A Windows tool for an IceRoot heartwood **testnet relay**. The start screen has two tiles:
+A Windows tool for an IceRoot heartwood **testnet relay** and its **forger**, each on its own VPS.
+The start screen has three tiles and a **Deployed** section:
 
-- **Set up new IceRoot Node**: turns a fresh Ubuntu 24.04 VPS into a running, verified relay.
-- **Monitor IceRoot Node**: control panel for a relay set up with this tool or with the
-  IceRoot testnet node guide (systemd user service `heartwood-testnet-relay.service`).
+- **Set up a relay node**: turns a fresh Ubuntu 24.04 VPS into a running, verified relay.
+- **Set up a forger node**: turns a second VPS into the forger of your validator, linked to a deployed relay.
+- **Validator (optional)**: sync proof, Discord application, seat, rank and attestation.
+- **Deployed**: one card per node (relay or forger) with its state. A card opens the node's own page.
+  **+ Add an existing node** adds a node set up by hand (pick its role).
+
+## Set up a forger node
+
+You need a deployed, synced relay, a validator registered in the Desktop Wallet, the wallet's
+`<name>-consensus.key` (and optionally `<name>-node.key`) with their passphrase, and a fresh
+Ubuntu 24.04 VPS (2 vCPU, 2 GB, 20 GB).
+
+| Step | What happens |
+|---|---|
+| Base steps | As for the relay (update, user, reboot, verified download, join bundle); the firewall lets only SSH in |
+| Check the relay | Synced, same or newer release, reads its node ID |
+| Private link | WireGuard on both hosts (relay 10.90.0.1, forger 10.90.0.2, UDP 51820 only from the forger); or public addresses |
+| Registered node key (optional) | Copies `<name>-node.key` to the relay and switches the relay to it |
+| remoteAccess | Adds the forger's address to the relay's `heartwood-p2p` entry and restarts the relay |
+| Keys | Copies `<name>-consensus.key` to the forger (mode 600) and writes `~/heartwood-forger.pass` |
+| config forger | Writes `validators.json` and checks the key id against `/validator/list` |
+| relays | Points the forger's `heartwood-forger` entry at the relay (address, 17668, node ID) |
+| Service | `service install --role forger`; with `--never-signed ADDRESS` when there is no signing record yet |
+| Verify | Service active, relay link up, doctor's signing-record check |
+
+After the first block, when `heartwood doctor --check forger.signing-record` passes, the tool reinstalls
+the unit without `--never-signed` (automatically with alerts on, or **Remove --never-signed** on the forger page).
+The wallet passphrase and the relay user's password are used during setup only and are not stored by the tool.
 
 ## Install
 
