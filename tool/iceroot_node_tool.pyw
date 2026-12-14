@@ -863,6 +863,7 @@ class App(tk.Tk):
             self.log(f">> 2/5 Updating the relay {rn['host']}", "me")
             rc, _ = rnode.run(f"heartwood update --network testnet --to {tag} --yes --restart", on_line=self.log)
             if rc != 0:
+                rnode.run(ops.RELAY_JOURNAL, on_line=self.log)
                 self.log("!! The relay update failed (heartwood rolled it back if it could). The forger stays "
                          "stopped: fix the relay, then Start the forger from its page.", "bad")
                 return

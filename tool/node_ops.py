@@ -302,6 +302,9 @@ kv ntp "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)"
 HEALTH = 'if [ -x "$HOME/heartwood-health.sh" ]; then "$HOME/heartwood-health.sh"; ' \
          'else echo "Health check not installed. Use Install health check."; exit 3; fi'
 
+RELAY_JOURNAL = ('echo "!! The relay did not stay up. Its last log lines:"; '
+                 'journalctl --user -u $UNIT --since "-10 min" --no-pager -o cat | tail -n 40; '
+                 'systemctl --user status $UNIT --no-pager | head -n 12')
 LOGS = "journalctl --user -u $UNIT -f -n 60 --no-pager -o cat"
 
 RESTART = """set -e
@@ -355,6 +358,11 @@ backup_db() {
   echo ">> Backing up database to $B"
   tar -czf "$B" -C "$HOME/.local/share/heartwood/testnet" database
 }
+show_journal() {
+  echo "!! The relay did not stay up. Its last log lines:"
+  journalctl --user -u $UNIT --since "-10 min" --no-pager -o cat 2>/dev/null | tail -n 40 || true
+  systemctl --user status $UNIT --no-pager 2>/dev/null | head -n 12 || true
+}
 start_roles() {
   if [ "$FORGER_ON" = 1 ]; then
     echo ">> Starting relay, waiting for sync, then the forger"
@@ -376,7 +384,7 @@ if heartwood update --help >/dev/null 2>&1; then
     heartwood update --network testnet --to "$VER" --yes --no-restart
     start_roles
   else
-    heartwood update --network testnet --to "$VER" --yes --restart
+    heartwood update --network testnet --to "$VER" --yes --restart || { RC=$?; show_journal; exit $RC; }
   fi
   heartwood version --verbose || true
   echo ">> Upgrade to $VER done. Undo: heartwood update --network testnet --rollback"
@@ -423,6 +431,7 @@ fi
 sleep 6
 if ! systemctl --user is-active --quiet $UNIT; then
   echo "!! The new version did not start. Rolling back to the previous binary."
+  show_journal
   install -m 755 "$HOME/.local/bin/heartwood.prev" "$HOME/.local/bin/heartwood"
   systemctl --user start $UNIT; exit 4
 fi
