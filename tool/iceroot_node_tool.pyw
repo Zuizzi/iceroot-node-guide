@@ -28,7 +28,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.0.6"
+VERSION = "2.0.7"
 
 
 def _tray_icon_class():
@@ -263,9 +263,14 @@ class App(tk.Tk):
                 f.pack_forget()
         self.screens[name].pack(fill="both", expand=True)
         if name == "validator":
-            self.cb_vnode["values"] = [watch.node_name(n) for n in self.cfg["nodes"] if watch.role(n) == "relay"]
-            if not self.vv["node"].get() and self.cfg.get("current"):
-                self.vv["node"].set(self.cfg["current"])
+            relays = [watch.node_name(n) for n in self.cfg["nodes"] if watch.role(n) == "relay"]
+            self.cb_vnode["values"] = relays
+            if self.vv["node"].get() not in relays:
+                # the page talks to a relay's API; a forger (or nothing) picked before means its relay
+                cur = next((n for n in self.cfg["nodes"] if watch.node_name(n) == (self.vv["node"].get()
+                                                                                    or self.cfg.get("current"))), None)
+                pick = cur.get("relay") if cur and watch.role(cur) == "forger" else None
+                self.vv["node"].set(pick if pick in relays else (relays[0] if relays else ""))
         if name == "monitor":
             self.v_host.set(self.cfg.get("host", ""))
             self.v_port.set(str(self.cfg.get("port", 22)))
@@ -2699,6 +2704,8 @@ class App(tk.Tk):
     def _v_node(self):
         name = self.vv["node"].get()
         n = next((x for x in self.cfg["nodes"] if watch.node_name(x) == name), None)
+        if n and watch.role(n) == "forger":   # the API runs on the relay, never on the forger
+            n = next((x for x in self.cfg["nodes"] if watch.node_name(x) == n.get("relay")), None)
         if not n:
             raise ValueError("Pick a saved relay node (save it in Monitor first).")
         return n
