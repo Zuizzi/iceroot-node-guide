@@ -78,7 +78,7 @@ code{font:0.9em "JetBrains Mono",Consolas,monospace;background:var(--code);paddi
 <a class="btn primary" href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Setup.exe">Download for Windows</a>
 <a class="btn" href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Portable.zip">Portable zip</a>
 </div>
-<p class="meta">Version 2.0.2 &middot; Windows 10/11 &middot; nothing else to install &middot; free and <a href="https://github.com/Zuizzi/iceroot-node-guide/tree/main/tool">open source</a></p>
+<p class="meta">Version 2.0.3 &middot; Windows 10/11 &middot; nothing else to install &middot; free and <a href="https://github.com/Zuizzi/iceroot-node-guide/tree/main/tool">open source</a></p>
 <p class="disc">Unofficial community tool by Zuizzi. Not affiliated with or endorsed by IceRoot. Official information: <a href="https://iceroot.com/">iceroot.com</a> and <a href="https://docs.iceroot.com/">docs.iceroot.com</a>.</p>
 </div>
 <div class="shot">
@@ -203,6 +203,8 @@ h2{font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.015em;margin:
 <div class="wrap two">
 <div class="log">
 <h2>What changed</h2>
+<h3>Version 2.0.3</h3>
+<ul><li>Key login only after setup never loosens root login: a server with PermitRootLogin no keeps it; only yes becomes key-only. Safe on a VPS that is already key-only.</ul>
 <h3>Version 2.0.2</h3>
 <ul><li>Relay and forger pages: Passwords group. Change user password changes the node user&#x27;s login and sudo password. Change key passphrase seals the consensus key (forger) and the registered node key (relay) under one new passphrase and updates the passphrase files; the keys stay the same and nothing restarts.<li>New user password: at least 8 characters (was 10).</ul>
 <h3>Version 2.0.1</h3>
