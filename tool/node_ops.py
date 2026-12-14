@@ -270,9 +270,22 @@ def with_password(script: str, password: str) -> str:
 
 # ---------------------------------------------------------------- remote scripts
 
-VALIDATOR_LIST = ("curl -fsS -m 20 -X POST http://127.0.0.1:17669/api/validator/list "
-                  "-H 'content-type: application/json' "
-                  "-d '{\"network_identifier\":{\"blockchain\":\"iceroot\",\"network\":\"testnet\"},\"limit\":1000}'")
+# /validator/list pages at most 100 per request (api.md, Paging): read every page and print one
+# answer with all validators. On an HTTP error the API's JSON error is printed and the exit is 22.
+VALIDATOR_LIST = r"""O=0; ALL='[]'; R=''
+while :; do
+  R=$(curl -sS --fail-with-body -m 20 -X POST http://127.0.0.1:17669/api/validator/list \
+    -H 'content-type: application/json' \
+    -d '{"network_identifier":{"blockchain":"iceroot","network":"testnet"},"offset":'"$O"',"limit":100}') \
+    || { echo "$R" | tail -c 400; exit 22; }
+  ALL=$(printf '%s' "$R" | jq -c --argjson a "$ALL" '$a + (.validators // [])') || exit 23
+  N=$(printf '%s' "$R" | jq -r '.next_offset // empty')
+  [ -n "$N" ] && [ "$N" -gt "$O" ] || break
+  O=$N
+done
+printf '%s' "$R" | jq -c --argjson v "$ALL" '.validators = $v | del(.next_offset)'
+"""
+
 
 STATUS = r"""
 kv() { printf '%s=%s\n' "$1" "$2"; }

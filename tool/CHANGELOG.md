@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.6
+
+- Validator status, the forger setup's key check and validator alerts read `/validator/list` in pages of 100
+  (the API's limit; a request for 1000 was refused with HTTP 400, shown as "exit 22"). On an error the tool
+  shows the API's answer.
+
 ## 2.0.5
 
 - Upgrade to v0.2.0-testnet.1 no longer rolls back: the testnet's `network.json` and `milestones.json` are built

@@ -28,7 +28,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.0.5"
+VERSION = "2.0.6"
 
 
 def _tray_icon_class():
@@ -2808,7 +2808,9 @@ class App(tk.Tk):
             try:
                 d = json.loads(out.strip().splitlines()[-1])
             except (ValueError, IndexError):
-                self._vlog(f"!! No answer from /validator/list (exit {rc}). Blocks start 11 Dec 2026 18:00 UTC.")
+                last = (out.strip().splitlines() or [""])[-1][:300]
+                self._vlog(f"!! No answer from /validator/list (exit {rc}). Is the relay running and synced? "
+                           + (f"Answer: {last}" if last else ""))
                 return
             items = d.get("validators") or d.get("list") or d.get("items") or (d if isinstance(d, list) else [])
             self._vlog(f"   {len(items)} validators registered on the testnet", "dim")
