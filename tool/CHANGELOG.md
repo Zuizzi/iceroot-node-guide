@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.5
+
+- Upgrade to v0.2.0-testnet.1 no longer rolls back: the testnet's `network.json` and `milestones.json` are built
+  into every release, and an old copy from the join bundle in `crypto/` made the new release refuse to start
+  ("milestones.json ... differs from the one built into this release"). Upgrade (relay page, and relay + forger)
+  moves those copies aside as `*.pre-update` first and puts them back if the update fails.
+
 ## 2.0.4
 
 - Setup remembers an unfinished deploy: form fields, chosen key files, the step reached and what earlier steps

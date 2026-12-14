@@ -302,6 +302,17 @@ kv ntp "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)"
 HEALTH = 'if [ -x "$HOME/heartwood-health.sh" ]; then "$HOME/heartwood-health.sh"; ' \
          'else echo "Health check not installed. Use Install health check."; exit 3; fi'
 
+# testnet's network.json and milestones.json are built into every release; a copy left in crypto/ by an
+# older join bundle must equal the new release's bytes, or the new binary refuses to start. Move the
+# copies aside before an update (the release carries them) and put them back if the update fails.
+BUILTIN_ASIDE = r"""
+C="$HOME/.config/heartwood/testnet/crypto"; ASIDE=""
+for f in milestones.json network.json; do
+  if [ -f "$C/$f" ]; then mv "$C/$f" "$C/$f.pre-update"; ASIDE="$ASIDE $f"; fi
+done
+[ -n "$ASIDE" ] && echo ">> Moved aside (built into the release on testnet):$ASIDE"
+restore_aside() { for f in $ASIDE; do [ -f "$C/$f" ] || mv "$C/$f.pre-update" "$C/$f"; done; }
+"""
 RELAY_JOURNAL = ('echo "!! The relay did not stay up. Its last log lines:"; '
                  'journalctl --user -u $UNIT --since "-10 min" --no-pager -o cat | tail -n 40; '
                  'systemctl --user status $UNIT --no-pager | head -n 12')
@@ -375,16 +386,17 @@ start_roles() {
 [ "$FORGER_ON" = 1 ] && echo ">> Forger running on this host: it is stopped first and started after the relay's sync"
 
 if heartwood update --help >/dev/null 2>&1; then
+__ASIDE__
   # testnet.3 and later: signed update with automatic rollback, built into heartwood
   echo ">> Upgrading with heartwood update (signature check, restart in order, rollback if the relay fails)"
   if [ "$BACKUP_DB" = 1 ]; then
     echo ">> Stopping all roles for the database backup"
     heartwood stop all --network testnet
     backup_db
-    heartwood update --network testnet --to "$VER" --yes --no-restart
+    heartwood update --network testnet --to "$VER" --yes --no-restart || { RC=$?; restore_aside; exit $RC; }
     start_roles
   else
-    heartwood update --network testnet --to "$VER" --yes --restart || { RC=$?; show_journal; exit $RC; }
+    heartwood update --network testnet --to "$VER" --yes --restart || { RC=$?; show_journal; restore_aside; exit $RC; }
   fi
   heartwood version --verbose || true
   echo ">> Upgrade to $VER done. Undo: heartwood update --network testnet --rollback"
@@ -446,7 +458,7 @@ def upgrade_script(tag: str, backup_db: bool) -> str:
         raise ValueError("Unexpected release tag: " + tag)
     return (UPGRADE.replace("__VER__", shlex.quote(tag))
             .replace("__BACKUP__", "1" if backup_db else "0").replace("__FPR__", SIGNING_FPR)
-            .replace("__BASE__", DOWNLOAD_BASE))
+            .replace("__BASE__", DOWNLOAD_BASE).replace("__ASIDE__", BUILTIN_ASIDE))
 
 
 def health_script_text() -> str:

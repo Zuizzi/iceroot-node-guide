@@ -28,7 +28,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.0.4"
+VERSION = "2.0.5"
 
 
 def _tray_icon_class():
@@ -868,7 +868,8 @@ class App(tk.Tk):
         rnode = ops.Node(rn["host"], rn["port"], rn["user"], rn.get("key") or self.cfg["key"]).connect()
         try:
             self.log(f">> 2/5 Updating the relay {rn['host']}", "me")
-            rc, _ = rnode.run(f"heartwood update --network testnet --to {tag} --yes --restart", on_line=self.log)
+            rc, _ = rnode.run(ops.BUILTIN_ASIDE + f"heartwood update --network testnet --to {tag} --yes --restart"
+                              " || { RC=$?; restore_aside; exit $RC; }", on_line=self.log)
             if rc != 0:
                 rnode.run(ops.RELAY_JOURNAL, on_line=self.log)
                 self.log("!! The relay update failed (heartwood rolled it back if it could). The forger stays "
@@ -887,7 +888,8 @@ class App(tk.Tk):
         finally:
             rnode.close()
         self.log(">> 4/5 Updating the forger", "me")
-        rc, _ = fnode.run(f"heartwood update --network testnet --to {tag} --yes --no-restart", on_line=self.log)
+        rc, _ = fnode.run(ops.BUILTIN_ASIDE + f"heartwood update --network testnet --to {tag} --yes --no-restart"
+                          " || { RC=$?; restore_aside; exit $RC; }", on_line=self.log)
         if rc != 0:
             self.log("!! The forger update failed; it stays stopped. Check the output above.", "bad")
             return
