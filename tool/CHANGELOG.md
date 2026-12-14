@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.1
+
+- Forger setup: Browse opens the Desktop Wallet's key folder (`%USERPROFILE%\iceroot-validator-keys`), and the
+  hint names it.
+
 ## 2.0
 
 - Start screen: **Set up a relay node**, **Set up a forger node** and **Validator (optional)**, and a

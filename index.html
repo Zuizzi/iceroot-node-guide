@@ -532,7 +532,7 @@ timeout 4 bash -c '&lt;/dev/tcp/10.90.0.1/17668' &amp;&amp; echo "relay P2P reac
 <div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
 
 <section class="pane" id="step-17" data-i="17" data-track="forger"><p class="kicker">Forger step 3 of 7</p><h2>Copy the wallet's key files</h2>
-<p>On your PC, open PowerShell (or a terminal) <strong>in the folder where the wallet saved the key files</strong>. The consensus key goes <strong>only</strong> to the forger; the node key <strong>only</strong> to the relay. Check each address before you press Enter.</p>
+<p>The Desktop Wallet saves both files in <code>%USERPROFILE%\iceroot-validator-keys</code> on Windows (<code>~/iceroot-validator-keys</code> on macOS and Linux). Open PowerShell there (<code>cd $env:USERPROFILE\iceroot-validator-keys</code>). The consensus key goes <strong>only</strong> to the forger; the node key <strong>only</strong> to the relay. Check each address before you press Enter.</p>
 <div class="cmd" data-id="f3c1"><div class="cmdbar"><span>Command 1 of 3 (your PC)</span><button type="button" class="copy">Copy</button></div><pre><code>scp <span class="v" data-v="kname">name</span>-consensus.key <span class="v" data-v="fuser">forgeruser</span>@<span class="v" data-v="fip">FORGER_IP</span>:.config/heartwood/testnet/
 scp <span class="v" data-v="kname">name</span>-node.key <span class="v" data-v="user">nodeuser</span>@<span class="v" data-v="ip">YOUR_VPS_IP</span>:.config/heartwood/testnet/</code></pre></div>
 <p>On the forger: make the file private, save its passphrase for the service (typed, not shown), and check that it opens:</p>

@@ -27,7 +27,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.0"
+VERSION = "2.0.1"
 
 
 def _tray_icon_class():
@@ -1498,13 +1498,15 @@ class App(tk.Tk):
             r = ttk.Frame(ff, style="Panel.TFrame")
             r.pack(anchor="w", fill="x")
             ttk.Entry(r, textvariable=self.fv[key], width=24).pack(side="left")
+            wallet_dir = Path.home() / "iceroot-validator-keys"   # where the Desktop Wallet saves them
             ttk.Button(r, text="Browse...", style="Back.TButton", command=lambda: self.fv[key].set(
                 filedialog.askopenfilename(parent=self, title=label, filetypes=[("Key files", "*.key"),
-                                                                                ("All files", "*.*")])
+                                                                                ("All files", "*.*")],
+                                           initialdir=str(wallet_dir) if wallet_dir.is_dir() else None)
                 or self.fv[key].get())).pack(side="left", padx=(6, 0))
             ttk.Label(ff, text=hint, style="Hint.TLabel", wraplength=270, justify="left").pack(anchor="w")
         filefield("Consensus key file", "ckey", "<name>-consensus.key, saved by the Desktop Wallet at "
-                  "registration. Copied to the forger only.")
+                  "registration in %USERPROFILE%\\iceroot-validator-keys. Copied to the forger only.")
         filefield("Node key file (optional)", "nkey", "<name>-node.key from the wallet. Copied to the relay, "
                   "which then presents the registered node key.")
         ttk.Label(ff, text="Key file passphrase", style="Mute.TLabel").pack(anchor="w", pady=(6, 1))
