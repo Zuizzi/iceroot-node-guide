@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.8
+
+- Forger page: **Blocks (7 days)** counts the validator's forged blocks from the forger log, checks each against
+  the chain on the relay (on chain or another block at that height), counts resends and refusals or failures by
+  reason, lists the latest, and shows whether the validator has a slot in the current round.
+
 ## 2.0.7
 
 - Validator page: Validator status, Sync proof and the other checks always run on a relay. After a forger page was

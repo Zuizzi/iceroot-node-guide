@@ -28,7 +28,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.0.7"
+VERSION = "2.0.8"
 
 
 def _tray_icon_class():
@@ -482,12 +482,13 @@ class App(tk.Tk):
         self.b_flogs = btn("Live logs", self.toggle_logs)
         btn("Restart forger", self.f_restart)
         btn("Doctor (signing record)", self.f_doctor)
-        g = group("First block", 1, 0)
+        g = group("Blocks", 1, 0)
         self.b_ffix = btn("Fix first start...", self.f_fix_first)
         self.b_fdrop = btn("Remove --never-signed", self.f_drop, "Accent.TButton")
         self.v_autodrop = tk.BooleanVar(value=bool(self.cfg["alerts"].get("auto_drop", True)))
         ttk.Checkbutton(g, text="Remove it automatically", variable=self.v_autodrop,
                         command=self._f_autodrop).pack(anchor="w", pady=(2, 0))
+        btn("Blocks (7 days)", self.f_blocks)
         g = group("Upgrade", 0, 1)
         btn("Check for upgrade", lambda: self.task(self._t_check_upgrade, "Checking GitHub"))
         self.b_fupgrade = btn("Upgrade relay + forger", self.f_upgrade, "Accent.TButton")
@@ -837,6 +838,48 @@ class App(tk.Tk):
     def f_drop(self):
         self.task(lambda f: (self._t_script(f, forger.DROP_NEVER_SIGNED), self._t_status(f)),
                   "Removing --never-signed")
+
+    def f_blocks(self):
+        addr = (getattr(self, "last_fstatus", None) or {}).get("validator") or \
+            (self._current_node() or {}).get("address", "")
+        try:
+            rn = self._relay_of(self._forger_profile())
+        except RuntimeError:
+            rn = None
+        self.task(lambda f: self._t_blocks(f, rn, addr), "Blocks of the last 7 days")
+
+    def _t_blocks(self, fields, rn, addr):
+        import json
+        n = self._ensure_node(fields)
+        ev = forger.parse_block_events(n.run(forger.block_events_script(7))[1])
+        heights = sorted({e["height"] for e in ev if e["kind"] == "forged"})[-60:]
+        onchain, rnd = {}, None
+        if rn:
+            try:
+                rnode = ops.Node(rn["host"], rn["port"], rn["user"], rn.get("key") or self.cfg["key"]).connect()
+                try:
+                    if heights:
+                        for ln in rnode.run(forger.block_hashes_script(heights), timeout=120)[1].splitlines():
+                            parts = ln.split(" ", 1)
+                            if len(parts) == 2 and parts[0].isdigit():
+                                onchain[int(parts[0])] = parts[1].strip()
+                    out = rnode.run(forger.ROUND_SCRIPT)[1].strip().splitlines()
+                    try:
+                        rnd = json.loads(out[-1]) if out else None
+                    except ValueError:
+                        rnd = None
+                finally:
+                    rnode.close()
+            except Exception as e:  # noqa: BLE001
+                self.log(f"!! Could not ask the relay: {e}", "warn")
+        else:
+            self.log("   No saved relay: forged blocks are not checked against the chain.", "warn")
+        if not ev:
+            self.log("   No forging events in the forger log for 7 days (a validator forges only when seated).")
+        for ln in forger.blocks_report(ev, onchain, rnd, addr):
+            self.log(ln, "bad" if "NOT on chain" in ln else None)
+        self.log("   Missed slots while the forger was down leave no log line; the round line shows "
+                 "whether you have a slot now.", "dim")
 
     def f_open_relay(self):
         try:
