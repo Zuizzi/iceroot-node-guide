@@ -163,6 +163,8 @@ After **Set up new IceRoot Node** the monitor is ready to use. For a node set up
 | | Install health check | Copies the health check script to the VPS and adds the `health` alias |
 | Backup | Download node key / passphrase | Saves each file separately to your PC |
 | Danger zone | Reset database | Stops the relay, deletes the chain database, starts again. Needs you to type RESET |
+| Passwords | Change user password | Changes the login and sudo password of the node user (at least 8 characters); asks for the current one |
+| | Change key passphrase | Seals the validator key files under one new passphrase: the consensus key on the forger and the registered node key on the relay, and updates `~/heartwood-forger.pass` / `~/heartwood-node.pass`. Same keys, no restart; each file is reopened with the new passphrase before the old passphrase file is replaced. Also on the forger page |
 
 **Update Ubuntu** and **Reboot server** need sudo. The tool asks for the password each time,
 sends it inside the encrypted SSH session, and does not store it.
