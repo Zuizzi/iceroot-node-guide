@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.3
+
+- Key login only after setup never loosens root login: a server with `PermitRootLogin no` keeps it; only `yes`
+  becomes key-only. Safe on a VPS that is already key-only.
+
 ## 2.0.2
 
 - Relay and forger pages: **Passwords** group. **Change user password** changes the node user's login and

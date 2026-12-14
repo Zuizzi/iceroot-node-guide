@@ -394,10 +394,14 @@ systemctl --user is-active $UNIT""", "Starting the service")
     def s_harden(self):
         script = ops.sudo_script("""set -e
 F=/etc/ssh/sshd_config.d/10-iceroot-hardening.conf
-printf 'PasswordAuthentication no\\nKbdInteractiveAuthentication no\\nPermitRootLogin prohibit-password\\n' | sudo tee "$F" >/dev/null
+sudo rm -f "$F"
+ROOT=$(sudo sshd -T 2>/dev/null | awk '$1=="permitrootlogin" {print $2}')
+# never loosen: keep "no" or "forced-commands-only"; only "yes" becomes key-only
+case "$ROOT" in yes|"") R='PermitRootLogin prohibit-password\\n';; *) R='';; esac
+printf "PasswordAuthentication no\\nKbdInteractiveAuthentication no\\n$R" | sudo tee "$F" >/dev/null
 sudo sshd -t
 sudo systemctl reload ssh
-echo "   password logins disabled; log in with the tool's key (also root via key only)" """)
+echo "   password logins disabled; log in with the tool's key (root login: $(sudo sshd -T | awk '$1=="permitrootlogin" {print $2}'))" """)
         self._run(self._user(), ops.with_password(script, self.p["user_password"]), "SSH hardening")
 
     def s_cleanup(self):

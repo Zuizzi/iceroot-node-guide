@@ -27,7 +27,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.0.2"
+VERSION = "2.0.3"
 
 
 def _tray_icon_class():
