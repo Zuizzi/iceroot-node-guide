@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.7
+
+- Validator page: Validator status, Sync proof and the other checks always run on a relay. After a forger page was
+  opened, the page could keep the forger as its node, which has no API ("Failed to connect to 127.0.0.1 port 17669").
+
 ## 2.0.6
 
 - Validator status, the forger setup's key check and validator alerts read `/validator/list` in pages of 100
