@@ -78,7 +78,7 @@ code{font:0.9em "JetBrains Mono",Consolas,monospace;background:var(--code);paddi
 <a class="btn primary" href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Setup.exe">Download for Windows</a>
 <a class="btn" href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Portable.zip">Portable zip</a>
 </div>
-<p class="meta">Version 2.0.4 &middot; Windows 10/11 &middot; nothing else to install &middot; free and <a href="https://github.com/Zuizzi/iceroot-node-guide/tree/main/tool">open source</a></p>
+<p class="meta">Version 2.0.5 &middot; Windows 10/11 &middot; nothing else to install &middot; free and <a href="https://github.com/Zuizzi/iceroot-node-guide/tree/main/tool">open source</a></p>
 <p class="disc">Unofficial community tool by Zuizzi. Not affiliated with or endorsed by IceRoot. Official information: <a href="https://iceroot.com/">iceroot.com</a> and <a href="https://docs.iceroot.com/">docs.iceroot.com</a>.</p>
 </div>
 <div class="shot">
@@ -203,6 +203,8 @@ h2{font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.015em;margin:
 <div class="wrap two">
 <div class="log">
 <h2>What changed</h2>
+<h3>Version 2.0.5</h3>
+<ul><li>Upgrade to v0.2.0-testnet.1 no longer rolls back: an old network.json or milestones.json from the join bundle is moved aside (the release has them built in) and put back if the update fails.</ul>
 <h3>Version 2.0.4</h3>
 <ul><li>Setup remembers an unfinished deploy: form fields, chosen key files, the step reached and what earlier steps found. After the app is closed or updated it offers to continue from that step. Passwords and the key passphrase are kept only sealed with Windows DPAPI for your Windows user, and the file is removed when the setup finishes.<li>Upgrade: when the relay does not stay up on the new release, the output shows its last log lines and service status.</ul>
 <h3>Version 2.0.3</h3>
