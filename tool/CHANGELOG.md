@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.0
+
+- Start screen: **Set up a relay node**, **Set up a forger node** and **Validator (optional)**, and a
+  **Deployed** section with a card for every node (role, address, state). A card opens that node's own page.
+- Node pages by role. The relay page is the former monitor. The forger page shows the service, signing record,
+  relay link, validator and server, with Restart, Live logs, Doctor (signing record), Fix first start,
+  Remove --never-signed and Upgrade relay + forger (forger stopped first, relay updated and synced, forger last).
+- Forger setup on its own VPS: base steps with only SSH open, a WireGuard tunnel to the relay
+  (10.90.0.1 / 10.90.0.2) or public addresses, the wallet's consensus key and passphrase copied to the forger,
+  optionally the registered node key to the relay, the forger's address in the relay's `remoteAccess`,
+  the relay's address, port and node ID in the forger's `relays`, `config forger` with the key id checked
+  against the chain, and the systemd unit.
+- First block: a validator with no signing record gets `--never-signed ADDRESS` in its unit (heartwood
+  v0.1.0-testnet.5 and later). After the first signature, once the doctor passes the record, the tool reinstalls
+  the unit without the flag, automatically with alerts on or with one button.
+- Forger alerts: forger stopped, relay link down, no signing record (the forger will not sign), refusals in the
+  log, disk.
+- Relay upgrade on a relay that drives a forger on another host goes through the forger page, in the documented order.
+- Validator: forger setup commands follow the current official steps (`service install --never-signed`).
+- Setup falls back to v0.2.0-testnet.1 when GitHub cannot be reached.
+
 ## 1.9
 
 - Upgrade uses `heartwood update` on heartwood v0.1.0-testnet.3 and later: release signature check,

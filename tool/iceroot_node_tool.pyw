@@ -19,6 +19,7 @@ import node_ops as ops  # noqa: E402
 import node_setup as setup  # noqa: E402
 import node_watch as watch  # noqa: E402
 import node_update as upd  # noqa: E402
+import node_forger as forger  # noqa: E402
 
 try:  # tray icon and notifications (Windows); the tool works without them
     import pystray
@@ -26,7 +27,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "1.9"
+VERSION = "2.0"
 
 
 def _tray_icon_class():
@@ -255,7 +256,7 @@ class App(tk.Tk):
                 f.pack_forget()
         self.screens[name].pack(fill="both", expand=True)
         if name == "validator":
-            self.cb_vnode["values"] = [watch.node_name(n) for n in self.cfg["nodes"]]
+            self.cb_vnode["values"] = [watch.node_name(n) for n in self.cfg["nodes"] if watch.role(n) == "relay"]
             if not self.vv["node"].get() and self.cfg.get("current"):
                 self.vv["node"].set(self.cfg["current"])
         if name == "monitor":
@@ -264,6 +265,10 @@ class App(tk.Tk):
             self.v_user.set(self.cfg.get("user", ""))
             self._key_label()
             self._fill_nodes()
+            n = self._current_node()
+            if n:
+                self.v_role.set("Forger" if watch.role(n) == "forger" else "Relay")
+            self._apply_role()
             self._show_alert_stat()
             self._refresh_buttons()
             if not self.monitor_started and self.cfg.get("host") and self.cfg.get("user") \
@@ -313,6 +318,9 @@ class App(tk.Tk):
         s.configure("TCheckbutton", background=C["panel"], foreground=C["ink"], indicatorbackground=C["field"],
                     indicatorforeground=C["accent"], upperbordercolor=C["border"], lowerbordercolor=C["border"])
         s.map("TCheckbutton", background=[("active", C["panel"])], indicatorbackground=[("selected", C["field"])])
+        s.configure("TRadiobutton", background=C["panel"], foreground=C["ink"], indicatorbackground=C["field"],
+                    indicatorforeground=C["accent"], upperbordercolor=C["border"], lowerbordercolor=C["border"])
+        s.map("TRadiobutton", background=[("active", C["panel"])], indicatorbackground=[("selected", C["field"])])
         for sb in ("TScrollbar", "Vertical.TScrollbar"):
             s.configure(sb, background=C["border"], troughcolor=C["panel"], bordercolor=C["panel"],
                         arrowcolor=C["mute"], lightcolor=C["border"], darkcolor=C["border"], gripcount=0)
@@ -328,9 +336,12 @@ class App(tk.Tk):
         top.pack(fill="x")
         ttk.Button(top, text="< Start", style="Back.TButton", command=lambda: self.show("home")).pack(
             side="left", padx=(0, 12), pady=(4, 0))
-        ttk.Label(top, text="Monitor IceRoot Node", style="Title.TLabel").pack(side="left")
-        ttk.Label(top, text="heartwood testnet relay", foreground=C["mute"]).pack(side="left", padx=10, pady=(6, 0))
-        ttk.Button(top, text="History", command=self.open_history).pack(side="right", pady=(4, 0))
+        self.l_mtitle = ttk.Label(top, text="Relay node", style="Title.TLabel")
+        self.l_mtitle.pack(side="left")
+        self.l_msub = ttk.Label(top, text="heartwood testnet relay", foreground=C["mute"])
+        self.l_msub.pack(side="left", padx=10, pady=(6, 0))
+        self.b_history = ttk.Button(top, text="History", command=self.open_history)
+        self.b_history.pack(side="right", pady=(4, 0))
         ttk.Button(top, text="Alerts and tray...", command=self.open_alerts).pack(side="right", padx=6, pady=(4, 0))
 
         # connection
@@ -339,12 +350,17 @@ class App(tk.Tk):
         self.v_host = tk.StringVar(value=self.cfg.get("host", ""))
         self.v_port = tk.StringVar(value=str(self.cfg.get("port", 22)))
         self.v_user = tk.StringVar(value=self.cfg.get("user", ""))
+        self.v_role = tk.StringVar(value="Relay")
         for i, (lab, var, w) in enumerate((("VPS IP / host", self.v_host, 20), ("Port", self.v_port, 6),
                                            ("Username", self.v_user, 14))):
             ttk.Label(con, text=lab, style="Mute.TLabel").grid(row=0, column=i, sticky="w", padx=(0, 10))
             ttk.Entry(con, textvariable=var, width=w).grid(row=1, column=i, sticky="w", padx=(0, 10))
+        ttk.Label(con, text="Role", style="Mute.TLabel").grid(row=0, column=3, sticky="w", padx=(0, 10))
+        cbr = ttk.Combobox(con, textvariable=self.v_role, values=("Relay", "Forger"), state="readonly", width=8)
+        cbr.grid(row=1, column=3, sticky="w", padx=(0, 10))
+        cbr.bind("<<ComboboxSelected>>", lambda _e: self._apply_role())
         bf = ttk.Frame(con, style="Panel.TFrame")
-        bf.grid(row=1, column=3, sticky="w", padx=(6, 0))
+        bf.grid(row=1, column=4, sticky="w", padx=(6, 0))
         self.b_keysetup = ttk.Button(bf, text="Set up key login", command=self.setup_key)
         self.b_connect = ttk.Button(bf, text="Connect", style="Accent.TButton",
                                     command=lambda: self.task(self._t_status, "Connecting"))
@@ -352,7 +368,7 @@ class App(tk.Tk):
         for b in (self.b_keysetup, self.b_connect, self.b_term):
             b.pack(side="left", padx=(0, 6))
         nf = ttk.Frame(con, style="Panel.TFrame")
-        nf.grid(row=2, column=0, columnspan=4, sticky="w", pady=(10, 0))
+        nf.grid(row=2, column=0, columnspan=5, sticky="w", pady=(10, 0))
         ttk.Label(nf, text="Saved nodes", style="Mute.TLabel").pack(side="left", padx=(0, 6))
         self.v_node = tk.StringVar()
         self.cb_nodes = ttk.Combobox(nf, textvariable=self.v_node, state="readonly", width=30)
@@ -369,27 +385,39 @@ class App(tk.Tk):
         self._fill_nodes()
 
         # status strip
-        st = ttk.Frame(M, style="Panel.TFrame", padding=(12, 8))
-        st.pack(fill="x", padx=16, pady=(8, 0))
-        self.stat = {}
-        for i, (k, lab) in enumerate((("relay", "Relay"), ("sync", "Sync"), ("peers", "Peers"),
+        self.strips = {}
+        self.stat, self.fstat = {}, {}
+        self.strip_slot = ttk.Frame(M)
+        self.strip_slot.pack(fill="x", padx=16, pady=(8, 0))
+        for role, target, items in (
+                ("relay", self.stat, (("relay", "Relay"), ("sync", "Sync"), ("peers", "Peers"),
                                       ("version", "Version"), ("latest", "Latest release"),
-                                      ("server", "Server"), ("alerts", "Alerts"))):
-            f = ttk.Frame(st, style="Panel.TFrame")
-            f.grid(row=0, column=i, sticky="nw", padx=(0, 14))
-            st.columnconfigure(i, weight=1)
-            ttk.Label(f, text=lab, style="Mute.TLabel").pack(anchor="w")
-            v = ttk.Label(f, text="-", style="Val.TLabel")
-            v.pack(anchor="w")
-            sub = ttk.Label(f, text="", style="Mute.TLabel", wraplength=150)
-            sub.pack(anchor="w")
-            self.stat[k] = (v, sub)
+                                      ("server", "Server"), ("alerts", "Alerts"))),
+                ("forger", self.fstat, (("forger", "Forger"), ("signing", "Signing record"), ("link", "Relay link"),
+                                        ("validator", "Validator"), ("version", "Version"),
+                                        ("server", "Server"), ("alerts", "Alerts")))):
+            st = ttk.Frame(self.strip_slot, style="Panel.TFrame", padding=(12, 8))
+            self.strips[role] = st
+            for i, (k, lab) in enumerate(items):
+                f = ttk.Frame(st, style="Panel.TFrame")
+                f.grid(row=0, column=i, sticky="nw", padx=(0, 14))
+                st.columnconfigure(i, weight=1)
+                ttk.Label(f, text=lab, style="Mute.TLabel").pack(anchor="w")
+                v = ttk.Label(f, text="-", style="Val.TLabel")
+                v.pack(anchor="w")
+                sub = ttk.Label(f, text="", style="Mute.TLabel", wraplength=150 if k != "signing" else 210)
+                sub.pack(anchor="w")
+                target[k] = (v, sub)
+        self.strips["relay"].pack(fill="x")
 
         # body: actions + output
         body = ttk.Frame(M, padding=(16, 8, 16, 0))
         body.pack(fill="both", expand=True)
+        self.left_slot = ttk.Frame(body)
+        self.left_slot.pack(side="left", fill="y")
         left = ttk.Frame(body, style="Panel.TFrame", padding=(12, 6, 12, 12))
-        left.pack(side="left", fill="y")
+        self.lefts = {"relay": left}
+        left.pack(in_=self.left_slot, fill="y", expand=True)
         self.actions = []
         cols = {}
 
@@ -428,6 +456,34 @@ class App(tk.Tk):
         g = group("Danger zone", 0, 2)
         btn("Reset database...", self.reset_db, "Danger.TButton")
         ttk.Label(g, text="Deletes the chain data;\nthe node key is kept.", style="Mute.TLabel").pack(anchor="w")
+        self.relay_actions = self.actions
+
+        # forger actions
+        left = ttk.Frame(body, style="Panel.TFrame", padding=(12, 6, 12, 12))
+        self.lefts["forger"] = left
+        self.actions = []
+        group("Forger", 0, 0)
+        btn("Refresh status", lambda: self.task(self._t_status, "Refreshing"))
+        self.b_flogs = btn("Live logs", self.toggle_logs)
+        btn("Restart forger", self.f_restart)
+        btn("Doctor (signing record)", self.f_doctor)
+        g = group("First block", 1, 0)
+        self.b_ffix = btn("Fix first start...", self.f_fix_first)
+        self.b_fdrop = btn("Remove --never-signed", self.f_drop, "Accent.TButton")
+        self.v_autodrop = tk.BooleanVar(value=bool(self.cfg["alerts"].get("auto_drop", True)))
+        ttk.Checkbutton(g, text="Remove it automatically", variable=self.v_autodrop,
+                        command=self._f_autodrop).pack(anchor="w", pady=(2, 0))
+        g = group("Upgrade", 0, 1)
+        btn("Check for upgrade", lambda: self.task(self._t_check_upgrade, "Checking GitHub"))
+        self.b_fupgrade = btn("Upgrade relay + forger", self.f_upgrade, "Accent.TButton")
+        ttk.Label(g, text="Documented order: forger stops,\nrelay updates and syncs,\nforger updates and starts.",
+                  style="Mute.TLabel").pack(anchor="w")
+        group("Server", 1, 1)
+        btn("Update Ubuntu", self.update_ubuntu)
+        btn("Reboot server", self.reboot)
+        btn("Open relay page", self.f_open_relay)
+        self.forger_actions = self.actions
+        self.actions = self.relay_actions
 
         right = ttk.Frame(body)
         right.pack(side="left", fill="both", expand=True, padx=(10, 0))
@@ -499,12 +555,47 @@ class App(tk.Tk):
         ops.save_config(self.cfg)
         return host, port, user
 
+    def role(self):
+        return "forger" if self.v_role.get() == "Forger" else "relay"
+
+    def _apply_role(self):
+        """Show the status strip and the actions of the current node's role."""
+        role = self.role()
+        for r in ("relay", "forger"):
+            if r != role:
+                self.strips[r].pack_forget()
+                self.lefts[r].pack_forget()
+        self.strips[role].pack(fill="x")
+        self.lefts[role].pack(in_=self.left_slot, fill="y", expand=True)
+        self.actions = self.forger_actions if role == "forger" else self.relay_actions
+        self.b_logs_cur = self.b_flogs if role == "forger" else self.b_logs
+        n = self._current_node()
+        title = ("Forger node" if role == "forger" else "Relay node") + (f": {watch.node_name(n)}" if n else "")
+        self.l_mtitle.config(text=title)
+        self.l_msub.config(text="consensus key, signs blocks through its relay" if role == "forger"
+                           else "heartwood testnet relay")
+        if role == "forger":
+            self.b_history.pack_forget()
+        elif not self.b_history.winfo_ismapped():
+            self.b_history.pack(side="right", pady=(4, 0))
+        self._refresh_buttons()
+
     def _refresh_buttons(self):
         connected = self.node is not None and self.node.alive()
-        for b in self.actions:
+        for b in self.relay_actions + self.forger_actions:
             b.state(["!disabled"] if connected and not self.busy else ["disabled"])
         if self.stop_logs is not None:
-            self.b_logs.state(["!disabled"])
+            getattr(self, "b_logs_cur", self.b_logs).state(["!disabled"])
+        fs = getattr(self, "last_fstatus", None)
+        st = forger.signing_state(fs)[0] if fs else None
+        if not (connected and not self.busy and st == "drop"):
+            self.b_fdrop.state(["disabled"])
+        if not (connected and not self.busy and st in ("missing", None)):
+            self.b_ffix.state(["disabled"])
+        can_fup = (connected and not self.busy and self.latest and self.installed
+                   and ops.is_newer(self.latest["version"], self.installed))
+        self.b_fupgrade.state(["!disabled"] if can_fup else ["disabled"])
+        self.b_fupgrade.config(text=f"Upgrade both to {self.latest['tag']}" if can_fup else "Upgrade relay + forger")
         can_up = (connected and not self.busy and self.latest and self.installed
                   and ops.is_newer(self.latest["version"], self.installed))
         self.b_upgrade.state(["!disabled"] if can_up else ["disabled"])
@@ -572,6 +663,17 @@ class App(tk.Tk):
     # ------------------------------------------------------------ tasks (worker threads)
     def _t_status(self, fields):
         n = self._ensure_node(fields)
+        if self.role() == "forger":
+            d = forger.parse_forger_status(n.run(forger.FORGER_STATUS)[1])
+            self.installed = ops.installed_version(d)
+            self.ui(self._show_fstatus, d)
+            st, text = forger.signing_state(d)
+            self.log(f"   forger {d.get('active') or 'unknown'} | relay link {d.get('link') or '?'} | "
+                     f"{d.get('records')} signing record(s){' | --never-signed on' if d.get('never_signed') == 'yes' else ''}")
+            self.log(("   " if st in ("ok", "first") else "!! ") + text, None if st in ("ok", "first") else "warn")
+            if d.get("refuse"):
+                self.log("!! last refusal in the log: " + d["refuse"], "bad")
+            return
         rc, out = n.run(ops.STATUS)
         d = ops.parse_status(out)
         self.installed = ops.installed_version(d)
@@ -629,6 +731,156 @@ class App(tk.Tk):
         self._show_latest()
         self._show_alert_stat()
 
+    def _show_fstatus(self, d):
+        self.last_fstatus = d
+        act = d.get("active") or "unknown"
+        v, s = self.fstat["forger"]
+        v.config(text=act.capitalize(), foreground=C["ok"] if act == "active" else C["brick"])
+        since = (d.get("since") or "").split()
+        s.config(text=("since " + " ".join(since[1:3]) if len(since) >= 3 else "") +
+                 (f", {d['restarts']} restarts" if d.get("restarts") not in (None, "", "0") else ""))
+        st, text = forger.signing_state(d)
+        v, s = self.fstat["signing"]
+        label, col = {"ok": ("Present", C["ok"]), "first": ("Waiting 1st block", C["warn"]),
+                      "drop": ("Written", C["warn"]), "missing": ("No record", C["brick"])}[st]
+        v.config(text=label, foreground=col)
+        age = d.get("record_age")
+        s.config(text=text + (f" Last write {age // 60} min ago." if age is not None else ""))
+        v, s = self.fstat["link"]
+        lk = d.get("link") or "?"
+        v.config(text=lk.capitalize(), foreground=C["ok"] if lk == "up" else C["brick"])
+        s.config(text=(d.get("relays") or "").strip("[]").replace('"', ""))
+        v, s = self.fstat["validator"]
+        addr = d.get("validator") or ""
+        v.config(text=(addr[:10] + "..." + addr[-4:]) if addr else "-", foreground=C["ink"])
+        s.config(text=(f"{d.get('forged')} blocks in 24 h" if d.get("forged") else "no block in the log for 24 h")
+                 + (f"\nlast refusal: {d['refuse'][:90]}" if d.get("refuse") else ""))
+        v, s = self.fstat["version"]
+        v.config(text=self.installed or "?", foreground=C["ink"])
+        s.config(text=(f"latest {self.latest['version']}" if self.latest else ""))
+        v, s = self.fstat["server"]
+        warn = d.get("reboot") == "yes" or (d.get("disk") or "0").isdigit() and int(d.get("disk") or 0) >= 85
+        v.config(text="Reboot needed" if d.get("reboot") == "yes" else f"Disk {d.get('disk')}%",
+                 foreground=C["warn"] if warn else C["ink"])
+        s.config(text=f"RAM {d.get('mem', '').replace(' of ', ' / ')}" +
+                 ("" if d.get("ntp") == "yes" else "\nclock not synchronized"))
+        self._show_alert_stat()
+        self._refresh_buttons()
+
+    def _f_autodrop(self):
+        self.cfg["alerts"]["auto_drop"] = self.v_autodrop.get()
+        ops.save_config(self.cfg)
+
+    def _forger_profile(self):
+        n = self._current_node()
+        if not n or watch.role(n) != "forger":
+            raise RuntimeError("Save this forger first (Save node) so the tool knows its relay.")
+        return n
+
+    def _relay_of(self, n):
+        rel = next((x for x in self.cfg["nodes"] if watch.node_name(x) == n.get("relay")), None)
+        if not rel:
+            raise RuntimeError("This forger has no saved relay. Set the relay up (or save it) first.")
+        return rel
+
+    def f_restart(self):
+        if messagebox.askyesno("Restart forger", "Restart the forger now?\n\nDo it right after one of your "
+                               "blocks, well before the next slot.", parent=self):
+            self.task(self._t_script, "Restarting forger", forger.FORGER_RESTART)
+
+    def f_doctor(self):
+        addr = (getattr(self, "last_fstatus", None) or {}).get("validator") or ""
+        if not addr:
+            n = self._current_node() or {}
+            addr = n.get("address", "")
+        if not addr:
+            self.log("!! No validator in validators.json yet. Run Refresh status.", "bad")
+            return
+        self.task(self._t_script, "Doctor", forger.FORGER_DOCTOR.format(addr=addr))
+
+    def f_fix_first(self):
+        d = getattr(self, "last_fstatus", None) or {}
+        addr = d.get("validator") or (self._current_node() or {}).get("address", "")
+        if not forger.ADDR_RE.match(addr or ""):
+            messagebox.showwarning("Fix first start", "No validator address in validators.json. Run Refresh "
+                                   "status, or set the forger up with this tool.", parent=self)
+            return
+        if not messagebox.askyesno(
+                "Fix first start",
+                f"Reinstall the forger unit with --never-signed {addr}?\n\n"
+                "Only for a validator that has NEVER signed a block on this chain. heartwood checks it: the "
+                "relay must be synced and show no block for the validator, or the forger refuses.\n\n"
+                "If it did sign before and the record was lost, do not use this: follow 'Signed before and "
+                "lost the record' in the docs.\n\nThe flag is removed again after the first block.",
+                icon="warning", parent=self):
+            return
+        self.task(self._t_script, "Installing the forger with --never-signed", forger.reinstall_unit_script(addr))
+
+    def f_drop(self):
+        self.task(lambda f: (self._t_script(f, forger.DROP_NEVER_SIGNED), self._t_status(f)),
+                  "Removing --never-signed")
+
+    def f_open_relay(self):
+        try:
+            rel = self._relay_of(self._forger_profile())
+        except RuntimeError as e:
+            messagebox.showinfo("Relay", str(e), parent=self)
+            return
+        self.open_node(watch.node_name(rel))
+
+    def f_upgrade(self):
+        rel = self.latest
+        try:
+            fn = self._forger_profile()
+            rn = self._relay_of(fn)
+        except RuntimeError as e:
+            messagebox.showwarning("Upgrade", str(e), parent=self)
+            return
+        if not rel or not messagebox.askyesno(
+                "Upgrade relay and forger",
+                f"Upgrade both hosts to {rel['tag']} in the documented order?\n\n"
+                f"1. stop the forger on {fn['host']}\n2. heartwood update --restart on the relay {rn['host']} "
+                "(signature check, rollback if it fails)\n3. wait until the relay is synced\n"
+                "4. heartwood update --no-restart on the forger\n5. start the forger\n\n"
+                "Read the release notes first.", parent=self):
+            return
+        self.task(lambda f: self._t_pair_upgrade(f, fn, rn, rel["tag"]), f"Upgrading relay + forger to {rel['tag']}")
+
+    def _t_pair_upgrade(self, fields, fn, rn, tag):
+        if not re.fullmatch(r"v?[0-9A-Za-z.\-]+", tag):
+            raise ValueError("Unexpected release tag " + tag)
+        fnode = self._ensure_node(fields)
+        self.log(">> 1/5 Stopping the forger", "me")
+        rc, _ = fnode.run(forger.FORGER_STOP, on_line=self.log)
+        rnode = ops.Node(rn["host"], rn["port"], rn["user"], rn.get("key") or self.cfg["key"]).connect()
+        try:
+            self.log(f">> 2/5 Updating the relay {rn['host']}", "me")
+            rc, _ = rnode.run(f"heartwood update --network testnet --to {tag} --yes --restart", on_line=self.log)
+            if rc != 0:
+                self.log("!! The relay update failed (heartwood rolled it back if it could). The forger stays "
+                         "stopped: fix the relay, then Start the forger from its page.", "bad")
+                return
+            self.log(">> 3/5 Waiting for the relay to sync", "me")
+            for _ in range(90):
+                d = ops.parse_status(rnode.run(ops.STATUS)[1])
+                if d.get("synced"):
+                    self.log(f"   relay synced at height {d.get('height')}", "ok")
+                    break
+                time.sleep(10)
+            else:
+                self.log("!! The relay is not synced after 15 minutes. The forger stays stopped.", "bad")
+                return
+        finally:
+            rnode.close()
+        self.log(">> 4/5 Updating the forger", "me")
+        rc, _ = fnode.run(f"heartwood update --network testnet --to {tag} --yes --no-restart", on_line=self.log)
+        if rc != 0:
+            self.log("!! The forger update failed; it stays stopped. Check the output above.", "bad")
+            return
+        self.log(">> 5/5 Starting the forger", "me")
+        fnode.run(forger.FORGER_START, on_line=self.log)
+        self._t_status(fields)
+
     def _show_latest(self):
         v, s = self.stat["latest"]
         if not self.latest:
@@ -664,7 +916,7 @@ class App(tk.Tk):
     def _t_logs(self, fields, stop):
         n = self._ensure_node(fields)
         self.ui(self._done)  # logs run in the background; other buttons stay usable
-        rc, _ = n.run(ops.LOGS, on_line=self.log, stop=stop)
+        rc, _ = n.run(forger.FORGER_LOGS if self.role() == "forger" else ops.LOGS, on_line=self.log, stop=stop)
         self.log(">> live logs stopped", "dim")
 
     # ------------------------------------------------------------ button handlers
@@ -743,11 +995,12 @@ class App(tk.Tk):
         if self.stop_logs is not None:
             self.stop_logs.set()
             self.stop_logs = None
-            self.b_logs.config(text="Live logs")
+            self.b_logs_cur.config(text="Live logs")
             self._refresh_buttons()
             return
         self.stop_logs = threading.Event()
-        self.b_logs.config(text="Stop live logs")
+        self.b_logs_cur = self.b_flogs if self.role() == "forger" else self.b_logs
+        self.b_logs_cur.config(text="Stop live logs")
         stop = self.stop_logs
 
         def t(fields):
@@ -760,7 +1013,7 @@ class App(tk.Tk):
     def _logs_ended(self, stop):
         if self.stop_logs is stop:
             self.stop_logs = None
-            self.b_logs.config(text="Live logs")
+            self.b_logs_cur.config(text="Live logs")
             self._refresh_buttons()
 
     def restart(self):
@@ -768,9 +1021,24 @@ class App(tk.Tk):
                                "It is offline for a few seconds.", parent=self):
             self.task(self._t_script, "Restarting relay", ops.RESTART)
 
+    def _linked_forger(self):
+        n = self._current_node()
+        if not n:
+            return None
+        name = watch.node_name(n)
+        return next((x for x in self.cfg["nodes"] if watch.role(x) == "forger" and x.get("relay") == name), None)
+
     def upgrade(self):
         rel = self.latest
         if not rel:
+            return
+        fn = self._linked_forger()
+        if fn:
+            if messagebox.askyesno("Upgrade heartwood", f"This relay drives the forger {watch.node_name(fn)}.\n\n"
+                                   "Open the forger's page to upgrade both in the documented order (forger stops "
+                                   "first, relay updates, forger updates and starts after the relay's sync)?",
+                                   parent=self):
+                self.open_node(watch.node_name(fn))
             return
         bk = self.v_backup.get()
         if not messagebox.askyesno(
@@ -889,28 +1157,38 @@ class App(tk.Tk):
         wrap = ttk.Frame(H, padding=(40, 34, 40, 10))
         wrap.pack(fill="both", expand=True)
         ttk.Label(wrap, text="IceRoot Node Tool", style="Big.TLabel").pack(anchor="w")
-        ttk.Label(wrap, text="Set up and look after a heartwood testnet relay on your VPS.",
-                  foreground=C["mute"], font=(FONT[0], 11)).pack(anchor="w", pady=(2, 26))
+        ttk.Label(wrap, text="Set up and look after a heartwood testnet relay and forger, each on its own VPS.",
+                  foreground=C["mute"], font=(FONT[0], 11)).pack(anchor="w", pady=(2, 18))
         row = ttk.Frame(wrap)
         row.pack(fill="x")
         for i in range(3):
             row.columnconfigure(i, weight=1, uniform="t")
-        self._tile(row, 0, "setup", "Set up new IceRoot Node",
+        self._tile(row, 0, "setup", "Set up a relay node",
                    "Fresh Ubuntu 24.04 VPS to a running, verified relay: updates, user, firewall, "
                    "signed download, node key, service and health check. About 10 minutes.",
-                   "Start setup", lambda: self.show("setup"))
-        self._tile(row, 1, "monitor", "Monitor IceRoot Node",
-                   "Status, sync and peers at a glance. Health check, live logs, alerts, history, "
-                   "verified upgrades, Ubuntu updates and key backup.",
-                   "Open monitor", lambda: self.show("monitor"))
-        self._tile(row, 2, "validator", "IceRoot Validator",
-                   "Sync proof, a ready-to-copy Discord application, validator status, next steps "
-                   "and forger commands filled in for you.",
+                   "Set up relay", lambda: self.open_setup("relay"))
+        self._tile(row, 1, "forger", "Set up a forger node",
+                   "A second VPS that holds the consensus key: private link to your relay, wallet key files "
+                   "copied for you, first block with --never-signed handled. Needs a relay first.",
+                   "Set up forger", lambda: self.open_setup("forger"))
+        self._tile(row, 2, "validator", "Validator (optional)",
+                   "Sync proof, the Discord application, seat, rank and attestation of your validator, "
+                   "and next steps from relay to mainnet.",
                    "Open validator", lambda: self.show("validator"))
+        dh = ttk.Frame(wrap)
+        dh.pack(fill="x", pady=(22, 6))
+        ttk.Label(dh, text="Deployed", font=(FONT[0], 14, "bold")).pack(side="left")
+        ttk.Label(dh, text="  your nodes; open one to manage it", foreground=C["mute"]).pack(side="left", pady=(4, 0))
+        lab = tk.Label(dh, text="+ Add an existing node", bg=C["bg"], fg=C["accent"], cursor="hand2",
+                       font=(FONT[0], 10, "underline"))
+        lab.pack(side="right")
+        lab.bind("<Button-1>", lambda _e: self.open_node(None))
+        self.deployed = ttk.Frame(wrap)
+        self.deployed.pack(fill="x")
+        self._render_deployed()
         self.l_last = ttk.Label(wrap, text="", foreground=C["mute"])
-        self.l_last.pack(anchor="w", pady=(22, 0))
-        if self.cfg.get("host") and self.cfg.get("user"):
-            self.l_last.config(text=f"Last node: {self.cfg['user']}@{self.cfg['host']}:{self.cfg.get('port', 22)}")
+        self.l_last.pack(anchor="w", pady=(14, 0))
+
         uf = ttk.Frame(wrap)
         uf.pack(anchor="w", pady=(8, 0))
         self.l_update = ttk.Label(uf, text=f"IceRoot Node Tool {VERSION}", foreground=C["mute"])
@@ -950,6 +1228,10 @@ class App(tk.Tk):
             cv.create_oval(4, 4, 52, 52, outline=C["accent"], width=3)
             cv.create_line(28, 16, 28, 40, fill=C["accent"], width=4)
             cv.create_line(16, 28, 40, 28, fill=C["accent"], width=4)
+        elif kind == "forger":
+            cv.create_rectangle(10, 22, 46, 50, outline=C["accent"], width=3)
+            cv.create_arc(16, 4, 40, 36, start=0, extent=180, style="arc", outline=C["accent"], width=3)
+            cv.create_oval(24, 30, 32, 38, fill=C["ok"], outline="")
         elif kind == "validator":
             cv.create_polygon(28, 4, 50, 12, 50, 28, 28, 52, 6, 28, 6, 12, outline=C["accent"], fill="", width=3)
             cv.create_line(17, 28, 25, 36, 39, 20, fill=C["ok"], width=4)
@@ -970,6 +1252,63 @@ class App(tk.Tk):
             w.bind("<Enter>", enter)
             w.bind("<Leave>", leave)
             w.bind("<Button-1>", lambda _e: cmd())
+
+    def _render_deployed(self):
+        """Cards for the saved nodes on the start screen: role, address, state; a click opens the node."""
+        box = getattr(self, "deployed", None)
+        if box is None or not box.winfo_exists():
+            return
+        for w in box.winfo_children():
+            w.destroy()
+        nodes = sorted(self.cfg["nodes"], key=lambda n: (watch.role(n) != "relay", watch.node_name(n)))
+        if not nodes:
+            ttk.Label(box, text="No nodes yet. Set up a relay first, then a forger that uses it.",
+                      foreground=C["mute"]).pack(anchor="w")
+            return
+        cols = 4
+        for i in range(cols):
+            box.columnconfigure(i, weight=1, uniform="d")
+        for i, n in enumerate(nodes[:12]):
+            name, role = watch.node_name(n), watch.role(n)
+            pr = self.node_problems.get(name)
+            st = self.watcher.state.get(name, {}) if getattr(self, "watcher", None) else {}
+            if pr:
+                dot, line = C["brick"], watch.TITLES.get(next(iter(pr)), "Problem")
+            elif pr is None:
+                dot, line = C["faint"], "not checked yet" if self.cfg["alerts"].get("enabled") and n.get("watch") \
+                    else "alerts off: open to check"
+            else:
+                dot, line = C["ok"], "all good"
+            if role == "forger" and st.get("last") and not (pr and "record" in pr):
+                line += " | " + {"ok": "record OK", "first": "waiting for 1st block", "drop": "1st block signed",
+                                 "missing": "no signing record"}[forger.signing_state(st["last"])[0]]
+            outer = tk.Frame(box, bg=C["rule"], padx=1, pady=1, cursor="hand2")
+            outer.grid(row=i // cols, column=i % cols, sticky="nsew", padx=(0, 10), pady=(0, 10))
+            card = tk.Frame(outer, bg=C["panel"], padx=14, pady=10)
+            card.pack(fill="both", expand=True)
+            top = tk.Frame(card, bg=C["panel"])
+            top.pack(fill="x")
+            tk.Label(top, text=" FORGER " if role == "forger" else " RELAY ", bg=C["accent"] if role == "relay"
+                     else C["ok"], fg=C["onaccent"], font=(FONT[0], 7, "bold")).pack(side="left")
+            cv = tk.Canvas(top, width=12, height=12, bg=C["panel"], highlightthickness=0)
+            cv.create_oval(2, 2, 11, 11, fill=dot, outline="")
+            cv.pack(side="right")
+            tk.Label(card, text=name, bg=C["panel"], fg=C["ink"], font=(FONT[0], 10, "bold"),
+                     anchor="w").pack(fill="x", pady=(6, 0))
+            sub = f"uses {n['relay']}" if role == "forger" and n.get("relay") else f"{n['host']}:{n['port']}"
+            tk.Label(card, text=sub, bg=C["panel"], fg=C["mute"], font=(FONT[0], 8), anchor="w").pack(fill="x")
+            tk.Label(card, text=line, bg=C["panel"], fg=C["brick"] if pr else C["mute"], font=(FONT[0], 8),
+                     anchor="w", wraplength=220, justify="left").pack(fill="x")
+
+            def enter(_e, o=outer):
+                o.config(bg=C["accent"])
+
+            def leave(_e, o=outer):
+                o.config(bg=C["rule"])
+            for w in [outer, card, top, cv] + list(card.winfo_children()) + list(top.winfo_children()):
+                w.bind("<Enter>", enter)
+                w.bind("<Leave>", leave)
+                w.bind("<Button-1>", lambda _e, nm=name: self.open_node(nm))
 
     UPDATE_EVERY = 3 * 3600  # seconds between automatic checks while the tool runs
 
@@ -1070,7 +1409,14 @@ class App(tk.Tk):
         top.pack(fill="x")
         self.b_setup_back = ttk.Button(top, text="< Start", style="Back.TButton", command=lambda: self.show("home"))
         self.b_setup_back.pack(side="left", padx=(0, 12), pady=(4, 0))
-        ttk.Label(top, text="Set up new IceRoot Node", style="Title.TLabel").pack(side="left")
+        self.l_stitle = ttk.Label(top, text="Set up a relay node", style="Title.TLabel")
+        self.l_stitle.pack(side="left")
+        self.setup_role = "relay"
+        self.b_srole = {}
+        for role, text in (("forger", "Forger node"), ("relay", "Relay node")):
+            b = ttk.Button(top, text=text, style="Back.TButton", command=lambda r=role: self.open_setup(r))
+            b.pack(side="right", padx=(6, 0), pady=(4, 0))
+            self.b_srole[role] = b
         body = ttk.Frame(S, padding=(16, 4, 16, 0))
         body.pack(fill="both", expand=True)
 
@@ -1122,7 +1468,54 @@ class App(tk.Tk):
         ttk.Label(form, text="Turns off SSH password logins (safer). Termius then needs the tool's key, "
                   "or use your provider's console.", style="Hint.TLabel", wraplength=270,
                   justify="left").pack(anchor="w")
+        # forger: relay, link, validator and the wallet's key files
+        ff = ttk.Frame(body, style="Panel.TFrame", padding=14)
+        self.fform = ff
+        self.fv = {k: tk.StringVar() for k in ("relay", "relaypw", "address", "ckey", "nkey", "kpass")}
+        self.fv["address"].set((self.cfg.get("validator") or {}).get("address", ""))
+        self.v_link = tk.StringVar(value="wireguard")
+        ttk.Label(ff, text="Relay and link", style="H.TLabel").pack(anchor="w")
+        ttk.Label(ff, text="Relay this forger uses", style="Mute.TLabel").pack(anchor="w", pady=(6, 1))
+        self.cb_frelay = ttk.Combobox(ff, textvariable=self.fv["relay"], state="readonly", width=30)
+        self.cb_frelay.pack(anchor="w")
+        ttk.Label(ff, text="A deployed relay (set it up first). It must be synced.", style="Hint.TLabel",
+                  wraplength=270, justify="left").pack(anchor="w")
+        for val, text in (("wireguard", "Private WireGuard tunnel (recommended)"),
+                          ("public", "Public addresses, no tunnel")):
+            ttk.Radiobutton(ff, text=text, value=val, variable=self.v_link,
+                            command=self._f_link_changed).pack(anchor="w", pady=(4, 0))
+        ttk.Label(ff, text="Relay user's password (sudo)", style="Mute.TLabel").pack(anchor="w", pady=(6, 1))
+        self.e_relaypw = ttk.Entry(ff, textvariable=self.fv["relaypw"], show="•", width=30)
+        self.e_relaypw.pack(anchor="w")
+        ttk.Label(ff, text="For the tunnel and its firewall rule on the relay. Not stored.", style="Hint.TLabel",
+                  wraplength=270, justify="left").pack(anchor="w")
+        ttk.Label(ff, text="Validator", style="H.TLabel").pack(anchor="w", pady=(14, 0))
+        ttk.Label(ff, text="Validator account address", style="Mute.TLabel").pack(anchor="w", pady=(6, 1))
+        ttk.Entry(ff, textvariable=self.fv["address"], width=34).pack(anchor="w")
+
+        def filefield(label, key, hint):
+            ttk.Label(ff, text=label, style="Mute.TLabel").pack(anchor="w", pady=(6, 1))
+            r = ttk.Frame(ff, style="Panel.TFrame")
+            r.pack(anchor="w", fill="x")
+            ttk.Entry(r, textvariable=self.fv[key], width=24).pack(side="left")
+            ttk.Button(r, text="Browse...", style="Back.TButton", command=lambda: self.fv[key].set(
+                filedialog.askopenfilename(parent=self, title=label, filetypes=[("Key files", "*.key"),
+                                                                                ("All files", "*.*")])
+                or self.fv[key].get())).pack(side="left", padx=(6, 0))
+            ttk.Label(ff, text=hint, style="Hint.TLabel", wraplength=270, justify="left").pack(anchor="w")
+        filefield("Consensus key file", "ckey", "<name>-consensus.key, saved by the Desktop Wallet at "
+                  "registration. Copied to the forger only.")
+        filefield("Node key file (optional)", "nkey", "<name>-node.key from the wallet. Copied to the relay, "
+                  "which then presents the registered node key.")
+        ttk.Label(ff, text="Key file passphrase", style="Mute.TLabel").pack(anchor="w", pady=(6, 1))
+        ttk.Entry(ff, textvariable=self.fv["kpass"], show="•", width=30).pack(anchor="w")
+        ttk.Label(ff, text="The passphrase you gave the wallet for the key files. Saved on the forger as "
+                  "~/heartwood-forger.pass (mode 600) for the service.", style="Hint.TLabel", wraplength=270,
+                  justify="left").pack(anchor="w")
+        self.f_entries = [w for w in ff.winfo_children() if isinstance(w, (ttk.Entry, ttk.Combobox))]
+
         mid = ttk.Frame(body, style="Panel.TFrame", padding=(14, 12))
+        self.smid = mid
         mid.pack(side="left", fill="y", padx=(10, 0))
         self.b_sstart = ttk.Button(mid, text="Start setup", style="Accent.TButton", command=self.start_setup, width=24)
         self.b_sstart.pack(anchor="w")
@@ -1134,7 +1527,9 @@ class App(tk.Tk):
         self.b_sstop.pack(side="left", padx=(6, 0))
         ttk.Label(mid, text="Steps", style="H.TLabel").pack(anchor="w", pady=(14, 6))
         self.step_rows = []
-        names = [t for _i, t, _f in setup.Setup({"harden": True}, None, None, None).steps]
+        rn = [t for _i, t, _f in setup.Setup({"harden": True}, None, None, None).steps]
+        fnames = [t for _i, t, _f in forger.ForgerSetup({"harden": True, "node_key": "x"}, None, None, None).steps]
+        names = rn + [""] * max(0, len(fnames) - len(rn))
         for i, name in enumerate(names):
             f = ttk.Frame(mid, style="Panel.TFrame")
             f.pack(anchor="w", fill="x")
@@ -1146,13 +1541,15 @@ class App(tk.Tk):
         self.l_result = ttk.Label(mid, text="", style="Panel.TLabel", wraplength=250, justify="left")
         self.l_result.pack(anchor="w", pady=(12, 4))
         self.s_after = []
-        for text, cmd in (("Save node key...", lambda: self.setup_download("node.key")),
-                          ("Save passphrase...", lambda: self.setup_download("pass")),
-                          ("Save setup report...", self.save_report),
-                          ("Open monitor", self.setup_to_monitor)):
-            b = ttk.Button(mid, text=text, width=24, command=cmd,
-                           style="Accent.TButton" if text == "Open monitor" else "TButton")
-            b.pack(anchor="w", pady=2)
+        af = ttk.Frame(mid, style="Panel.TFrame")
+        af.pack(anchor="w")
+        for i, (text, cmd) in enumerate((("Save node key...", lambda: self.setup_download("node.key")),
+                                         ("Save passphrase...", lambda: self.setup_download("pass")),
+                                         ("Save report...", self.save_report),
+                                         ("Open node page", self.setup_to_monitor))):
+            b = ttk.Button(af, text=text, width=15, command=cmd,
+                           style="Accent.TButton" if text == "Open node page" else "TButton")
+            b.grid(row=i // 2, column=i % 2, sticky="w", pady=2, padx=(0, 6) if i % 2 == 0 else 0)
             self.s_after.append(b)
 
         right = ttk.Frame(body)
@@ -1171,6 +1568,51 @@ class App(tk.Tk):
             self.sout.tag_configure(tag, foreground=col)
         self._setup_buttons()
 
+    def open_setup(self, role):
+        if self.setup_running:
+            self.show("setup")
+            return
+        self.setup_role = role
+        self.l_stitle.config(text="Set up a forger node" if role == "forger" else "Set up a relay node")
+        relays = [watch.node_name(n) for n in self.cfg["nodes"] if watch.role(n) == "relay"]
+        self.cb_frelay["values"] = relays
+        if relays and self.fv["relay"].get() not in relays:
+            self.fv["relay"].set(relays[0])
+        if role == "forger":
+            self.fform.pack(side="left", fill="y", padx=(10, 0), before=self.smid)
+            if self.sv["host"].get() in {n["host"] for n in self.cfg["nodes"] if watch.role(n) == "relay"}:
+                self.sv["host"].set("")
+            w = min(max(self.winfo_width(), 1500), self.winfo_screenwidth() - 40)
+            h = min(max(self.winfo_height(), 830), self.winfo_screenheight() - 80)
+            if (w, h) != (self.winfo_width(), self.winfo_height()):
+                self.geometry(f"{w}x{h}")
+        else:
+            self.fform.pack_forget()
+        eng = forger.ForgerSetup if role == "forger" else setup.Setup
+        names = [t for _i, t, _f in eng({"harden": self.v_harden.get(), "link": self.v_link.get(),
+                                          "node_key": self.fv["nkey"].get()}, None, None, None).steps]
+        if not (self.engine and isinstance(self.engine, eng)):
+            for i, (f, ic, lb) in enumerate(self.step_rows):
+                if i < len(names):
+                    lb.config(text=names[i])
+                    f.pack(anchor="w", fill="x", before=self.l_result)
+                    self._step_state(i, "todo")
+                else:
+                    f.pack_forget()
+        self.l_stask.config(text=("Fill in the forger VPS and its relay, then press Start setup." if role == "forger"
+                                  else "Fill in the form and press Start setup.") if not self.engine else
+                            self.l_stask.cget("text"))
+        self._f_link_changed()
+        self._setup_buttons()
+        self.show("setup")
+        if role == "forger" and not relays:
+            messagebox.showinfo("Set up a forger node", "A forger needs a relay. Set up a relay node first, or "
+                                "add your existing relay under Deployed > Add an existing node.", parent=self)
+
+    def _f_link_changed(self):
+        self.e_relaypw.state(["!disabled"] if self.v_link.get() == "wireguard" and not self.setup_running
+                             else ["disabled"])
+
     def _setup_buttons(self):
         run = self.setup_running
         done = bool(self.engine and self.engine.result.get("finished"))
@@ -1182,6 +1624,13 @@ class App(tk.Tk):
             e.state(["disabled"] if run else ["!disabled"])
         for b in self.s_after:
             b.state(["!disabled"] if done and not run else ["disabled"])
+        if self.setup_role == "forger":
+            for b in self.s_after[:2]:
+                b.state(["disabled"])
+        for e in getattr(self, "f_entries", []):
+            e.state(["disabled"] if run else ["!disabled"])
+        for b in getattr(self, "b_srole", {}).values():
+            b.state(["disabled"] if run else ["!disabled"])
 
     def _slog(self, text):
         self.q.put(("slog", text))
@@ -1213,22 +1662,45 @@ class App(tk.Tk):
         except ValueError:
             raise setup.SetupError("SSH port must be a number.")
         _, _, _ = ops.ensure_key(self.cfg["key"])
-        return dict(host=v["host"], port=port, admin_user=v["admin"] or "root",
-                    admin_password=self.sv["rootpw"].get(), admin_key=v["adminkey"], user=v["user"],
-                    user_password=self.sv["pw1"].get(), key=self.cfg["key"], harden=self.v_harden.get())
+        p = dict(host=v["host"], port=port, admin_user=v["admin"] or "root",
+                 admin_password=self.sv["rootpw"].get(), admin_key=v["adminkey"], user=v["user"],
+                 user_password=self.sv["pw1"].get(), key=self.cfg["key"], harden=self.v_harden.get())
+        if self.setup_role == "forger":
+            rel = next((x for x in self.cfg["nodes"] if watch.node_name(x) == self.fv["relay"].get()), None)
+            if rel and not rel.get("key"):
+                rel = dict(rel, key=self.cfg["key"])
+            p.update(relay=rel or {}, relay_name=self.fv["relay"].get(), link=self.v_link.get(),
+                     relay_sudo=self.fv["relaypw"].get(), address=self.fv["address"].get().strip(),
+                     consensus_key=self.fv["ckey"].get().strip(), node_key=self.fv["nkey"].get().strip(),
+                     key_pass=self.fv["kpass"].get())
+            for k in ("consensus_key", "node_key"):
+                if p[k] and not Path(p[k]).is_file():
+                    raise setup.SetupError(f"File not found: {p[k]}")
+        return p
 
     def start_setup(self):
         try:
             p = self._setup_params()
-            eng = setup.Setup(p, self._slog, lambda i, st: self.ui(self._step_state, i, st), self._ask_trust_blocking)
+            cls = forger.ForgerSetup if self.setup_role == "forger" else setup.Setup
+            eng = cls(p, self._slog, lambda i, st: self.ui(self._step_state, i, st), self._ask_trust_blocking)
             eng.validate()
         except setup.SetupError as e:
             messagebox.showwarning("Set up new node", str(e), parent=self)
             return
-        msg = (f"Set up {p['user']} on {p['host']}?\n\nThe tool will update Ubuntu, create the user, "
-               "turn on the firewall, reboot the server once, install and verify heartwood, create a "
-               "node key and start the relay.\n\nUse this on a fresh VPS. An existing node key on the "
-               "server is never overwritten.")
+        if self.setup_role == "forger":
+            msg = (f"Set up a forger as {p['user']} on {p['host']}, using the relay {p['relay_name']}?\n\n"
+                   "The tool will update Ubuntu, create the user, close every port but SSH, reboot once, install "
+                   "and verify heartwood, " + ("build a WireGuard tunnel to the relay, " if p["link"] == "wireguard"
+                                               else "") +
+                   "let the relay admit the forger (it restarts once), copy the consensus key and its passphrase, "
+                   "run config forger, and start the forger (with --never-signed if this validator has no "
+                   "signing record yet).\n\nOne consensus key on exactly one forger: make sure no other forger "
+                   "or core runs this validator.")
+        else:
+            msg = (f"Set up {p['user']} on {p['host']}?\n\nThe tool will update Ubuntu, create the user, "
+                   "turn on the firewall, reboot the server once, install and verify heartwood, create a "
+                   "node key and start the relay.\n\nUse this on a fresh VPS. An existing node key on the "
+                   "server is never overwritten.")
         if not messagebox.askyesno("Set up new node", msg, parent=self):
             return
         self.engine = eng
@@ -1236,7 +1708,7 @@ class App(tk.Tk):
         for i, (f, ic, lb) in enumerate(self.step_rows):
             if i < len(names):
                 lb.config(text=names[i])
-                f.pack(anchor="w", fill="x")
+                f.pack(anchor="w", fill="x", before=self.l_result)
                 self._step_state(i, "todo")
             else:
                 f.pack_forget()
@@ -1254,6 +1726,9 @@ class App(tk.Tk):
                 return
             self.engine.p.update(admin_password=fresh["admin_password"], admin_key=fresh["admin_key"],
                                  user_password=fresh["user_password"])
+            for k in ("relay_sudo", "key_pass"):
+                if k in fresh:
+                    self.engine.p[k] = fresh[k]
             self._run_setup(self.setup_failed)
 
     def stop_setup(self):
@@ -1285,13 +1760,29 @@ class App(tk.Tk):
         eng = self.engine
         if failed is None:
             self.cfg.update(host=eng.p["host"], port=eng.p["port"], user=eng.p["user"], key=eng.p["key"])
-            watch.upsert_node(self.cfg, eng.p["host"], eng.p["port"], eng.p["user"], eng.p["key"], watch=True)
+            if isinstance(eng, forger.ForgerSetup):
+                watch.upsert_node(self.cfg, eng.p["host"], eng.p["port"], eng.p["user"], eng.p["key"], watch=True,
+                                  role="forger", relay=eng.p["relay_name"], address=eng.p["address"],
+                                  link=eng.p["link"])
+                self.cfg.setdefault("validator", {}).setdefault("address", eng.p["address"])
+            else:
+                watch.upsert_node(self.cfg, eng.p["host"], eng.p["port"], eng.p["user"], eng.p["key"], watch=True,
+                                  role="relay")
             ops.save_config(self.cfg)
             self._fill_nodes()
-            self.l_last.config(text=f"Last node: {eng.p['user']}@{eng.p['host']}:{eng.p['port']}")
-            self.l_stask.config(text="Setup complete. Save the key backup, then open the monitor.")
-            self.l_result.config(text=f"Node ID\n{eng.result.get('node_id', '')}\n\nSave the node key and "
-                                      "the passphrase to two different places.", foreground=C["ok"])
+            self._render_deployed()
+            if isinstance(eng, forger.ForgerSetup):
+                self.l_stask.config(text="Forger set up. Save the report, then open its page.")
+                self.l_result.config(
+                    text=("First start with --never-signed: the tool removes the flag after the first block "
+                          "(keep alerts on, or use the forger page)." if eng.result.get("never_signed") else
+                          "Signing record found: normal start.") +
+                    ("" if eng.result.get("registered", True) else
+                     "\n\nNot registered yet: register in the Desktop Wallet."), foreground=C["ok"])
+            else:
+                self.l_stask.config(text="Setup complete. Save the key backup, then open the node page.")
+                self.l_result.config(text=f"Node ID\n{eng.result.get('node_id', '')}\n\nSave the node key and "
+                                          "the passphrase to two different places.", foreground=C["ok"])
         else:
             self.l_stask.config(text=f"Stopped at step {failed + 1}. Fix the cause shown below, then "
                                      "Retry failed step.")
@@ -1346,6 +1837,26 @@ class App(tk.Tk):
         self.show("monitor")
 
     # ------------------------------------------------------------ saved nodes
+    def open_node(self, name=None):
+        """Open a deployed node's own page (or an empty page to add an existing node)."""
+        if self.cur_screen != "monitor":
+            self.show("monitor")
+        if name:
+            if watch.node_name(self._current_node() or {"host": "", "user": "", "port": 22}) != name:
+                self.pick_node(name)
+            elif not (self.node and self.node.alive()):
+                self.task(self._t_status, f"Connecting to {name}")
+        else:
+            if self.node:
+                self.node.close()
+                self.node = None
+            self.v_host.set(""); self.v_user.set(""); self.v_port.set("22"); self.v_role.set("Relay")
+            self.cfg["current"] = ""
+            self._fill_nodes()
+            self._apply_role()
+            self.log("Fill in the address, port, username and role of the existing node, then Set up key "
+                     "login (once), Connect and Save node.", "dim")
+
     def _fill_nodes(self):
         names = [watch.node_name(n) for n in self.cfg["nodes"]]
         self.cb_nodes["values"] = names
@@ -1375,13 +1886,16 @@ class App(tk.Tk):
             self.node.close()
             self.node = None
         self.v_host.set(n["host"]); self.v_port.set(str(n["port"])); self.v_user.set(n["user"])
+        self.v_role.set("Forger" if watch.role(n) == "forger" else "Relay")
         self.cfg.update(host=n["host"], port=n["port"], user=n["user"], current=name)
         if n.get("key"):
             self.cfg["key"] = n["key"]
         ops.save_config(self.cfg)
         self.installed = None
-        for v, sub in self.stat.values():
+        self.last_fstatus = None
+        for v, sub in list(self.stat.values()) + list(self.fstat.values()):
             v.config(text="-", foreground=C["ink"]); sub.config(text="")
+        self._apply_role()
         self._fill_nodes()
         self._show_alert_stat()
         self.task(self._t_status, f"Connecting to {name}")
@@ -1392,9 +1906,12 @@ class App(tk.Tk):
         except ValueError as e:
             messagebox.showwarning("Save node", str(e), parent=self)
             return
-        n = watch.upsert_node(self.cfg, host, port, user, self.cfg["key"], watch=self.v_watch.get())
+        n = watch.upsert_node(self.cfg, host, port, user, self.cfg["key"], watch=self.v_watch.get(),
+                              role=self.role())
         ops.save_config(self.cfg)
         self._fill_nodes()
+        self._apply_role()
+        self._render_deployed()
         self.log(f">> Saved node {watch.node_name(n)}", "ok")
 
     def remove_node(self):
@@ -1407,6 +1924,7 @@ class App(tk.Tk):
             self.cfg["current"] = ""
             ops.save_config(self.cfg)
             self._fill_nodes()
+            self._render_deployed()
 
     def toggle_watch(self):
         n = self._current_node()
@@ -1436,12 +1954,16 @@ class App(tk.Tk):
         n = self._current_node()
         if n and watch.node_name(n) == name and d is not None and not self.busy:
             self.installed = ops.installed_version(d) or self.installed
-            self._show_status(d)
+            if watch.role(n) == "forger":
+                self._show_fstatus(d)
+            else:
+                self._show_status(d)
+        self._render_deployed()
         self._show_alert_stat()
         self._update_tray_icon()
 
     def _show_alert_stat(self):
-        v, sub = self.stat["alerts"]
+        v, sub = (self.fstat if self.role() == "forger" else self.stat)["alerts"]
         al = self.cfg["alerts"]
         n = self._current_node()
         if not al.get("enabled"):
@@ -1711,14 +2233,15 @@ class App(tk.Tk):
             ttk.Label(left, text=label, style="Mute.TLabel").pack(anchor="w", pady=(6, 1))
             if key == "node":
                 w = ttk.Combobox(left, textvariable=self.vv[key], state="readonly", width=width - 3,
-                                 values=[watch.node_name(n) for n in self.cfg["nodes"]])
+                                 values=[watch.node_name(n) for n in self.cfg["nodes"]
+                                         if watch.role(n) == "relay"])
                 self.cb_vnode = w
             else:
                 w = ttk.Entry(left, textvariable=self.vv[key], width=width)
             w.pack(anchor="w")
             if hint:
                 ttk.Label(left, text=hint, style="Hint.TLabel", wraplength=280, justify="left").pack(anchor="w")
-        row("Relay node", "node", hint="A saved node from Monitor.")
+        row("Relay node", "node", hint="A deployed relay node (see the start screen).")
         row("Validator account address", "address",
             hint="tice1... from the Desktop Wallet. The account key stays in the wallet, never on a server.")
         r2 = ttk.Frame(left, style="Panel.TFrame")
@@ -2086,23 +2609,34 @@ class App(tk.Tk):
                     "- A validator's name never moves; included in the registration (about 250 ROOT)\n"
                     "- Do not register a name separately first (NAME_REGISTER adds 125 ROOT)\n")
         elif view == self.V_VIEWS[2]:
-            text = (f"# Forger setup (public testnet). Take exact commands from the release you install.\n"
+            text = (f"# Forger setup by hand (public testnet). The tool does all of this for you:\n"
+                    f"# start screen > Set up a forger node. Steps follow docs.iceroot.com/validators/start/.\n"
                     f"# The consensus key lives only on the forger host, on exactly one forger.\n\n"
-                    f"# 1. On the forger host, in the private (chmod 700) config directory:\n"
-                    f"heartwood key new consensus-1.key\n"
-                    f"heartwood config forger --address {addr} --consensus-keystore consensus-1.key\n"
-                    f"# check: the printed key id = the consensus key id in /validator/list\n\n"
-                    f"# 2. Forger app.json, heartwood-forger entry, \"relays\" (1 to 3, plain IPs):\n"
-                    f"#    {{ \"ip\": \"<relay private IP>\", \"port\": {port}, \"nodeId\": \"{nid}\" }}\n"
-                    f"# 3. Relay app.json: add the forger's IP to \"remoteAccess\" (exact IPs, no host names)\n"
-                    f"#    Link forger and relay over a private tunnel (WireGuard).\n\n"
-                    f"# 4. First start only (writes the signing record):\n"
-                    f"heartwood forger run --never-signed {addr}\n\n"
-                    f"# 5. Then run it as a service and check it:\n"
-                    f"heartwood forger start --network testnet --passphrase-file ~/forger.pass\n"
-                    f"heartwood forger status --network testnet\n"
-                    f"heartwood forger log --network testnet --lines 5\n"
-                    f"heartwood doctor --network testnet\n")
+                    f"# 1. Forger VPS: the relay guide's steps 1-4 only (user, firewall, verified download,\n"
+                    f"#    join bundle). No open port: the forger has no listener.\n\n"
+                    f"# 2. Copy the wallet's <name>-consensus.key to the forger (scp), then on the forger:\n"
+                    f"cd ~/.config/heartwood/testnet && chmod 600 <name>-consensus.key\n"
+                    f"heartwood key inspect --unlock <name>-consensus.key\n"
+                    f"heartwood config forger --network testnet --address {addr} --consensus-keystore <name>-consensus.key\n"
+                    f"# check: validators.json keyId = keys.consensus.key_id in /validator/list\n\n"
+                    f"# 3. Relay app.json, relay profile, heartwood-p2p: forger's plain IP in remoteAccess\n"
+                    f"#    \"remoteAccess\": [\"127.0.0.1\", \"::ffff:127.0.0.1\", \"::1\", \"10.90.0.2\"]\n"
+                    f"#    then: heartwood restart relay --network testnet\n"
+                    f"# 4. Forger app.json, forger profile, heartwood-forger:\n"
+                    f"#    \"relays\": [{{\"address\": \"10.90.0.1\", \"port\": {port}, \"nodeId\": \"{nid}\"}}],\n"
+                    f"#    \"localAddress\": \"10.90.0.2\"      (WireGuard addresses; plain IPs, no host names)\n\n"
+                    f"# 5. First start of a validator that never signed (v0.1.0-testnet.5 and later):\n"
+                    f"heartwood service install --role forger --network testnet \\\n"
+                    f"  --passphrase-file \"$HOME/heartwood-forger.pass\" --never-signed {addr}\n"
+                    f"systemctl --user daemon-reload && systemctl --user enable --now heartwood-testnet-forger.service\n\n"
+                    f"# 6. After the first block, once this shows PASS with no warning:\n"
+                    f"heartwood doctor --network testnet --check forger.signing-record --validator {addr}\n"
+                    f"#    reinstall WITHOUT --never-signed and restart, well before the next slot:\n"
+                    f"heartwood service install --role forger --network testnet --passphrase-file \"$HOME/heartwood-forger.pass\"\n"
+                    f"systemctl --user daemon-reload && systemctl --user restart heartwood-testnet-forger.service\n"
+                    f"heartwood status forger --network testnet\n\n"
+                    f"# Warning 'the validator has no signing record' = step 5 was skipped. Never use\n"
+                    f"# --never-signed for a validator that signed before; never edit or restore the record.\n")
         elif view == self.V_VIEWS[3]:
             text = ("# Upgrade order for a validator (heartwood v0.1.0-testnet.3 and later)\n"
                     "# Read the release announcement first: activation heights, store changes.\n"
