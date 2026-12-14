@@ -670,3 +670,94 @@ unset NPW
 sudo -k
 echo "   password changed for {user} (login and sudo)"
 """)
+
+
+# ---------------------------------------------------------------- blocks report (forger page)
+BLOCK_EVENTS = r"""journalctl --user -u heartwood-testnet-forger.service --since "-__DAYS__ days" --no-pager -o short-iso \
+ 2>/dev/null | grep -E 'forged a new block|sends block .* again|will not sign|will not send its block|Forging failed|Broadcast block failed|is due to forge next' \
+ | tail -n 2000"""
+
+_FORGED = re.compile(r"forged a new block ([0-9a-f]{64}) at height (\d+)")
+_RESENT = re.compile(r"sends block ([0-9a-f]{64}) at height (\d+) again")
+_FAIL = re.compile(r"(Validator will not sign|Validator will not send its block|Forging failed|Broadcast block failed): (.*)")
+
+
+def block_events_script(days=7):
+    return BLOCK_EVENTS.replace("__DAYS__", str(int(days)))
+
+
+def parse_block_events(out):
+    """Journal lines -> list of {time, kind, height, id, reason}. kind: forged, resent, failed, due."""
+    ev = []
+    for ln in out.splitlines():
+        t = ln.split(" ", 1)[0][:19].replace("T", " ")
+        m = _FORGED.search(ln)
+        if m:
+            ev.append({"time": t, "kind": "forged", "id": m.group(1), "height": int(m.group(2))})
+            continue
+        m = _RESENT.search(ln)
+        if m:
+            ev.append({"time": t, "kind": "resent", "id": m.group(1), "height": int(m.group(2))})
+            continue
+        m = _FAIL.search(ln)
+        if m:
+            reason = re.sub(r"\s*:bangbang:\s*$", "", m.group(2)).strip()
+            ev.append({"time": t, "kind": "failed", "what": m.group(1), "reason": reason[:160]})
+            continue
+        if "is due to forge next" in ln:
+            ev.append({"time": t, "kind": "due"})
+    return ev
+
+
+def block_hashes_script(heights):
+    """On the relay: print 'height hash' for each height from /block."""
+    hs = " ".join(str(int(h)) for h in heights)
+    return f"""for H in {hs}; do
+  printf '%s ' "$H"
+  curl -sS -m 10 -X POST http://127.0.0.1:17669/api/block -H 'content-type: application/json' \\
+    -d '{{"network_identifier":{{"blockchain":"iceroot","network":"testnet"}},"block_identifier":{{"index":'"$H"'}}}}' \\
+    | jq -r '.block.block_identifier.hash // ("error " + (.message // "?"))' 2>/dev/null || echo "error no answer"
+done"""
+
+
+ROUND_SCRIPT = ("curl -sS -m 10 -X POST http://127.0.0.1:17669/api/round/validators -H 'content-type: application/json' "
+                "-d '{\"network_identifier\":{\"blockchain\":\"iceroot\",\"network\":\"testnet\"}}'")
+
+
+def blocks_report(events, onchain, round_info, address):
+    """Text lines for the output pane. onchain: height -> hash (or 'error ...'); round_info: /round/validators."""
+    forged = [e for e in events if e["kind"] == "forged"]
+    ok = [e for e in forged if onchain.get(e["height"]) == e["id"]]
+    replaced = [e for e in forged if e["height"] in onchain and onchain[e["height"]] != e["id"]
+                and not str(onchain[e["height"]]).startswith("error")]
+    unknown = [e for e in forged if e not in ok and e not in replaced]
+    failed = [e for e in events if e["kind"] == "failed"]
+    resent = [e for e in events if e["kind"] == "resent"]
+    lines = [f"   Forged {len(forged)} | on chain {len(ok)} | not on chain {len(replaced)}"
+             + (f" | not checked {len(unknown)}" if unknown else "")
+             + f" | resent {len(resent)} | refused or failed {len(failed)}"]
+    reasons = {}
+    for e in failed:
+        key = f"{e['what']}: {re.sub(r'[0-9a-f]{16,}', '…', e['reason'])[:90]}"
+        reasons[key] = reasons.get(key, 0) + 1
+    for k, c in sorted(reasons.items(), key=lambda kv: -kv[1])[:6]:
+        lines.append(f"   {c} x {k}")
+    if round_info:
+        me = next((v for v in round_info.get("validators") or [] if v.get("address") == address), None)
+        r = round_info.get("round")
+        if me:
+            lines.append(f"   Round {r}: seated, rank {me.get('rank')}, forging position {me.get('forging_position')}, "
+                         f"{me.get('blocks_produced', 0)} block(s) produced this round")
+        else:
+            lines.append(f"   Round {r}: not seated ({round_info.get('seats', '?')} seats), so no slot this round")
+    recent = [e for e in events if e["kind"] in ("forged", "failed")][-12:]
+    if recent:
+        lines.append("   Latest:")
+    for e in reversed(recent):
+        if e["kind"] == "forged":
+            st = ("on chain" if e in ok else "NOT on chain (another block at this height)" if e in replaced
+                  else "not checked")
+            lines.append(f"   {e['time']}  height {e['height']:,}  forged  {st}")
+        else:
+            lines.append(f"   {e['time']}  {e['what'].lower()}: {e['reason'][:80]}")
+    return lines
