@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IceRoot Node Tool</title>
-<meta name="description" content="Unofficial Windows tool to set up and monitor an IceRoot heartwood testnet relay on your own VPS. Everything runs on your computer.">
+<meta name="description" content="Unofficial Windows tool to set up and monitor an IceRoot heartwood testnet relay and its forger, each on your own VPS. Everything runs on your computer.">
 <meta property="og:title" content="IceRoot Node Tool">
-<meta property="og:description" content="Set up a heartwood testnet relay on a fresh Ubuntu VPS in about 10 minutes, then monitor it with alerts, history and verified upgrades. Unofficial community tool.">
+<meta property="og:description" content="Set up a heartwood testnet relay and its forger on fresh Ubuntu VPSs, then manage every node from its own page with alerts and verified upgrades. Unofficial community tool.">
 <meta property="og:type" content="website">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -72,18 +72,18 @@ code{font:0.9em "JetBrains Mono",Consolas,monospace;background:var(--code);paddi
 <section class="hero" id="top">
 <div class="wrap">
 <div>
-<h1>Run an IceRoot relay without living in a terminal</h1>
-<p class="lead">A small Windows tool that turns a fresh Ubuntu 24.04 VPS into a verified heartwood testnet relay, then keeps an eye on it: status, alerts, history and safe upgrades.</p>
+<h1>Run an IceRoot relay and forger without living in a terminal</h1>
+<p class="lead">A small Windows tool that turns fresh Ubuntu 24.04 VPSs into a verified heartwood testnet relay and the forger of your validator, then keeps an eye on both: status, alerts, history and safe upgrades.</p>
 <div class="cta">
 <a class="btn primary" href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Setup.exe">Download for Windows</a>
 <a class="btn" href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Portable.zip">Portable zip</a>
 </div>
-<p class="meta">Version 1.9 &middot; Windows 10/11 &middot; nothing else to install &middot; free and <a href="https://github.com/Zuizzi/iceroot-node-guide/tree/main/tool">open source</a></p>
+<p class="meta">Version 2.0 &middot; Windows 10/11 &middot; nothing else to install &middot; free and <a href="https://github.com/Zuizzi/iceroot-node-guide/tree/main/tool">open source</a></p>
 <p class="disc">Unofficial community tool by Zuizzi. Not affiliated with or endorsed by IceRoot. Official information: <a href="https://iceroot.com/">iceroot.com</a> and <a href="https://docs.iceroot.com/">docs.iceroot.com</a>.</p>
 </div>
 <div class="shot">
-<img class="only-light" src="img/light-monitor.webp" width="1180" height="740" alt="Monitor screen: relay active, synced, 8 of 8 peers, alerts on, upgrade check">
-<img class="only-dark" src="img/dark-monitor.webp" width="1180" height="740" alt="Monitor screen in the dark theme">
+<img class="only-light" src="img/light-home.webp" width="1180" height="740" alt="Start screen: set up a relay or a forger, the validator page, and the Deployed nodes">
+<img class="only-dark" src="img/dark-home.webp" width="1180" height="740" alt="Start screen in the dark theme">
 </div>
 </div>
 </section>
@@ -103,11 +103,12 @@ h2{font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.015em;margin:
 </style>
 <section class="band" id="features">
 <div class="wrap">
-<h2>Three tiles: set up, monitor, validate</h2>
-<p class="sub">The start screen has three choices: set up a new node, monitor the ones you have, or get ready to run a validator.</p>
+<h2>Relay, forger, validator</h2>
+<p class="sub">Set up a relay node, then a forger node on a second VPS. Every node you deploy shows up on the start screen under Deployed, and opens its own page.</p>
 <div class="grid">
-<div class="card"><div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></div><h3>Set up new node</h3><p>Fresh VPS to running relay in about 10 minutes: unattended update, user with SSH key, firewall, verified download, config, node key, service, chain check. Every step is safe to repeat; an existing node key is never overwritten.</p></div>
-<div class="card"><div class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M6 13h3l2-5 3 9 2-4h2"/></svg></div><h3>Monitor</h3><p>Relay state, sync height, peers, version, disk and RAM at a glance. Health check, live logs, restart, Ubuntu updates without prompts, node key backup.</p></div>
+<div class="card"><div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></div><h3>Set up a relay</h3><p>Fresh VPS to running relay in about 10 minutes: unattended update, user with SSH key, firewall, verified download, config, node key, service, chain check. Every step is safe to repeat; an existing node key is never overwritten.</p></div>
+<div class="card"><div class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M6 13h3l2-5 3 9 2-4h2"/></svg></div><h3>Set up a forger</h3><p>A second VPS with only SSH open, a WireGuard tunnel to your relay, the wallet's key files copied for you, remoteAccess and relays written, and the first block started with <code>--never-signed</code>, which the tool removes again after the first signature.</p></div>
+<div class="card"><div class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M6 13h3l2-5 3 9 2-4h2"/></svg></div><h3>A page for every node</h3><p>Relay: state, sync, peers, health check, logs, Ubuntu updates, key backup. Forger: service, signing record, relay link, doctor, and upgrades of both hosts in the documented order.</p></div>
 <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg></div><h3>Validator helper</h3><p>Runs the sync proof with the same checks the team makes and fills in your Discord application, ready to copy. Then: validator status, alerts for seat, rank, status and forger, next-steps checklist, validator portal profile and contributions, key backups, and forger commands with your address filled in.</p></div>
 <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></svg></div><h3>Alerts in the tray</h3><p>Background checks with Windows notifications when the relay stops, falls behind, loses peers, the disk fills up or a new heartwood release is out, and again when it recovers.</p></div>
 <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M3 20h18"/><path d="M5 16l4-5 4 3 6-8"/></svg></div><h3>History</h3><p>Every check is recorded on your PC. Charts of uptime, node and network height, and responsive peers for 24 hours, 7 days or 30 days.</p></div>
@@ -182,7 +183,8 @@ h2{font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.015em;margin:
 <p class="sub">Light and dark themes follow your Windows setting, or pick one in the footer of the tool.</p>
 <div class="gal">
 <figure><div class="shot"><img class="only-light" src="img/light-setup.webp" width="1180" height="740" loading="lazy" alt="Setup screen with all 14 steps ticked and the new node ID"><img class="only-dark" src="img/dark-setup.webp" width="1180" height="740" loading="lazy" alt="Setup screen, dark theme"></div><figcaption>Set up new node: each step ticked off, with the output beside it.</figcaption></figure>
-<figure><div class="shot"><img class="only-light" src="img/light-home.webp" width="1180" height="740" loading="lazy" alt="Start screen with the two tiles"><img class="only-dark" src="img/dark-home.webp" width="1180" height="740" loading="lazy" alt="Start screen, dark theme"></div><figcaption>Start screen: set up, monitor or validate, plus links to the official IceRoot docs.</figcaption></figure>
+<figure><div class="shot"><img class="only-light" src="img/light-forger.webp" width="1180" height="740" loading="lazy" alt="Forger page: active, waiting for the first block with --never-signed on, relay link up"><img class="only-dark" src="img/dark-forger.webp" width="1180" height="740" loading="lazy" alt="Forger page, dark theme"></div><figcaption>Forger page: signing record, relay link and the first block.</figcaption></figure>
+<figure><div class="shot"><img class="only-light" src="img/light-monitor.webp" width="1180" height="740" loading="lazy" alt="Relay page: relay active, synced, peers, alerts, upgrade check"><img class="only-dark" src="img/dark-monitor.webp" width="1180" height="740" loading="lazy" alt="Relay page, dark theme"></div><figcaption>Relay page: status, sync, peers and verified upgrades.</figcaption></figure>
 <figure><div class="shot"><img class="only-light" src="img/light-history.webp" width="900" height="560" loading="lazy" alt="History chart for 7 days: relay up 99.5 percent, height and peers"><img class="only-dark" src="img/dark-history.webp" width="900" height="560" loading="lazy" alt="History chart, dark theme"></div><figcaption>History: uptime, height against the network, responsive peers.</figcaption></figure>
 <figure><div class="shot"><img class="only-light" src="img/light-validator.webp" width="1180" height="740" loading="lazy" alt="Validator screen: sync proof checks passed and the Discord application ready to copy"><img class="only-dark" src="img/dark-validator.webp" width="1180" height="740" loading="lazy" alt="Validator screen, dark theme"></div><figcaption>Validator: sync proof checks, application ready to copy, next steps.</figcaption></figure>
 </div>
@@ -202,6 +204,8 @@ h2{font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.015em;margin:
 <div class="wrap two">
 <div class="log">
 <h2>What changed</h2>
+<h3>Version 2.0</h3>
+<ul><li>Start screen: Set up a relay node, Set up a forger node and Validator (optional), and a Deployed section with a card for every node (role, address, state). A card opens that node&#x27;s own page.<li>Node pages by role. The relay page is the former monitor. The forger page shows the service, signing record, relay link, validator and server, with Restart, Live logs, Doctor (signing record), Fix first start, Remove --never-signed and Upgrade relay + forger (forger stopped first, relay updated and synced, forger last).<li>Forger setup on its own VPS: base steps with only SSH open, a WireGuard tunnel to the relay (10.90.0.1 / 10.90.0.2) or public addresses, the wallet&#x27;s consensus key and passphrase copied to the forger, optionally the registered node key to the relay, the forger&#x27;s address in the relay&#x27;s `remoteAccess`, the relay&#x27;s address, port and node ID in the forger&#x27;s `relays`, `config forger` with the key id checked against the chain, and the systemd unit.<li>First block: a validator with no signing record gets `--never-signed ADDRESS` in its unit (heartwood v0.1.0-testnet.5 and later). After the first signature, once the doctor passes the record, the tool reinstalls the unit without the flag, automatically with alerts on or with one button.<li>Forger alerts: forger stopped, relay link down, no signing record (the forger will not sign), refusals in the log, disk.<li>Relay upgrade on a relay that drives a forger on another host goes through the forger page, in the documented order.<li>Validator: forger setup commands follow the current official steps (`service install --never-signed`).<li>Setup falls back to v0.2.0-testnet.1 when GitHub cannot be reached.</ul>
 <h3>Version 1.9</h3>
 <ul><li>Upgrade uses `heartwood update` on heartwood v0.1.0-testnet.3 and later: release signature check, forger stopped first and started after the relay&#x27;s sync, rollback if the relay does not start. With Back up database: stop all, database copy, update, start again.<li>Upgrade by hand (testnet.2 and earlier): stops a running forger first, checks the release stamp, first start through `heartwood start`, so later updates know the units.<li>Installed version read from the release stamp (`heartwood version --verbose`); binaries without one count as older than any testnet release.<li>Status: forger service state.<li>Setup: falls back to v0.1.0-testnet.3 when GitHub cannot be reached.<li>Validator: Upgrade order view for `heartwood update` (one host, two hosts, store changes, rollback).</ul>
 <h3>Version 1.8</h3>
@@ -229,10 +233,10 @@ h2{font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.015em;margin:
 </div>
 <div class="faq">
 <h2>Questions</h2>
-<details><summary>Does it work on a VPS I already set up by hand?</summary><p>Yes, if you followed the guide (systemd user service <code>heartwood-testnet-relay.service</code>). Open Monitor, fill in the address and user, press Set up key login once, then Connect.</p></details>
+<details><summary>Does it work on a VPS I already set up by hand?</summary><p>Yes, if you followed the guide (systemd user services <code>heartwood-testnet-relay.service</code> or <code>heartwood-testnet-forger.service</code>). On the start screen choose Add an existing node, fill in the address, user and role, press Set up key login once, then Connect and Save node.</p></details>
 <details><summary>Which providers work for the setup?</summary><p>Any fresh Ubuntu 24.04 x86-64 VPS with SSH. Use root and its password on most providers, or an ubuntu user with sudo and its password or .pem key file (AWS, Oracle and similar).</p></details>
 <details><summary>Do alerts work when my PC is off?</summary><p>No. Checks run on your computer while the tool runs (in the tray if you like). Nothing runs in the cloud.</p></details>
-<details><summary>Does it make me a validator?</summary><p>Not by itself. A relay follows and checks the network; a validator also needs a registered account and a forger. The Validator section helps with the steps: it checks your sync proof, prepares the Discord application and shows the forger commands, but the account key always stays in the IceRoot Desktop Wallet. See the official validator docs.</p></details>
+<details><summary>Does it make me a validator?</summary><p>Not by itself. A relay follows and checks the network; a validator also needs a registered account and a forger. Set up a forger node does the forger for you, and the Validator page checks your sync proof, prepares the Discord application and shows seat, rank and attestation. The account key always stays in the IceRoot Desktop Wallet. See the official validator docs.</p></details>
 <details><summary>How do updates work?</summary><p>When a new version is out, the start screen shows it with a NEW badge and the footer marks it on every screen. In the installed version, Update now downloads the installer from GitHub, checks its SHA-256 against the release's checksum file, installs it and reopens the tool. Settings, saved nodes, history and keys stay as they are.</p></details>
 <details><summary>Why does Windows warn about the installer?</summary><p>Windows warns about programs without a paid code-signing certificate. The installer is built automatically by GitHub Actions from the public code in this repository; the build log for every release is public.</p></details>
 <details><summary>Mac or Linux?</summary><p>It is written for Windows. The Python code runs elsewhere too, but only Windows is supported.</p></details>
