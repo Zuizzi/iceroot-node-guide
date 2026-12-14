@@ -27,7 +27,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.0.1"
+VERSION = "2.0.2"
 
 
 def _tray_icon_class():
@@ -456,6 +456,9 @@ class App(tk.Tk):
         g = group("Danger zone", 0, 2)
         btn("Reset database...", self.reset_db, "Danger.TButton")
         ttk.Label(g, text="Deletes the chain data;\nthe node key is kept.", style="Mute.TLabel").pack(anchor="w")
+        group("Passwords", 1, 2)
+        btn("Change user password...", self.change_user_password)
+        btn("Change key passphrase...", self.change_key_passphrase)
         self.relay_actions = self.actions
 
         # forger actions
@@ -482,6 +485,9 @@ class App(tk.Tk):
         btn("Update Ubuntu", self.update_ubuntu)
         btn("Reboot server", self.reboot)
         btn("Open relay page", self.f_open_relay)
+        group("Passwords", 0, 2)
+        btn("Change user password...", self.change_user_password)
+        btn("Change key passphrase...", self.change_key_passphrase)
         self.forger_actions = self.actions
         self.actions = self.relay_actions
 
@@ -880,6 +886,130 @@ class App(tk.Tk):
         self.log(">> 5/5 Starting the forger", "me")
         fnode.run(forger.FORGER_START, on_line=self.log)
         self._t_status(fields)
+
+    # ------------------------------------------------------------ passwords
+    def change_user_password(self):
+        try:
+            host, port, user = self._conn_fields()
+        except ValueError as e:
+            messagebox.showwarning("IceRoot Node Tool", str(e), parent=self)
+            return
+        vals = self._ask_secrets(
+            f"Password of {user}@{host}",
+            f"Changes the login and sudo password of {user} on this server.\n"
+            f"At least {forger.MIN_USER_PASSWORD} characters. Save it in your password manager.\n"
+            "The tool does not store it.",
+            ["Current password", "New password", "Repeat new password"], forger.MIN_USER_PASSWORD)
+        if not vals:
+            return
+        cur, new, _ = vals
+        try:
+            script = ops.with_password(forger.user_password_script(user, new), cur)
+        except ValueError as e:
+            messagebox.showwarning("Change password", str(e), parent=self)
+            return
+        self.task(self._t_script, f"Changing the password of {user}", script)
+
+    def _key_pair(self):
+        """(forger profile or None, relay profile or None) for the node on screen."""
+        n = self._current_node()
+        if not n:
+            raise RuntimeError("Save this node first (Save node) so the tool knows its forger or relay.")
+        if watch.role(n) == "forger":
+            try:
+                return n, self._relay_of(n)
+            except RuntimeError:
+                return n, None
+        name = watch.node_name(n)
+        fn = next((x for x in self.cfg["nodes"] if watch.role(x) == "forger" and x.get("relay") == name), None)
+        return fn, n
+
+    def change_key_passphrase(self):
+        try:
+            fn, rn = self._key_pair()
+        except RuntimeError as e:
+            messagebox.showinfo("Key passphrase", str(e), parent=self)
+            return
+        hosts = []
+        if fn:
+            hosts.append(f"forger {fn['host']}: the consensus key (validators.json) and ~/heartwood-forger.pass")
+        if rn:
+            hosts.append(f"relay {rn['host']}: the registered node key and ~/heartwood-node.pass "
+                         "(skipped if the relay still uses the tool's own node key)")
+        vals = self._ask_secrets(
+            "Change key passphrase",
+            "Seals the validator key files under one new passphrase:\n\n- " + "\n- ".join(hosts) +
+            "\n\nThe keys stay the same; nothing restarts. Each file is opened with the new passphrase\n"
+            "before the old passphrase file is replaced. The copies in iceroot-validator-keys on this PC\n"
+            "keep the old passphrase: keep both passphrases with those files.\n\n"
+            f"At least {forger.MIN_KEY_PASSPHRASE} characters. The tool does not store it.",
+            ["New passphrase", "Repeat new passphrase"], forger.MIN_KEY_PASSPHRASE)
+        if not vals:
+            return
+        new = vals[0]
+        if "\n" in new or "\r" in new:
+            return
+        self.task(lambda f: self._t_key_passphrase(f, fn, rn, new), "Changing the key passphrase")
+
+    def _t_key_passphrase(self, fields, fn, rn, new):
+        cur = self._current_node()
+        for role, prof in (("forger", fn), ("relay", rn)):
+            if not prof:
+                continue
+            self.log(f">> {role.capitalize()} {prof['host']}", "me")
+            same = cur is not None and watch.node_name(cur) == watch.node_name(prof)
+            node = self._ensure_node(fields) if same else \
+                ops.Node(prof["host"], prof["port"], prof["user"], prof.get("key") or self.cfg["key"]).connect()
+            try:
+                rc, _ = node.run(forger.key_passphrase_script(role, new), on_line=self.log)
+            finally:
+                if not same:
+                    node.close()
+            if rc != 0:
+                self.log(f"!! Stopped on the {role}; nothing was changed after this point.", "bad")
+                return
+        self.log(">> Key passphrase changed. Save the new passphrase in your password manager.", "ok")
+
+    def _ask_secrets(self, title, text, labels, minlen):
+        d = tk.Toplevel(self)
+        d.title(title)
+        d.configure(bg=C["panel"], padx=18, pady=14)
+        d.transient(self)
+        d.resizable(False, False)
+        ttk.Label(d, text=text, style="Panel.TLabel", justify="left").pack(anchor="w")
+        vs = []
+        for lab in labels:
+            ttk.Label(d, text=lab, style="Panel.TLabel").pack(anchor="w", pady=(10, 0))
+            v = tk.StringVar()
+            e = ttk.Entry(d, textvariable=v, show="•", width=40)
+            e.pack(anchor="w", pady=(2, 0))
+            vs.append((v, e))
+        err = ttk.Label(d, text="", style="Panel.TLabel", foreground=C["brick"])
+        err.pack(anchor="w", pady=(8, 0))
+        res = {"v": None}
+
+        def ok(_e=None):
+            got = [v.get() for v, _ in vs]
+            if any("\n" in x or "\r" in x for x in got):
+                err.config(text="No line breaks, please."); return
+            if len(got[-1]) < minlen:
+                err.config(text=f"The new one needs at least {minlen} characters."); return
+            if got[-1] != got[-2]:
+                err.config(text="The two new entries are not the same."); return
+            if len(got) > 2 and not got[0]:
+                err.config(text="Fill in the current password."); return
+            res["v"] = got
+            d.destroy()
+        f = ttk.Frame(d, style="Panel.TFrame")
+        f.pack(fill="x", pady=(8, 0))
+        ttk.Button(f, text="Cancel", command=d.destroy).pack(side="right")
+        ttk.Button(f, text="Change", style="Accent.TButton", command=ok).pack(side="right", padx=6)
+        d.bind("<Return>", ok)
+        d.bind("<Escape>", lambda _e: d.destroy())
+        vs[0][1].focus_set()
+        d.grab_set()
+        self.wait_window(d)
+        return res["v"]
 
     def _show_latest(self):
         v, s = self.stat["latest"]
@@ -1461,7 +1591,7 @@ class App(tk.Tk):
         ttk.Label(form, text="New user for the node", style="H.TLabel").pack(anchor="w", pady=(14, 0))
         field("Username", "user")
         field("Password", "pw1", show="•",
-              hint="For sudo and for logging in from Termius. Save it in your password manager.")
+              hint="At least 8 characters. For sudo and for logging in from Termius. Save it in your password manager.")
         field("Repeat password", "pw2", show="•")
         self.v_harden = tk.BooleanVar(value=False)
         ttk.Checkbutton(form, text="Key login only after setup", variable=self.v_harden).pack(anchor="w", pady=(14, 0))

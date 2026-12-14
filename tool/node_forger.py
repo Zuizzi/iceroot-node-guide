@@ -600,3 +600,73 @@ systemctl --user is-active {FORGER_UNIT}
             "Rules: one consensus key on exactly one forger. Never restore or edit the signing record.",
             "Unofficial community tool by Zuizzi. Not affiliated with IceRoot.",
         ]) + "\n"
+
+
+# ---------------------------------------------------------------- passwords and key passphrases
+MIN_USER_PASSWORD = 8
+MIN_KEY_PASSPHRASE = 8
+
+
+def key_passphrase_script(role, new_pass):
+    """Seal this host's key files under new_pass and swap the passphrase file the unit reads.
+
+    forger: every keystore named in validators.json (enacted and pending), passphrase ~/heartwood-forger.pass.
+    relay: the keystore named in node-key.json, passphrase ~/heartwood-node.pass; only when it is the
+    registered node key (the forger setup put it there), since the tool's own node key has its own
+    random passphrase. The running process keeps the key it opened, so nothing restarts: each file is
+    opened again with the new passphrase before the old passphrase file is replaced, and the old key
+    file is kept until then. Prints DONE, SKIP or fails with !!."""
+    if role not in ("forger", "relay"):
+        raise ValueError(role)
+    pf = PASS_FILE if role == "forger" else RELAY_VPASS
+    if role == "forger":
+        names = ('jq -r \'.validators[] | (.consensus.keystore // empty), '
+                 '(.pendingConsensus.keystore // empty)\' validators.json')
+    else:
+        names = "jq -r '.keystore // empty' node-key.json"
+    guard = "" if role == "forger" else f"""
+if [ ! -f "$HOME/heartwood-node.pass.pre-validator" ]; then
+  echo "SKIP the relay uses the tool's own node key (random passphrase), not the wallet's; left as is"; exit 0
+fi"""
+    return setup.here_doc("NP", new_pass) + f"""set -euo pipefail
+cd "{CONF}"
+P="{pf}"
+[ -f "$P" ] || {{ echo "!! $P is missing"; exit 3; }}{guard}
+FILES=$({names} | sort -u)
+[ -n "$FILES" ] || {{ echo "!! No key file named in the configuration"; exit 3; }}
+N=$(mktemp "$HOME/.hw-newpass.XXXXXX"); chmod 600 "$N"; printf '%s\\n' "$NP" > "$N"; unset NP
+trap 'rm -f "$N"' EXIT
+STAMP=$(date +%Y%m%d-%H%M%S)
+for K in $FILES; do
+  case "$K" in */*|.*|"") echo "!! Unexpected key file name $K"; exit 3;; esac
+  if heartwood key inspect --unlock "$K" --passphrase-file "$N" >/dev/null 2>&1; then
+    echo "   $K already opens with the new passphrase"; continue
+  fi
+  ID0=$(heartwood key inspect --unlock "$K" --passphrase-file "$P" 2>/dev/null | grep -i '^key id' | head -1 | cut -d' ' -f3) \\
+    || {{ echo "!! The current passphrase file does not open $K; nothing changed"; exit 3; }}
+  cp -p "$K" ".$K.bak-$STAMP"
+  heartwood key change-passphrase "$K" --passphrase-file "$P" --new-passphrase-file "$N"
+  ID1=$(heartwood key inspect --unlock "$K" --passphrase-file "$N" | grep -i '^key id' | head -1 | cut -d' ' -f3) \\
+    || {{ echo "!! $K does not open with the new passphrase; the old file is .$K.bak-$STAMP"; exit 3; }}
+  [ "$ID0" = "$ID1" ] || {{ echo "!! Key id changed for $K; the old file is .$K.bak-$STAMP"; exit 3; }}
+  rm -f ".$K.bak-$STAMP"
+  echo "   $K resealed under the new passphrase (same key)"
+done
+cp "$N" "$P.new" && chmod 600 "$P.new" && mv "$P.new" "$P"
+echo "   $P now holds the new passphrase; the running {role} keeps its key, the next start reads the new one"
+echo "DONE"
+"""
+
+
+def user_password_script(user, new_password):
+    """Change user's login and sudo password. Wrap with ops.with_password(script, current_password)."""
+    if not setup.USER_RE.match(user or ""):
+        raise ValueError("Unexpected user name")
+    if len(new_password) < MIN_USER_PASSWORD:
+        raise ValueError(f"The new password needs at least {MIN_USER_PASSWORD} characters.")
+    return ops.sudo_script(setup.here_doc("NPW", new_password) + f"""set -e
+printf '%s:%s\\n' {user} "$NPW" | sudo chpasswd
+unset NPW
+sudo -k
+echo "   password changed for {user} (login and sudo)"
+""")

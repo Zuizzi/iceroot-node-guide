@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.2
+
+- Relay and forger pages: **Passwords** group. **Change user password** changes the node user's login and
+  sudo password. **Change key passphrase** seals the consensus key (forger) and the registered node key
+  (relay) under one new passphrase and updates the passphrase files; the keys stay the same and nothing restarts.
+- New user password: at least 8 characters (was 10).
+
 ## 2.0.1
 
 - Forger setup: Browse opens the Desktop Wallet's key folder (`%USERPROFILE%\iceroot-validator-keys`), and the

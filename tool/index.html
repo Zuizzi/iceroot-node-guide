@@ -78,7 +78,7 @@ code{font:0.9em "JetBrains Mono",Consolas,monospace;background:var(--code);paddi
 <a class="btn primary" href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Setup.exe">Download for Windows</a>
 <a class="btn" href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Portable.zip">Portable zip</a>
 </div>
-<p class="meta">Version 2.0.1 &middot; Windows 10/11 &middot; nothing else to install &middot; free and <a href="https://github.com/Zuizzi/iceroot-node-guide/tree/main/tool">open source</a></p>
+<p class="meta">Version 2.0.2 &middot; Windows 10/11 &middot; nothing else to install &middot; free and <a href="https://github.com/Zuizzi/iceroot-node-guide/tree/main/tool">open source</a></p>
 <p class="disc">Unofficial community tool by Zuizzi. Not affiliated with or endorsed by IceRoot. Official information: <a href="https://iceroot.com/">iceroot.com</a> and <a href="https://docs.iceroot.com/">docs.iceroot.com</a>.</p>
 </div>
 <div class="shot">
@@ -203,6 +203,10 @@ h2{font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.015em;margin:
 <div class="wrap two">
 <div class="log">
 <h2>What changed</h2>
+<h3>Version 2.0.2</h3>
+<ul><li>Relay and forger pages: Passwords group. Change user password changes the node user&#x27;s login and sudo password. Change key passphrase seals the consensus key (forger) and the registered node key (relay) under one new passphrase and updates the passphrase files; the keys stay the same and nothing restarts.<li>New user password: at least 8 characters (was 10).</ul>
+<h3>Version 2.0.1</h3>
+<ul><li>Forger setup: Browse opens the Desktop Wallet&#x27;s key folder (%USERPROFILE%\iceroot-validator-keys).</ul>
 <h3>Version 2.0</h3>
 <ul><li>Start screen: Set up a relay node, Set up a forger node and Validator (optional), and a Deployed section with a card for every node (role, address, state). A card opens that node&#x27;s own page.<li>Node pages by role. The relay page is the former monitor. The forger page shows the service, signing record, relay link, validator and server, with Restart, Live logs, Doctor (signing record), Fix first start, Remove --never-signed and Upgrade relay + forger (forger stopped first, relay updated and synced, forger last).<li>Forger setup on its own VPS: base steps with only SSH open, a WireGuard tunnel to the relay (10.90.0.1 / 10.90.0.2) or public addresses, the wallet&#x27;s consensus key and passphrase copied to the forger, optionally the registered node key to the relay, the forger&#x27;s address in the relay&#x27;s `remoteAccess`, the relay&#x27;s address, port and node ID in the forger&#x27;s `relays`, `config forger` with the key id checked against the chain, and the systemd unit.<li>First block: a validator with no signing record gets `--never-signed ADDRESS` in its unit (heartwood v0.1.0-testnet.5 and later). After the first signature, once the doctor passes the record, the tool reinstalls the unit without the flag, automatically with alerts on or with one button.<li>Forger alerts: forger stopped, relay link down, no signing record (the forger will not sign), refusals in the log, disk.<li>Relay upgrade on a relay that drives a forger on another host goes through the forger page, in the documented order.<li>Validator: forger setup commands follow the current official steps (`service install --never-signed`).<li>Setup falls back to v0.2.0-testnet.1 when GitHub cannot be reached.</ul>
 <h3>Version 1.9</h3>

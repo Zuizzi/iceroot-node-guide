@@ -84,8 +84,8 @@ class Setup:
         if not USER_RE.match(p.get("user", "")) or p["user"] == "root":
             raise SetupError("Username: lowercase letters, digits, - or _, starting with a letter "
                              "(not root).")
-        if len(p.get("user_password", "")) < 10:
-            raise SetupError("Choose a password of at least 10 characters for the new user.")
+        if len(p.get("user_password", "")) < 8:
+            raise SetupError("Choose a password of at least 8 characters for the new user.")
 
     def run(self, start=0, stop=None):
         """Run steps from index start. Returns index of the failed step, or None when done."""
