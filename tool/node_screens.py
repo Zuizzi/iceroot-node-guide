@@ -885,7 +885,13 @@ class Screens:
         ops.save_config(self.cfg)
 
     def _can_upgrade(self):
-        return bool(self.latest and self.installed and ops.is_newer(self.latest["version"], self.installed))
+        """This node, or one linked to it (they are upgraded together), runs an older release than the newest."""
+        if not self.latest:
+            return False
+        rn, fns = self._linked()
+        known = [self.installed] + [ops.installed_version(self.node_last.get(watch.node_name(n), (0, None))[1])
+                                    for n in ([rn, *fns] if fns else [])]
+        return any(v and ops.is_newer(self.latest["version"], v) for v in known)
 
     def _upgrade_click(self, run):
         if self._can_upgrade():
@@ -902,7 +908,7 @@ class Screens:
         if self.stop_logs is not None:
             getattr(self, "b_logs_cur", self.b_logs).state(["!disabled"])
         up = self._can_upgrade()
-        self.b_upgrade.config(text=f"Upgrade to {self.latest['tag']}" if up else "Check for upgrade",
+        self.b_upgrade.config(text=f"Upgrade {'both ' if self._linked_forger() else ''}to {self.latest['tag']}" if up else "Check for upgrade",
                               style="Accent.TButton" if up else "TButton")
         self.b_fupgrade.config(text=f"Upgrade both to {self.latest['tag']}" if up else "Check for upgrade",
                                style="Accent.TButton" if up else "TButton")

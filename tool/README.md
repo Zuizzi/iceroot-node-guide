@@ -199,6 +199,9 @@ sends it inside the encrypted SSH session, and does not store it.
 
 ## How an upgrade works
 
+A relay and the forger linked to it are always upgraded together, from either page: the forger stops, the relay is
+upgraded and syncs, then the forger is upgraded and started. One that is already up to date is left as it is.
+
 **heartwood v0.1.0-testnet.3 and later** update themselves. **Upgrade** runs
 `heartwood update --network testnet --to <tag> --yes --restart-relay --sync-timeout 30m`, which:
 
