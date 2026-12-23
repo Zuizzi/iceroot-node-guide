@@ -20,7 +20,13 @@
   <h1>Slotwatch</h1>
   <p class="what">IceRoot testnet, live. <span>Unofficial community view.</span></p>
   <p id="conn" class="conn" data-state="wait" role="status"><i></i><span>Connecting</span></p>
-  <button id="wall" type="button" class="ghost">Full screen</button>
+  <nav class="nav" aria-label="Sections"><a href="#race">Seat race</a><a href="#freeze">Finality</a><a href="#state">Network</a><a href="#delegates">Delegates</a></nav>
+  <div class="tools">
+    <button id="replay" type="button" class="ghost" aria-pressed="false">Replay</button>
+    <button id="sound" type="button" class="ghost" aria-pressed="false">Sound</button>
+    <button id="alerts" type="button" class="ghost" aria-pressed="false">Alerts</button>
+    <button id="wall" type="button" class="ghost">Full screen</button>
+  </div>
 </header>
 <p id="notice" class="notice" hidden></p>
 
@@ -70,6 +76,66 @@
     </ul>
   </section>
 
+  <section class="race" id="race">
+    <div>
+      <h2>Race for the last seats</h2>
+      <p class="lead" id="raceLead">Loading</p>
+      <ol class="ladder" id="ladder"></ol>
+      <p class="n">Bars show vote weight in ROOT. At most one seat changes hands at each check.</p>
+    </div>
+    <div class="race-side">
+      <h3>Next seat check</h3>
+      <p class="big" id="check">–</p>
+      <p class="n" id="checkN"></p>
+      <h3>Latest seat changes</h3>
+      <ol class="lines" id="changes"><li>Loading</li></ol>
+    </div>
+  </section>
+
+  <section class="freeze" id="freeze">
+    <div class="freeze-t">
+      <h2>How blocks become final</h2>
+      <p id="freezeLead" class="lead"></p>
+    </div>
+    <div class="chart" id="freezeChart"></div>
+  </section>
+
+  <section class="state" id="state">
+    <div class="econ">
+      <h2>ROOT since launch</h2>
+      <dl class="stats">
+        <div><dt>Paid in block rewards</dt><dd id="eReward">–</dd><dd class="n" id="eRewardN"></dd></div>
+        <div><dt>Burned</dt><dd id="eBurn">–</dd><dd class="n" id="eBurnN"></dd></div>
+        <div><dt>Total supply</dt><dd id="eSupply">–</dd><dd class="n" id="eSupplyN"></dd></div>
+      </dl>
+    </div>
+    <div>
+      <h2>Milestones</h2>
+      <ol class="lines two" id="miles"></ol>
+    </div>
+    <div>
+      <h2>How votes are spread</h2>
+      <div id="power"></div>
+    </div>
+    <div>
+      <h2>Forger versions</h2>
+      <p class="n">Reported by seated delegates</p>
+      <div id="versions"></div>
+    </div>
+    <div>
+      <h2>Operators and hosting</h2>
+      <div id="diversity"></div>
+    </div>
+    <div>
+      <h2>Latest votes</h2>
+      <ol class="lines two" id="votes"><li>Loading</li></ol>
+    </div>
+    <div>
+      <h2>Assets on the network</h2>
+      <p class="n" id="assetsN"></p>
+      <ol class="lines two" id="assets"></ol>
+    </div>
+  </section>
   <section class="dele" id="delegates">
     <div class="dele-h">
       <h2>Delegates</h2>
@@ -83,13 +149,15 @@
     </div>
     <div class="tw">
       <table>
-        <thead><tr><th><span class="vh">Track</span></th><th class="r">Rank</th><th>Delegate</th><th>This round</th><th id="thHist">Recent rounds</th><th class="r c-w">Vote weight</th><th class="r c-v">Voters</th><th class="c-x">Forger version</th></tr></thead>
+        <thead><tr><th><span class="vh">Track</span></th><th class="r" aria-sort="ascending"><button type="button" data-sort="rank">Rank</button></th><th><button type="button" data-sort="name">Delegate</button></th><th>This round</th><th>Recent rounds</th><th class="r"><button type="button" data-sort="month">30 days</button></th><th class="r c-w">Vote weight</th><th class="r c-v"><button type="button" data-sort="voters">Voters</button></th><th class="c-x">Forger version</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
       <p id="empty" class="empty" hidden></p>
     </div>
   </section>
 </main>
+<div class="toasts" id="toasts" role="alert"></div>
+
 
 <dialog id="dlg" aria-labelledby="dName">
   <form method="dialog"><button class="ghost" aria-label="Close">Close</button></form>
@@ -101,5 +169,6 @@
   <p>Data comes straight from the public testnet API. Delegate names and declarations are written by their operators. <a href="../">Node setup guide</a> <a href="https://scan.iceroot.com/?net=testnet" rel="noopener">Official explorer</a> <a href="https://github.com/Zuizzi/iceroot-node-guide" rel="noopener">Source</a></p>
 </footer>
 <script src="app.js"></script>
+<script src="more.js"></script>
 </body>
 </html>

@@ -13,6 +13,9 @@ const CONFIG = {
 };
 const DEMO = new URLSearchParams(location.search).has('demo');
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
+// more.js adds its panels here: each list holds functions called when that thing happens.
+const HOOKS = { ready: [], block: [], missed: [], round: [], tick: [] };
+const tell = (what, ...args) => HOOKS[what].forEach(fn => { try { fn(...args); } catch (e) { console.error(e); } });
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n).toLocaleString('en-US');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -33,6 +36,10 @@ const S = {
   pool: null,
   filter: 'seated',
   query: '',
+  sort: 'rank',
+  watchHidden: false,   // keep following while the tab is in the background (alerts are on)
+  reward: null,         // block reward by seated rank tier
+  month: new Map(),     // address -> 30-day record from the indexer
   tracked: new Set(readStore('slotwatch.tracked', [])),
 };
 
@@ -65,7 +72,13 @@ async function http(base, path, body) {
 let transport = http;
 const ask = (base, path, body = {}) => transport(base, path, { network_identifier: CONFIG.network, ...body });
 const relay = (path, body) => ask(CONFIG.relay, path, body);
-const indexer = (path, body) => ask(CONFIG.indexer, path, body);
+// The indexer allows one large search per visitor at a time, so its requests go one after another.
+let indexerQueue = Promise.resolve();
+const indexer = (path, body) => {
+  const mine = indexerQueue.then(() => ask(CONFIG.indexer, path, body));
+  indexerQueue = mine.catch(() => {});
+  return mine;
+};
 // The indexer answers 503 when its few search places are taken, so wait a little and ask again.
 async function patient(fn, tries = 4) {
   for (let i = 0; ; i++) {
@@ -296,10 +309,12 @@ async function takeTip() {
     if (before) {
       for (let s = Math.max(before.slot + 1, b.slot - 60); s < b.slot; s++) {
         feedMiss(s);
+        tell('missed', s, dueIn(s));
       }
     }
     FX.land(b);
     feedBlock(raw);
+    tell('block', b, raw);
   }
   syncClock();
   return true;
@@ -328,6 +343,11 @@ async function boot() {
   const [config, status] = await Promise.all([relay('/network/configuration'), relay('/network/status')]);
   if (config.epoch_unix) CONFIG.epochMs = config.epoch_unix * (config.epoch_unix > 1e11 ? 1 : 1000);
   if (config.milestone?.blockTime) CONFIG.slotMs = config.milestone.blockTime * 1000;
+  const tiers = config.milestone?.['reward.tiers'];
+  if (tiers) {
+    const given = (config.milestone.donations || []).reduce((sum, d) => sum + d.basisPoints, 0);
+    S.reward = tiers.map(t => root(t) * (1 - given / 10000));
+  }
   CONFIG.seats = status.metadata.seats || CONFIG.seats;
   S.roundShift = status.metadata.round - roundOf(slotAt(status.current_block_timestamp));
   setFinal(status.metadata.finalized_height);
@@ -338,26 +358,42 @@ async function boot() {
   await takeTip();
   measureHistory();
   refresh();
-  loadHistory(S.tip).then(async () => {
-    refresh();
-    await loadMissed();
-    refresh();
-    saveHistory();
-    await loadActivity();
-  }).catch(() => notice('Earlier rounds could not be loaded right now. The current round is still live.'));
+  keepHistory();
   await loadVitals();
+  tell('ready');
+}
+
+// Loads the earlier rounds, and comes back later when the indexer is too busy.
+async function keepHistory() {
+  for (let i = 0; ; i++) {
+    try {
+      await loadHistory(S.tip);
+      refresh();
+      await loadMissed();
+      refresh();
+      saveHistory();
+      if (!DEMO) notice('');
+      await loadActivity().catch(() => {});
+      return;
+    } catch {
+      if (i === 1) notice('The history service is busy, so earlier rounds are still missing. The current round is live, and the rest will fill in.');
+      await sleep(15000 + 10000 * Math.min(i, 5));
+    }
+  }
 }
 
 async function follow() {
   let failures = 0;
   for (;;) {
-    if (document.hidden) { await sleep(1000); continue; }
+    if (document.hidden && !S.watchHidden) { await sleep(1000); continue; }
     try {
       const got = await takeTip();
       if (got) {
         const round = roundOf(S.tip.slot);
         if (!S.orders.has(round)) {
+          const before = S.seated;
           await loadRound();
+          tell('round', round, before);
           feed('key', slotStart(firstSlotOf(round)), `Round ${fmt(round)} started`);
           loadChange(round).catch(() => {});
           loadValidators().then(loadRound).then(refresh).catch(() => {});
@@ -446,9 +482,11 @@ function draw(t) {
   if (!geo) return;
   const { w, c, names, outer } = geo;
   g.clearRect(0, 0, w, w);
-  const ms = now();
+  const view = FX.replay?.(t);
+  const ms = view ? view.ms : now();
   const nowSlot = slotAt(ms);
   const round = roundOf(nowSlot);
+  const seen = slot => !view ? stateOf(slot, nowSlot) : slot > nowSlot ? 'todo' : slot === nowSlot ? 'forging' : stateOf(slot, nowSlot);
   if (FX.round !== round) {
     if (FX.round !== null && !REDUCED.matches) FX.turnAt = t;
     FX.round = round;
@@ -463,7 +501,7 @@ function draw(t) {
     const base = firstSlotOf(round - back);
     for (let p = 0; p < CONFIG.seats; p++) {
       const slot = base + p;
-      const st = stateOf(slot, nowSlot);
+      const st = seen(slot);
       const who = back === 0 || S.tracked.size ? dueIn(slot) : null;
       if (st === 'made') {
         const b = S.bySlot.get(slot);
@@ -535,7 +573,7 @@ function draw(t) {
       const slot = firstSlotOf(round) + p;
       const who = dueIn(slot);
       if (!who) continue;
-      const st = stateOf(slot, nowSlot);
+      const st = seen(slot);
       const a = angle(p + .5);
       const flip = Math.cos(a) < 0;
       g.save();
@@ -571,10 +609,16 @@ function draw(t) {
     });
   }
   g.globalAlpha = 1;
-  drawHub(ms, nowSlot, round);
+  drawHub(ms, nowSlot, round, view);
 }
 
-function drawHub(ms, nowSlot, round) {
+function drawHub(ms, nowSlot, round, view) {
+  if (view) {
+    put('hubRound', `Replay, round ${fmt(round)}`);
+    put('hubName', nameOf(dueIn(nowSlot)) || 'Not known');
+    put('hubSub', clock(ms));
+    return;
+  }
   const who = dueIn(nowSlot);
   const done = S.bySlot.has(nowSlot);
   const left = Math.ceil((slotStart(nowSlot + 1) - ms) / 1000);
@@ -591,12 +635,12 @@ let last = 0;
 let second = 0;
 function frame(t) {
   requestAnimationFrame(frame);
-  const busy = FX.sparks.length || t - FX.turnAt < 1700 || t - FX.freezeAt < 1500 || FX.landed.size;
+  const busy = FX.replay || FX.sparks.length || t - FX.turnAt < 1700 || t - FX.freezeAt < 1500 || FX.landed.size;
   if (t - last < (busy ? 15 : 45)) return;
   last = t;
   if (geo && S.tip) draw(t);
   const s = Math.floor(now() / 1000);
-  if (s !== second && S.tip) { second = s; drawNext(); }
+  if (s !== second && S.tip) { second = s; drawNext(); tell('tick'); }
 }
 
 /* ---------- Panels ---------- */
@@ -697,6 +741,19 @@ function histOf(addr, rounds) {
 }
 const HIST = { final: 'made its block, final', made: 'made its block', missed: 'missed', none: 'no seat or not known' };
 
+// Share of assigned slots filled in 30 days, or null without a record.
+function filledOf(addr) {
+  const p = S.month.get(addr)?.production;
+  return p?.assigned ? p.forged / p.assigned : null;
+}
+const SORT = {
+  rank: (a, b) => (a.ranking?.rank ?? 1e9) - (b.ranking?.rank ?? 1e9),
+  name: (a, b) => (a.name || '').localeCompare(b.name || ''),
+  month: (a, b) => (filledOf(b.address) ?? -1) - (filledOf(a.address) ?? -1),
+  voters: (a, b) => (b.ranking?.voters ?? 0) - (a.ranking?.voters ?? 0),
+};
+const percent = x => x === null ? '–' : `${(100 * x).toFixed(1)}%`;
+
 function drawTable(nowSlot) {
   const order = S.orders.get(roundOf(nowSlot)) || S.orders.get(roundOf(S.tip.slot)) || [];
   const base = firstSlotOf(S.orders.has(roundOf(nowSlot)) ? roundOf(nowSlot) : roundOf(S.tip.slot));
@@ -707,7 +764,7 @@ function drawTable(nowSlot) {
     if (S.filter === 'waiting' && (seated || v.status !== 'active')) return false;
     if (S.filter === 'tracked' && !S.tracked.has(v.address)) return false;
     return !q || (v.name || '').includes(q) || v.address.includes(q);
-  }).sort((a, b) => (a.ranking?.rank ?? 1e9) - (b.ranking?.rank ?? 1e9) || (a.name || '').localeCompare(b.name || ''));
+  }).sort((a, b) => SORT[S.sort](a, b) || SORT.rank(a, b) || SORT.name(a, b));
 
   const body = $('rows');
   const focus = document.activeElement?.dataset?.key;
@@ -741,7 +798,7 @@ function drawTable(nowSlot) {
     hist.setAttribute('role', 'img');
     hist.setAttribute('aria-label', `${h.filter(x => x[1] === 'made' || x[1] === 'final').length} made, ${h.filter(x => x[1] === 'missed').length} missed in the last ${h.length} rounds`);
 
-    const cells = [[star], [v.ranking?.rank ?? '–', 'r'], [name], [state], [hist], [weight(v.ranking?.vote_weight), 'r c-w'], [fmt(v.ranking?.voters ?? 0), 'r c-v'],
+    const cells = [[star], [v.ranking?.rank ?? '–', 'r'], [name], [state], [hist], [percent(filledOf(v.address)), 'r'], [weight(v.ranking?.vote_weight), 'r c-w'], [fmt(v.ranking?.voters ?? 0), 'r c-v'],
       [v.attestation?.release || v.attestation?.software_version || 'not reported', 'c-x']];
     for (const [content, cls] of cells) { const td = el('td', cls); td.append(content); tr.append(td); }
     return tr;
@@ -774,6 +831,9 @@ async function openDelegate(addr) {
   const btn = el('button', 'trk', S.tracked.has(addr) ? 'Stop tracking' : 'Track this delegate');
   btn.type = 'button';
   btn.onclick = () => { track(addr); btn.textContent = S.tracked.has(addr) ? 'Stop tracking' : 'Track this delegate'; };
+  const card = el('button', 'trk alt', 'Save as picture');
+  card.type = 'button';
+  card.onclick = () => saveCard(addr);
   const more = el('div');
   more.append(el('p', 'n', 'Loading reliability and declaration'));
   body.replaceChildren(title, el('p', 'addr', addr), pairs([
@@ -783,7 +843,8 @@ async function openDelegate(addr) {
     ['Voters', fmt(v.ranking?.voters ?? 0)],
     ['Shares with voters', v.terms ? `${v.terms.share_basis_points / 100}% every ${v.terms.interval_days} d` : 'Nothing declared'],
     ['Forger version', v.attestation?.release || v.attestation?.software_version || 'Not reported'],
-  ]), more, btn);
+    ...(earns(v) ? [['Earns about', `${earns(v).toFixed(0)} ROOT a day`]] : []),
+  ]), more, btn, card);
   $('dlg').showModal();
   history.replaceState(null, '', `${location.search}#${v.name}`);
 
@@ -865,6 +926,13 @@ $('tabs').addEventListener('click', e => {
   if (!f) return;
   S.filter = f;
   for (const b of $('tabs').children) b.setAttribute('aria-pressed', b.dataset.f === f);
+  refresh();
+});
+document.querySelector('thead').addEventListener('click', e => {
+  const by = e.target.dataset.sort;
+  if (!by) return;
+  S.sort = by;
+  for (const b of document.querySelectorAll('[data-sort]')) b.closest('th').setAttribute('aria-sort', b.dataset.sort === by ? (by === 'rank' || by === 'name' ? 'ascending' : 'descending') : 'none');
   refresh();
 });
 $('q').addEventListener('input', e => {
