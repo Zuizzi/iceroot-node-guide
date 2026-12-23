@@ -918,13 +918,11 @@ class Screens:
         for r, p in self.pages.items():
             if r != role:
                 p.pack_forget()
-        self.pages[role].pack(fill="x", padx=self.page_scroll.pad(self.px(32)))
         self.actions = self.forger_actions if role == "forger" else self.relay_actions
         self.b_logs_cur = self.b_flogs if role == "forger" else self.b_logs
         n = self._current_node()
         self.l_mtitle.config(text="Forger" if role == "forger" else "Relay")
         self.l_msub.config(text=watch.node_name(n) if n else "not saved yet")
-        self.page_scroll.cv.yview_moveto(0)
         self._clear_page()
         ts_d = self.node_last.get(watch.node_name(n)) if n else None
         if ts_d and ts_d[1]:
@@ -934,6 +932,8 @@ class Screens:
         self._show_days()
         self._page_slot(self._slot_view() if getattr(self, "feed", None) else None)
         self._refresh_buttons()
+        self.pages[role].pack(fill="x", padx=self.page_scroll.pad(self.px(32)))   # last: filled while it is hidden
+        self.page_scroll.cv.yview_moveto(0)
 
     def _clear_page(self):
         put(self.r_height, "-")

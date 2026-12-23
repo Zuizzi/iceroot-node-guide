@@ -128,8 +128,7 @@ class App(Screens, tk.Tk):
     def _build_all(self):
         if self.foot is not None:
             self.foot.destroy()
-        for f in self.screens.values():
-            f.destroy()
+            self.stage.destroy()
         self._style()
         self.foot = foot = ttk.Frame(self, padding=(16, 4, 16, 8))
         foot.pack(side="bottom", fill="x")
@@ -157,7 +156,9 @@ class App(Screens, tk.Tk):
             lab = tk.Label(foot, text=label, bg=C["bg"], fg=C["link"], cursor="hand2", font=(FONT[0], 8, "underline"))
             lab.pack(side="right", padx=(10, 0))
             lab.bind("<Button-1>", lambda _e, u=url: webbrowser.open(u))
-        self.screens = {n: ttk.Frame(self) for n in ("home", "monitor", "setup", "validator")}
+        self.stage = tk.Frame(self, bg=C["bg"])    # the screens lie on top of each other in here
+        self.stage.pack(fill="both", expand=True)
+        self.screens = {n: ttk.Frame(self.stage) for n in ("home", "monitor", "setup", "validator")}
         self._build_home(self.screens["home"])
         self._build(self.screens["monitor"])
         self._build_setup(self.screens["setup"])
@@ -242,10 +243,6 @@ class App(Screens, tk.Tk):
 
     def _show(self, name):
         self.cur_screen = name
-        for n, f in self.screens.items():
-            if n != name:
-                f.pack_forget()
-        self.screens[name].pack(fill="both", expand=True)
         if name == "home":
             self._render_deployed()
             self._home_slot(self._slot_view())
@@ -272,6 +269,16 @@ class App(Screens, tk.Tk):
                     and Path(self.cfg["key"]).exists():
                 self.after(200, lambda: self.task(self._t_status, "Connecting"))
             self.monitor_started = True
+        # The screen is filled and laid out while it is hidden, and covers the old one before that goes: every widget
+        # paints once, and nothing blank shows in between.
+        new = self.screens[name]
+        self.update_idletasks()
+        new.place(x=0, y=0, relwidth=1, relheight=1)
+        new.lift()
+        self.update_idletasks()
+        for n, f in self.screens.items():
+            if n != name:
+                f.place_forget()
 
     # ------------------------------------------------------------ look
     def _style(self):
