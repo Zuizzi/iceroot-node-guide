@@ -342,6 +342,72 @@ done
 [ -n "$ASIDE" ] && echo ">> Moved aside (built into the release on testnet):$ASIDE"
 restore_aside() { for f in $ASIDE; do [ -f "$C/$f" ] || mv "$C/$f.pre-update" "$C/$f"; done; }
 """
+# An update must not end with the connection: a relay it had stopped would stay stopped. So it runs in a session of
+# its own on the server, and the tool only follows its log. Exit 97: another one is still running.
+JOB_DIR = 'J="$HOME/.cache/iceroot-node-tool"; '
+FOLLOW = JOB_DIR + r"""
+P="$(cat "$J/pid" 2>/dev/null)"
+[ -n "$P" ] && tail -n +"$((SEEN + 1))" -s 0.5 --pid="$P" -f "$J/log" 2>/dev/null
+exit "$(cat "$J/rc" 2>/dev/null || echo 98)"
+"""
+
+
+def detached(script: str) -> str:
+    """Shell text that starts script on the server, apart from this connection, and follows its output."""
+    return JOB_DIR + r"""
+mkdir -p -m 700 "$J"
+if [ -f "$J/pid" ] && [ ! -f "$J/rc" ] && kill -0 "$(cat "$J/pid")" 2>/dev/null; then
+  echo "!! An upgrade started earlier is still running on this server. Wait for it to end."; exit 97
+fi
+rm -f "$J/rc" "$J/pid"; : > "$J/log"
+cat > "$J/job.sh" <<'__JOB__'
+""" + EXTRA_PRE + PRE + "\n" + script + r"""
+__JOB__
+setsid bash -c 'bash "$1/job.sh"; echo $? > "$1/rc.new"; mv "$1/rc.new" "$1/rc"' job "$J" > "$J/log" 2>&1 </dev/null &
+echo $! > "$J/pid"
+SEEN=0
+""" + FOLLOW
+
+
+def run_detached(node, script, on_line=None, tries=20, pause=6):
+    """Run script with detached(). When the connection drops, connect again and go on reading. Returns the exit code."""
+    seen = 0
+
+    def line(s):
+        nonlocal seen
+        seen += 1
+        if on_line:
+            on_line(s)
+    rc, _ = node.run(detached(script), on_line=line)
+    while rc == -1 and tries > 0:   # -1: the connection ended before the script did
+        tries -= 1
+        if on_line:
+            on_line("!! Connection lost. The upgrade goes on on the server; connecting again...")
+        time.sleep(pause)
+        try:
+            node.close()
+            rc, _ = node.run(f"SEEN={seen}\n" + FOLLOW, on_line=line)
+        except Exception as e:  # noqa: BLE001 - no network yet: try again
+            if on_line:
+                on_line(f"   {e}")
+    return rc
+
+
+# heartwood 0.2.0 does not open a role's passphrase file before it stops the role. Look before anything stops.
+PASS_CHECK = r"""
+for r in relay forger; do
+  systemctl --user is-active --quiet heartwood-testnet-$r.service || continue
+  P="$(systemctl --user cat heartwood-testnet-$r.service 2>/dev/null \
+    | sed -n 's/^ExecStart=.*--passphrase-file[= ]"\{0,1\}\([^" ]*\).*/\1/p' | tail -1)"
+  P="${P//%h/$HOME}"
+  if [ -n "$P" ] && [ ! -s "$P" ]; then
+    echo "!! The $r's passphrase file $P is missing or empty: it could not start again. Nothing was changed."; exit 5
+  fi
+done
+"""
+# --restart-relay, never --restart: since 0.2.1 the latter also starts stopped forgers, for example the unit left
+# behind on the relay's server after a move, beside the validator's real forger. A running forger here is included.
+UPDATE_RELAY = "heartwood update --network testnet --to {tag} --yes --restart-relay --sync-timeout 30m"
 RELAY_JOURNAL = ('echo "!! The relay did not stay up. Its last log lines:"; '
                  'journalctl --user -u $UNIT --since "-10 min" --no-pager -o cat | tail -n 40; '
                  'systemctl --user status $UNIT --no-pager | head -n 12')
@@ -416,6 +482,7 @@ start_roles() {
 }
 [ "$FORGER_ON" = 1 ] && echo ">> Forger running on this host: it is stopped first and started after the relay's sync"
 
+__PASS_CHECK__
 if heartwood update --help >/dev/null 2>&1; then
 __ASIDE__
   # testnet.3 and later: signed update with automatic rollback, built into heartwood
@@ -427,9 +494,13 @@ __ASIDE__
     heartwood update --network testnet --to "$VER" --yes --no-restart || { RC=$?; restore_aside; exit $RC; }
     start_roles
   else
-    heartwood update --network testnet --to "$VER" --yes --restart || { RC=$?; show_journal; restore_aside; exit $RC; }
+    __UPDATE__ || { RC=$?; show_journal; restore_aside; exit $RC; }
   fi
   heartwood version --verbose || true
+  if ls "$HOME"/.local/share/*/testnet/indexer/index.sqlite >/dev/null 2>&1; then
+    echo "!! This server also has an indexer. This tool does not manage it, and since v0.2.1 its index must be rebuilt:"
+    echo "!! https://docs.iceroot.com/network/upgrade-to-0-2-1/ (read it before you delete anything)"
+  fi
   echo ">> Upgrade to $VER done. Undo: heartwood update --network testnet --rollback"
   exit 0
 fi
@@ -480,7 +551,7 @@ if ! systemctl --user is-active --quiet $UNIT; then
 fi
 heartwood version --verbose || true
 echo ">> Upgrade to $VER done. The previous binary is kept as ~/.local/bin/heartwood.prev"
-echo ">> From now on heartwood can update itself: heartwood update --network testnet --restart"
+echo ">> From now on heartwood can update itself: heartwood update --network testnet --restart-relay"
 """
 
 
@@ -489,7 +560,8 @@ def upgrade_script(tag: str, backup_db: bool) -> str:
         raise ValueError("Unexpected release tag: " + tag)
     return (UPGRADE.replace("__VER__", shlex.quote(tag))
             .replace("__BACKUP__", "1" if backup_db else "0").replace("__FPR__", SIGNING_FPR)
-            .replace("__BASE__", DOWNLOAD_BASE).replace("__ASIDE__", BUILTIN_ASIDE))
+            .replace("__BASE__", DOWNLOAD_BASE).replace("__ASIDE__", BUILTIN_ASIDE)
+            .replace("__PASS_CHECK__", PASS_CHECK).replace("__UPDATE__", UPDATE_RELAY.format(tag='"$VER"')))
 
 
 def health_script_text() -> str:
@@ -513,6 +585,9 @@ def parse_status(out: str) -> dict:
     d["synced"] = ss.get("synced")
     d["height"] = ss.get("current_index")
     d["target"] = ss.get("target_index")
+    d["stage"] = ss.get("stage")
+    ua = (api.get("metadata") or {}).get("unknown_activation")
+    d["activation"] = ua if isinstance(ua, dict) else None   # an upgrade of the network this heartwood does not know
     d["genesis_ok"] = (api.get("genesis_block_identifier") or {}).get("hash") == GENESIS if api else None
     d["chain_ok"] = (api.get("metadata") or {}).get("chain_id") == CHAIN_ID if api else None
     d["api_ok"] = bool(api)

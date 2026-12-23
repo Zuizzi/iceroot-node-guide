@@ -984,6 +984,8 @@ class Screens:
             text, col = "The relay runs but its API does not answer", "brick"
         elif d.get("genesis_ok") is False or d.get("chain_ok") is False:
             text, col = "Wrong chain: check genesis and chain ID", "brick"
+        elif d.get("stage") == "upgrade_required":
+            text, col = "Stopped at a network upgrade: upgrade heartwood", "brick"
         elif d.get("synced"):
             text, col = "Synced, level with the network", "ok"
         else:

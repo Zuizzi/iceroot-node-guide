@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.2.3
+
+- Ready for heartwood v0.2.1-testnet.1. Checked against that release: setup, status, forger and upgrade commands.
+- An upgrade no longer depends on your connection. It runs on its own on the server and the tool follows it; when the
+  connection drops, the upgrade goes on and the tool connects again. Before, a lost connection in the middle could
+  leave the relay stopped.
+- The upgrade restarts the relay and a forger that is running, and nothing else (`--restart-relay`). Since v0.2.1,
+  `heartwood update --restart` also starts stopped forgers, so an old forger left on the relay's server could have
+  signed beside the real one.
+- Before anything stops, the upgrade checks that the passphrase files are in place. It waits up to 30 minutes for the
+  relay's sync, as the release advises.
+- New alert "Heartwood upgrade needed": delegates announce a network upgrade that your relay does not know.
+- "Forger refuses to sign" clears as soon as the relay accepts the forger again.
+
 ## 2.2.2
 
 - After a relay restart the tool waits until the relay answers and is synced, and says how long that took. Before, it

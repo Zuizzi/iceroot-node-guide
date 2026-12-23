@@ -233,7 +233,14 @@ def problems(d, st, settings):
         out["api"] = "The relay runs but its API does not answer."
     if d.get("genesis_ok") is False or d.get("chain_ok") is False:
         out["chain"] = "The node reports a different genesis hash or chain ID."
-    if settings.get("behind", True) and d.get("api_ok"):
+    act = d.get("activation")
+    if act:
+        out["upgrade"] = (f"{act.get('seats')} of {act.get('of')} delegates announce a network upgrade at height "
+                          f"{act.get('height')} that this heartwood does not know. "
+                          + ("The relay stops there until you upgrade it." if act.get("upgrade_required")
+                             else "Check for a new release."))
+    held = bool(act and act.get("upgrade_required"))
+    if settings.get("behind", True) and d.get("api_ok") and not held:
         st["unsynced"] = 0 if d.get("synced") else st.get("unsynced", 0) + 1
         h, nh = d.get("height"), _num(d.get("netheight"))
         gap = (nh - h) if (isinstance(h, int) and nh is not None) else 0
@@ -280,11 +287,13 @@ def forger_problems(d, st, settings):
 
 TITLES = {"fdown": "Forger stopped", "link": "Forger lost its relay", "record": "No signing record",
           "refuse": "Forger refuses to sign", "forger": "Forger not attesting", "unreachable": "Server unreachable", "down": "Relay stopped", "api": "Relay not answering",
-          "chain": "Wrong chain", "behind": "Relay falling behind", "peers": "No peers", "disk": "Disk almost full"}
+          "chain": "Wrong chain", "behind": "Relay falling behind", "peers": "No peers", "disk": "Disk almost full",
+          "upgrade": "Heartwood upgrade needed"}
 RECOVERED = {"fdown": "Forger running again", "link": "Forger reaches its relay again",
              "record": "Signing record present", "refuse": "Forger signing again", "forger": "Forger attesting again", "unreachable": "Server reachable again", "down": "Relay running again",
              "api": "Relay answering again", "chain": "Chain check OK again", "behind": "Relay caught up",
-             "peers": "Peers back", "disk": "Disk space OK again"}
+             "peers": "Peers back", "disk": "Disk space OK again",
+             "upgrade": "Heartwood knows the upgrade"}
 
 
 def changes(old, new):

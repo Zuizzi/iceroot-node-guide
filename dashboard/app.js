@@ -17,6 +17,15 @@ const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
 const HOOKS = { ready: [], block: [], missed: [], round: [], tick: [], view: [] };
 const tell = (what, ...args) => HOOKS[what].forEach(fn => { try { fn(...args); } catch (e) { console.error(e); } });
 const $ = id => document.getElementById(id);
+// The release a delegate's forger reports. While a network upgrade is announced, forgers since 0.2.1 sign it into
+// the version ("0.3.0+at.36000.3.r.testnet.1" is v0.3.0-testnet.1), and an older relay hands that text on as it is.
+function versionOf(v) {
+  const a = v.attestation || {};
+  if (a.release) return a.release;
+  const m = /^([^+]+)\+at\.[1-9]\d*\.[1-9]\d*(?:(\.r)(?:\.(.+))?)?$/.exec(a.software_version || '');
+  if (!m) return a.software_version || null;
+  return m[2] ? `v${m[1]}${m[3] ? '-' + m[3] : ''}` : m[1];
+}
 const fmt = n => Number(n).toLocaleString('en-US');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -785,7 +794,7 @@ const SORT = {
   daily: [v => earns(v) || null, -1],
   weight: [v => root(v.ranking?.vote_weight), -1],
   voters: [v => v.ranking?.voters ?? 0, -1],
-  version: [v => v.attestation?.release || v.attestation?.software_version || null, -1],
+  version: [v => versionOf(v), -1],
 };
 const byValue = (a, b) => typeof a === 'string' ? a.localeCompare(b, 'en', { numeric: true }) : a - b;
 // Delegates without a value stay at the end in both directions; ties fall back to rank, then name.
@@ -844,7 +853,7 @@ function drawTable(nowSlot) {
     hist.setAttribute('aria-label', `${h.filter(x => x[1] === 'made' || x[1] === 'final').length} made, ${h.filter(x => x[1] === 'missed').length} missed in the last ${h.length} rounds`);
 
     const cells = [[star], [v.ranking?.rank ?? '–', 'r'], [name], [state], [hist], [percent(filledOf(v.address)), 'r'], [earns(v) ? `Est. ${earns(v).toFixed(0)}` : '–', 'r c-w'], [weight(v.ranking?.vote_weight), 'r c-w'], [fmt(v.ranking?.voters ?? 0), 'r c-v'],
-      [v.attestation?.release || v.attestation?.software_version || 'not reported', 'c-x']];
+      [versionOf(v) || 'not reported', 'c-x']];
     for (const [content, cls] of cells) { const td = el('td', cls); td.append(content); tr.append(td); }
     return tr;
   });
@@ -889,7 +898,7 @@ async function openDelegate(addr) {
     ['Vote weight', `${weight(v.ranking?.vote_weight)} ROOT`],
     ['Voters', fmt(v.ranking?.voters ?? 0)],
     ['Shares with voters', v.terms ? `${v.terms.share_basis_points / 100}% every ${v.terms.interval_days} d` : 'Nothing declared'],
-    ['Forger version', v.attestation?.release || v.attestation?.software_version || 'Not reported'],
+    ['Forger version', versionOf(v) || 'Not reported'],
   ]), earnings, more, btn, card);
   if (!$('dlg').open) $('dlg').showModal();
   history.replaceState(null, '', `${location.search}#${v.name}`);
