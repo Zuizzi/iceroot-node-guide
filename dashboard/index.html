@@ -17,7 +17,7 @@
 </head>
 <body>
 <header class="top">
-  <h1>Slotwatch</h1>
+  <h1><a id="home" href="#/live">Slotwatch</a></h1>
   <p class="what">IceRoot testnet, live. <span>Unofficial community view.</span></p>
   <p id="conn" class="conn" data-state="wait" role="status"><i></i><span>Connecting</span></p>
   <div class="tools">
@@ -158,7 +158,7 @@
     </div>
     <div class="tw">
       <table>
-        <thead><tr><th><span class="vh">Track</span></th><th class="r" aria-sort="ascending"><button type="button" data-sort="rank">Rank</button></th><th><button type="button" data-sort="name">Delegate</button></th><th>This round</th><th>Recent rounds</th><th class="r"><button type="button" data-sort="month">30 days</button></th><th class="r c-w">Vote weight</th><th class="r c-v"><button type="button" data-sort="voters">Voters</button></th><th class="c-x">Forger version</th></tr></thead>
+        <thead><tr><th aria-sort="none"><button type="button" data-sort="tracked"><span aria-hidden="true">★</span><span class="vh">Tracked</span></button></th><th class="r" aria-sort="ascending"><button type="button" data-sort="rank">Rank</button></th><th aria-sort="none"><button type="button" data-sort="name">Delegate</button></th><th aria-sort="none"><button type="button" data-sort="place">This round</button></th><th aria-sort="none"><button type="button" data-sort="recent">Recent rounds</button></th><th class="r" aria-sort="none"><button type="button" data-sort="month">30 days</button></th><th class="r c-w" aria-sort="none"><button type="button" data-sort="weight">Vote weight</button></th><th class="r c-v" aria-sort="none"><button type="button" data-sort="voters">Voters</button></th><th class="c-x" aria-sort="none"><button type="button" data-sort="version">Forger version</button></th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
       <p id="empty" class="empty" hidden></p>
