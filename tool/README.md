@@ -229,6 +229,7 @@ Always read the release announcement first: if a release needs extra steps, do t
 | `%APPDATA%\IceRootNodeTool\known_hosts` | Trusted server keys |
 | `%APPDATA%\IceRootNodeTool\history\` | Status history per node (CSV, last 31 days) |
 | `%APPDATA%\IceRootNodeTool\events.jsonl` | The list under What happened |
+| `%APPDATA%\IceRootNodeTool\last.json`, `slot-days.json` | Last known state of each node, and blocks per finished day, for a quick start |
 | `%USERPROFILE%\.ssh\iceroot_node_ed25519` | The tool's private SSH key (keep it private) |
 
 The same key also works in Termius: import `iceroot_node_ed25519` as a key and attach it to the host.

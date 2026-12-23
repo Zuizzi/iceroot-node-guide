@@ -18,13 +18,11 @@ import node_watch as watch
 from node_theme import C, FONT, MONO
 
 try:  # smooth ring; without pillow it is drawn on the canvas
-    from PIL import Image, ImageDraw, ImageGrab, ImageTk
+    from PIL import Image, ImageDraw, ImageTk
 except Exception:  # noqa: BLE001
     Image = None
 
 RANGES = (("24 hours", 86400), ("7 days", 7 * 86400), ("30 days", 30 * 86400))
-SMOOTH = "redraw"
-COVER_MS = 60   # how long the picture of the old view stays after the new one is laid out
 CELL = {"made": ("made", "made"), "now": ("final", "final"), "missed": (None, "miss"), "late": (None, "slot"),
         "todo": (None, "todo")}
 
@@ -263,65 +261,24 @@ class Screens:
         return slots.view(s, time.time()) if s.get("address") == self.feed_addr else None
 
     def _smooth(self, change, *a):
-        if self.covered or not ops.is_windows() or SMOOTH == "none" or self.state() not in ("normal", "zoomed"):
+        """Run a change of the whole window. Windows paints every widget by itself, which shows; so the window keeps
+        its old picture until the new view is laid out, and is then painted in one go."""
+        if self.frozen or not ops.is_windows() or self.state() not in ("normal", "zoomed"):
             change(*a)
             return
         import ctypes
-        u = ctypes.windll.user32
-        hwnd = u.GetAncestor(self.winfo_id(), 2)
-        self.covered = True
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetAncestor(self.winfo_id(), 2)    # GA_ROOT
+        self.frozen = True
+        user32.SendMessageW(hwnd, 0x0B, 0, 0)            # WM_SETREDRAW off
         try:
-            if SMOOTH == "redraw":
-                u.SendMessageW(hwnd, 0x0B, 0, 0)
-                try:
-                    change(*a)
-                    self.update_idletasks()
-                finally:
-                    u.SendMessageW(hwnd, 0x0B, 1, 0)
-                    u.RedrawWindow(hwnd, None, None, 0x1 | 0x80 | 0x100)
-                    self.update_idletasks()
-            elif SMOOTH == "comp":
-                st = u.GetWindowLongW(hwnd, -20)
-                u.SetWindowLongW(hwnd, -20, st | 0x02000000)
-                change(*a)
-                self.update_idletasks()
-                self.after(60, lambda: u.SetWindowLongW(hwnd, -20, st))
-            else:
-                up = self._cover_up()
-                change(*a)
-                self.update_idletasks()
-                if up:
-                    self.after(COVER_MS, self._cover_down)
+            change(*a)
+            self.update_idletasks()
         finally:
-            self.covered = False
-
-    def _cover_up(self):
-        try:
-            x, y, w, h = self.winfo_rootx(), self.winfo_rooty(), self.winfo_width(), self.winfo_height()
-            self._cover_img = ImageTk.PhotoImage(ImageGrab.grab((x, y, x + w, y + h), all_screens=True), master=self)
-            if self.cover is None:
-                self.cover = c = tk.Toplevel(self, bd=0)
-                c.withdraw()
-                c.overrideredirect(True)
-                c.transient(self)
-                self.cover_lab = tk.Label(c, bd=0, padx=0, pady=0, highlightthickness=0)
-                self.cover_lab.pack()
-            self.cover_n += 1
-            self.cover.attributes("-alpha", 0)
-            self.cover_lab.config(image=self._cover_img)
-            self.cover.geometry(f"{w}x{h}+{x}+{y}")
-            self.cover.deiconify()
-            self.cover.update()
-            self.cover.attributes("-alpha", 1)
-            return True
-        except Exception:  # noqa: BLE001  no screen picture (locked screen, remote session): change without it
-            return False
-
-    def _cover_down(self):
-        self.cover_n -= 1
-        if not self.cover_n and self.cover.winfo_exists():
-            self.cover.withdraw()
-            self._cover_img = None
+            self.frozen = False
+            user32.SendMessageW(hwnd, 0x0B, 1, 0)
+            user32.RedrawWindow(hwnd, None, None, 0x1 | 0x80 | 0x100 | 0x400)   # INVALIDATE ALLCHILDREN UPDATENOW FRAME
+            self.update_idletasks()
 
     def _tick(self):
         """Once a second: countdowns on the visible screen, and a restart that waits for its moment."""

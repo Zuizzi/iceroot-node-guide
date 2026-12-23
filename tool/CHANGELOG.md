@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.1.1
+
+- Faster and smoother: switching between screens, options and themes is painted in one go on Windows, without the
+  parts appearing one after the other.
+- The start screen updates only what changed. Its panels no longer blink with every check.
+- Connections stay open while the tool runs: going back to a node needs no new login, and its last values are shown at
+  once. Buttons stay usable while a status is being read.
+- Nodes are checked at the same time, not one after the other, and the status script on the server runs its slow parts
+  side by side.
+- After a start, the last known values are shown until the first check has answered.
+- Fixed: the countdown stood still while the window was maximized.
+
 ## 2.1.0
 
 - New look for the start screen, the relay page and the forger page, in the colours of the Slotwatch dashboard, with

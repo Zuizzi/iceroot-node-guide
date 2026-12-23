@@ -31,7 +31,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.1.0"
+VERSION = "2.1.1"
 
 
 def _tray_icon_class():
@@ -92,7 +92,7 @@ class App(Screens, tk.Tk):
         self.node_old = self._load_last()   # the same from before this start, shown until the first answer
         self.last_fstatus = None
         self.cards, self.cards_key, self.days_key, self.chart_key = [], None, None, None   # what is drawn now
-        self.cover, self.cover_n, self.covered = None, 0, False
+        self.frozen = False     # the window keeps its picture while a new view is laid out
         self.mini = None
         self.pending = None    # a restart or upgrade that waits for a moment without a slot
         self.feed_on, self.feed_addr, self.feed_key = False, "", None

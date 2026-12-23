@@ -53,7 +53,7 @@ ops.latest_release=lambda *a,**k:None
 m.upd.latest=lambda *a,**k:{"version":"","tag":""}
 errs=[]
 m.tk.Tk.report_callback_exception=lambda s,*a:(errs.append(a),traceback.print_exception(*a))
-a=m.App(); a.geometry(os.environ.get('GEO','1240x880')+'+0+0')
+_t=time.perf_counter(); a=m.App(); a.update(); print(os.environ["TAG"],"window up after",round(1000*(time.perf_counter()-_t)),"ms",flush=True); a.geometry(os.environ.get('GEO','1240x880')+'+0+0')
 def spin(s):
     a.after(int(s*1000),a.quit); a.mainloop()
 
@@ -72,7 +72,9 @@ def tour(sfx,pic=False):
     act('relay-forger'+sfx,lambda:a.pick_node(Fo['name']),pic); spin(.3)
     act('forger-home'+sfx,lambda:a.show('home'),pic); act('home-valid'+sfx,lambda:a.show('validator')); act('valid-home'+sfx,lambda:a.show('home'),pic)
 for ns_mode in MODES:
-    ns.SMOOTH=ns_mode
     a.state('normal'); spin(.3); tour(''); tour('',True); act('theme',lambda:a.set_theme('light')); act('theme',lambda:a.set_theme('dark'),True)
     a.state('zoomed'); spin(.6); tour('-MAX'); tour('-MAX')
+a.state('normal'); a.show('home'); spin(.3)
+act('setup-forger',lambda:a.open_setup('forger'),True); act('back',lambda:a.show('home'),True); act('conn',lambda:(a.open_node(R['name']),a._show_conn(True)),True); act('output',lambda:a._show_output(True),True)
+spin(1); ImageGrab.grab().resize((960,540)).save(os.path.join(OUT,TAG+'-end.jpg'),quality=60)
 print(TAG,'errors',len(errs),flush=True); P.kill(); os._exit(0)
