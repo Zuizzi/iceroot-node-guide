@@ -145,7 +145,7 @@ def by_day(missed, now, days=DAYS):
 class Feed(threading.Thread):
     """Reads the running round about once per slot while wanted() is true. on_change() after each answer."""
 
-    def __init__(self, address, wanted, on_change=None, ask=ask, cache=None):
+    def __init__(self, address, wanted, on_change=None, ask=ask, cache=None, ledger=None):
         super().__init__(daemon=True)
         self.address, self.wanted, self.on_change, self.ask = address, wanted, on_change, ask
         self.snap = {}
@@ -153,6 +153,9 @@ class Feed(threading.Thread):
         self.wake = threading.Event()
         self.history_at = 0
         self.history_block = None
+        self.new_ledger, self.ledger = ledger, None    # address -> node_rewards.Ledger
+        self.ledger_at = self.filled_at = 0
+        self.ledger_block = None
         self.cache = cache     # file for day_counts: finished days need not be asked again after a start
         self.day_counts = {}   # (address, midnight) -> own blocks of a finished day
         try:
@@ -191,9 +194,10 @@ class Feed(threading.Thread):
         s = dict(self.snap)
         s.pop("error", None)
         if addr != s.get("address"):
-            for k in ("own", "missed", "counts"):
+            for k in ("own", "missed", "counts", "earned", "filled"):
                 s.pop(k, None)
-            s["address"], self.history_at = addr, 0
+            s["address"], self.history_at, self.ledger_at, self.filled_at = addr, 0, 0, 0
+            self.ledger = self.new_ledger(addr) if addr and self.new_ledger else None
         st, date = self.ask(RELAY, "/network/status")
         now = time.time()
         off = (date - now) if date else 0
@@ -202,6 +206,8 @@ class Feed(threading.Thread):
         if not s.get("clock"):
             conf, _ = self.ask(RELAY, "/network/configuration")
             s["clock"] = Clock(conf["epoch_unix"], (conf.get("milestone") or {}).get("blockTime") or 8)
+            m = conf.get("milestone") or {}
+            s["reward"] = m.get("reward.tiers"), sum(d.get("basisPoints", 0) for d in m.get("donations") or [])
         ck = s["clock"]
         ck.seats = meta.get("seats") or ck.seats
         ck.shift = meta["round"] - ck.slot(tip_t) // ck.seats
@@ -232,6 +238,28 @@ class Feed(threading.Thread):
                 except Exception as e:  # noqa: BLE001  the countdown works without the history
                     self.history_at = time.time() - HISTORY_EVERY + 60
                     self.snap = {**self.snap, "history_error": str(e)}
+            if self.ledger:
+                try:
+                    self.rewards(addr, newest)
+                except Exception:  # noqa: BLE001  the last sums stay; the next step goes on
+                    pass
+
+    def rewards(self, addr, newest):
+        """What the validator earned: a few seconds per step until every block is counted."""
+        led, now = self.ledger, time.time()
+        try:
+            if not led.whole or newest != self.ledger_block or now - self.ledger_at > HISTORY_EVERY:
+                led.read(self.snap["final"])
+                if led.whole:
+                    self.ledger_block, self.ledger_at = newest, now
+        finally:
+            self.snap = {**self.snap, "earned": led.sums(time.time())}
+        if now - self.filled_at > 3600:
+            w = self.ask(INDEXER, "/validator/reliability", {"validator_identifier": {"address": addr}, "windows": [30]})[0]
+            w = w["windows"][0]
+            slots = w["produced"] + w["missed"]
+            self.snap = {**self.snap, "filled": w["produced"] / slots if slots else None}
+            self.filled_at = now
 
     def history(self, addr, ck):
         """Own blocks and missed slots of the shown days."""

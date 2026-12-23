@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.0
+
+- **Earned ROOT**: the forger page shows what your validator earned today, in the last 7 days and in total, and the
+  start screen shows today and the total. The sums come from the payout that the chain records in each of your blocks
+  (block reward without the 10% for the network funds, plus your part of the fees), before anything you share with voters.
+- A figure marked **Est.** is an estimate: the earnings of a day at your current rank, and sums whose older blocks are
+  still being read. The first read takes about half a minute, later ones only fetch new blocks.
+
 ## 2.1.1
 
 - Faster and smoother: a new screen is filled while it is hidden and shown when it is ready, without the parts appearing

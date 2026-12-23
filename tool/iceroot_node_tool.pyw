@@ -21,6 +21,7 @@ import node_watch as watch  # noqa: E402
 import node_update as upd  # noqa: E402
 import node_forger as forger  # noqa: E402
 import node_draft as draft  # noqa: E402
+import node_rewards as rewards  # noqa: E402
 import node_slots as slots  # noqa: E402
 from node_curtain import Curtain  # noqa: E402
 from node_screens import Screens  # noqa: E402
@@ -32,7 +33,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.1.1"
+VERSION = "2.2.0"
 
 
 def _tray_icon_class():
@@ -98,7 +99,8 @@ class App(Screens, tk.Tk):
         self.pending = None    # a restart or upgrade that waits for a moment without a slot
         self.feed_on, self.feed_addr, self.feed_key = False, "", None
         self.feed = slots.Feed(lambda: self.feed_addr, lambda: self.feed_on, lambda: self.ui(self._feed_changed),
-                               cache=ops.app_dir() / "slot-days.json")
+                               cache=ops.app_dir() / "slot-days.json",
+                               ledger=lambda a: rewards.Ledger(a, path=ops.app_dir() / "rewards.json"))
         self.last_status = None
         self.step_states = {}
         self.cur_screen = "home"

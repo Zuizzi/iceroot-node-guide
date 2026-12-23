@@ -13,6 +13,7 @@ from tkinter import messagebox, ttk
 
 import node_forger as forger
 import node_ops as ops
+import node_rewards as rewards
 import node_slots as slots
 import node_watch as watch
 from node_theme import C, FONT, MONO
@@ -303,11 +304,13 @@ class Screens:
     def _feed_changed(self):
         """New answer from the public API."""
         s = self.feed.snap
-        key = (s.get("address"), tuple(s.get("own") or ()), tuple(s.get("missed") or ()), bool(s.get("history_error")))
+        key = (s.get("address"), tuple(s.get("own") or ()), tuple(s.get("missed") or ()), bool(s.get("history_error")),
+               str(s.get("earned")), s.get("filled"), s.get("ranks", {}).get(s.get("address")))
         if key != self.feed_key:
             self.feed_key = key
             self._home_events()
             self._show_days()
+            self._show_earned()
             self._render_deployed()
 
     def _slot_words(self, v):
@@ -519,7 +522,7 @@ class Screens:
             facts = tk.Frame(card, bg=C["panel"])
             facts.pack(fill="x", pady=(self.px(10), self.px(10)))
             f = self._facts(facts, (("height", "Height"), ("peers", "Peers"), ("disk", "Disk")) if role == "relay" else
-                            (("block", "Last block"), ("missed", "Missed"), ("link", "Relay link")))
+                            (("block", "Last block"), ("missed", "Missed"), ("earned", "ROOT today"), ("link", "Relay link")), 90)
             bar = tk.Canvas(card, height=self.px(12), bg=C["strip"], highlightthickness=0, bd=0, width=100)
             bar.pack(fill="x")
             bar.rows, bar.key = [], None
@@ -572,7 +575,10 @@ class Screens:
             put(f["block"][1], f"{d['forged']} in the log in 24 hours" if d.get("forged") else "none yet" if d else "")
         missed = [t for t in s.get("missed", []) if t > time.time() - 86400] if mine and s.get("missed") is not None else None
         put(f["missed"][0], "-" if missed is None else str(len(missed)), "miss" if missed else "ink")
-        put(f["missed"][1], "in the last 24 hours" if missed is not None else "")
+        put(f["missed"][1], "last 24 hours" if missed is not None else "")
+        sums = s.get("earned") if mine else None
+        put(f["earned"][0], rewards.text(sums["today"]) if sums else "-")
+        put(f["earned"][1], f"{rewards.text(sums['total'])} in all" if sums else "")
         lk = d.get("link")
         put(f["link"][0], lk.capitalize() if lk else "-", "brick" if lk == "down" else "ink")
         put(f["link"][1], "private, WireGuard" if n.get("link", "wireguard") == "wireguard" else "public address")
@@ -816,8 +822,12 @@ class Screens:
             val = label(r, "", 10, color="mute", anchor="e")
             val.pack(side="right")
             self.checks[k] = (mark, name, val, act)
+        earn = tk.Frame(P, bg=C["bg"])
+        earn.pack(fill="x", pady=(P_(8), 0))
+        self.earn = self._facts(earn, (("today", "Earned today"), ("week", "Earned, last 7 days"),
+                                       ("total", "Earned in total"), ("day", "A day at this rank")))
         low = tk.Frame(P, bg=C["bg"])
-        low.pack(fill="x", pady=(P_(16), 0))
+        low.pack(fill="x", pady=(P_(10), 0))
         low.columnconfigure(0, weight=6, uniform="l")
         low.columnconfigure(1, weight=5, uniform="l")
         a = tk.Frame(low, bg=C["bg"])
@@ -836,7 +846,7 @@ class Screens:
         self.t_blocks = tk.Frame(b, bg=C["bg"])
         self.t_blocks.pack(fill="x")
         acts = tk.Frame(P, bg=C["bg"])
-        acts.pack(fill="x", pady=P_(16))
+        acts.pack(fill="x", pady=(P_(8), P_(4)))
         self.forger_actions = []
 
         def btn(text, cmd, needs=True):
@@ -917,6 +927,8 @@ class Screens:
             (self._show_fstatus if role == "forger" else self._show_status)(ts_d[1])
         self._draw_chart()
         self._show_days()
+        if getattr(self, "feed", None):
+            self._show_earned()
         self._page_slot(self._slot_view() if getattr(self, "feed", None) else None)
         self._refresh_buttons()
         self.pages[role].pack(fill="x", padx=self.page_scroll.pad(self.px(32)))   # last: filled while it is hidden
@@ -1185,6 +1197,23 @@ class Screens:
         except OSError:
             pass
         self.ui(self._home_events)
+
+    def _show_earned(self):
+        """Payouts of the open forger. Exact, or marked Est. while older blocks are still being read."""
+        s = self.feed.snap
+        ok = s.get("address") and s.get("address") == self._my_address()
+        sums = s.get("earned") if ok else None
+        for k, (v, sub) in self.earn.items():
+            if k == "day":
+                rank = s.get("ranks", {}).get(s["address"]) if ok else None
+                day = rewards.per_day(*s.get("reward") or (None, 0), rank, s.get("filled")) if ok else None
+                put(v, "-" if day is None else rewards.text((day, 0, False)))
+                put(sub, "" if day is None else f"ROOT at rank {rank}")
+            else:
+                put(v, rewards.text(sums[k]) if sums else "-")
+                n = sums[k][1] if sums else 0
+                put(sub, f"ROOT for {n:,} block{'' if n == 1 else 's'}" if sums else
+                    "reading the blocks..." if ok and k == "today" else "")
 
     def _show_days(self):
         cv = getattr(self, "days_cv", None)
