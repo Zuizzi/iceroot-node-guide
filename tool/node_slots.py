@@ -145,7 +145,7 @@ def by_day(missed, now, days=DAYS):
 class Feed(threading.Thread):
     """Reads the running round about once per slot while wanted() is true. on_change() after each answer."""
 
-    def __init__(self, address, wanted, on_change=None, ask=ask):
+    def __init__(self, address, wanted, on_change=None, ask=ask, cache=None):
         super().__init__(daemon=True)
         self.address, self.wanted, self.on_change, self.ask = address, wanted, on_change, ask
         self.snap = {}
@@ -153,7 +153,12 @@ class Feed(threading.Thread):
         self.wake = threading.Event()
         self.history_at = 0
         self.history_block = None
+        self.cache = cache     # file for day_counts: finished days need not be asked again after a start
         self.day_counts = {}   # (address, midnight) -> own blocks of a finished day
+        try:
+            self.day_counts = {(a, t): n for a, t, n in json.loads(cache.read_text("utf-8"))} if cache else {}
+        except (OSError, ValueError, TypeError):
+            pass
 
     def stop(self):
         self.stop_ev.set()
@@ -215,6 +220,8 @@ class Feed(threading.Thread):
         s["made_to"] = max(s["made"], default=-1)
         s["at"] = time.time()
         self.snap = s
+        if self.on_change:
+            self.on_change()   # the countdown does not wait for the history
         if addr:
             own = next((b for b in page["blocks"] if b["producer"] == addr), None)
             newest = own["block_identifier"]["index"] if own else self.history_block
@@ -232,7 +239,7 @@ class Feed(threading.Thread):
         since = int(days[0][0] * 1000)
         who = {"validator_identifier": {"address": addr}}
         own, _ = self.ask(INDEXER, "/search/blocks", {**who, "min_time_ms": since, "limit": 6})
-        counts = []
+        counts, known = [], len(self.day_counts)
         for a, b, _m in days:
             n = self.day_counts.get((addr, a))
             if n is None:
@@ -241,6 +248,12 @@ class Feed(threading.Thread):
                 if b < time.time() - 1800:   # long over: its blocks are final
                     self.day_counts[addr, a] = n
             counts.append(n)
+        if self.cache and len(self.day_counts) != known:
+            self.day_counts = {k: n for k, n in self.day_counts.items() if k[1] >= days[0][0]}
+            try:
+                self.cache.write_text(json.dumps([[*k, n] for k, n in self.day_counts.items()]), "utf-8")
+            except OSError:
+                pass
         missed, offset = [], 0
         while offset is not None and offset < 1000:
             m, _ = self.ask(INDEXER, "/search/missed-slots", {**who, "min_time_ms": since, "limit": 100,

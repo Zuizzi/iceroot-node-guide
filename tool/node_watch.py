@@ -108,6 +108,7 @@ def prune(p, keep_days=KEEP_DAYS):
         w.writerow(FIELDS)
         for r in rows:
             w.writerow(["" if r[k] is None else r[k] for k in FIELDS])
+    _cache.pop(p, None)
 
 
 def _num(v):
@@ -117,17 +118,34 @@ def _num(v):
         return None
 
 
-def _read(p):
+def _rows(lines):
     out = []
-    try:
-        with p.open(newline="") as f:
-            for r in csv.DictReader(f):
-                row = {k: _num(r.get(k)) for k in FIELDS}
-                if row["ts"]:
-                    out.append(row)
-    except OSError:
-        pass
+    for r in csv.reader(lines):
+        row = dict(zip(FIELDS, [_num(v) for v in r] + [None] * (len(FIELDS) - len(r))))
+        if row["ts"]:    # the header has none
+            out.append(row)
     return out
+
+
+_cache = {}   # path -> (bytes read, rows): the screens ask often, and only the end of the file is new
+
+
+def _read(p):
+    done, rows = _cache.get(p, (0, []))
+    try:
+        size = p.stat().st_size
+        if size < done:
+            done, rows = 0, []
+        if size > done:
+            with p.open("rb") as f:
+                f.seek(done)
+                new = f.read()
+            new = new[:new.rfind(b"\n") + 1]    # a line that is being written is read next time
+            done, rows = done + len(new), rows + _rows(new.decode("utf-8", "replace").splitlines())
+            _cache[p] = (done, rows)
+    except OSError:
+        return []
+    return rows
 
 
 def load(n, since=None):
@@ -147,6 +165,7 @@ def disk_forecast(rows):
 # ---------------------------------------------------------------- what happened
 
 KEEP_EVENTS = 300
+_events_lock = threading.Lock()   # nodes are checked side by side
 
 
 def events_path() -> Path:
@@ -157,10 +176,11 @@ def add_event(node, level, title, text="", ts=None):
     """Remember one alert or finished action for the start screen."""
     p = events_path()
     line = json.dumps({"ts": int(ts or time.time()), "node": node, "level": level, "title": title, "text": text})
-    with p.open("a", encoding="utf-8") as f:
-        f.write(line + "\n")
-    if p.stat().st_size > 200_000:
-        p.write_text("\n".join(p.read_text("utf-8").splitlines()[-KEEP_EVENTS:]) + "\n", encoding="utf-8")
+    with _events_lock:
+        with p.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+        if p.stat().st_size > 200_000:
+            p.write_text("\n".join(p.read_text("utf-8").splitlines()[-KEEP_EVENTS:]) + "\n", encoding="utf-8")
 
 
 def last_events(count=6):
@@ -399,27 +419,46 @@ class Watcher(threading.Thread):
             cfg = self.get_cfg()
             al = cfg.get("alerts", {})
             once, self.once = self.once, False
-            if al.get("enabled"):
-                self.check_all(cfg)
-            if once:
-                for n in list(cfg.get("nodes", [])):
-                    if not (al.get("enabled") and n.get("watch")) and not self.stop_ev.is_set():
-                        self.check_node(n, {**al, "auto_drop": False, "release": False})
+            self.check_all(cfg, once)
             interval = max(1, int(al.get("interval", 5))) * 60
             self.wake.wait(interval)
             self.wake.clear()
 
-    def check_all(self, cfg):
+    def check_all(self, cfg, once=False):
+        """Every watched node (once: every saved node), all at the same time: one slow server delays only itself."""
         al = cfg.get("alerts", {})
-        if al.get("release", True) and time.time() - self.last_release_check > RELEASE_EVERY:
+        jobs, watched = [], []
+        for n in list(cfg.get("nodes", [])):
+            if al.get("enabled") and n.get("watch"):
+                watched.append(n)
+                jobs.append((self.check_node, n, al, validator_target(cfg, n)))
+            elif once:
+                jobs.append((self.check_node, n, {**al, "auto_drop": False}))
+        if al.get("enabled") and al.get("release", True) and time.time() - self.last_release_check > RELEASE_EVERY:
             self.last_release_check = time.time()
-            try:
-                self.release = self.latest()
-            except Exception:  # noqa: BLE001  offline: try again next time
-                self.last_release_check = time.time() - RELEASE_EVERY + 1800
-        for n in cfg.get("nodes", []):
-            if n.get("watch") and not self.stop_ev.is_set():
-                self.check_node(n, al, validator_target(cfg, n))
+            jobs.append((self._look_for_release,))
+        threads = [threading.Thread(target=f, args=a, daemon=True) for f, *a in jobs]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        if al.get("release", True):
+            for n in watched:
+                self._tell_release(node_name(n))
+
+    def _look_for_release(self):
+        try:
+            self.release = self.latest()
+        except Exception:  # noqa: BLE001  offline: try again next time
+            self.last_release_check = time.time() - RELEASE_EVERY + 1800
+
+    def _tell_release(self, name):
+        st = self.state.get(name, {})
+        inst, tag = st.get("installed"), (self.release or {}).get("tag")
+        if inst and tag and ops.is_newer(self.release["version"], inst) and st.get("told_release") != tag:
+            st["told_release"] = tag
+            self.notify(name, "info", "heartwood upgrade available",
+                        f"{tag} is out (installed {inst}). Open the relay page > Upgrade.")
 
     def check_forger(self, n, settings):
         name = node_name(n)
@@ -491,13 +530,7 @@ class Watcher(threading.Thread):
         for level, title, text in changes(st["problems"], new):
             self.notify(name, level, title, text)
         st["problems"] = new
-        if d and self.release and settings.get("release", True):
-            inst = ops.installed_version(d)
-            tag = self.release["tag"]
-            if inst and ops.is_newer(self.release["version"], inst) and st.get("told_release") != tag:
-                st["told_release"] = tag
-                self.notify(name, "info", "heartwood upgrade available",
-                            f"{tag} is out (installed {inst}). Open the relay page > Upgrade.")
+        st["installed"] = ops.installed_version(d) if d else None
         if self.on_status:
             self.on_status(name, d, new)
         return new

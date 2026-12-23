@@ -2,6 +2,7 @@
 
 Mixed into App (iceroot_node_tool.pyw), which owns the connection, the tasks and the settings.
 """
+import json
 import math
 import sys
 import time
@@ -259,15 +260,32 @@ class Screens:
         s = self.feed.snap
         return slots.view(s, time.time()) if s.get("address") == self.feed_addr else None
 
+    def _smooth(self, change, *a):
+        """Run a change of the whole window; on Windows behind a picture of the old view (node_curtain)."""
+        if self.curtain_up or not self.curtain.up():
+            change(*a)
+            return
+        self.curtain_up = True
+        try:
+            change(*a)
+            self.update_idletasks()
+            end = time.monotonic() + .15
+            while time.monotonic() < end and self.tk.dooneevent(4 | 2):    # TCL_WINDOW_EVENTS, TCL_DONT_WAIT: paint now
+                pass
+            self.update_idletasks()
+        finally:
+            self.curtain.down()
+            self.curtain_up = False
+
     def _tick(self):
         """Once a second: countdowns on the visible screen, and a restart that waits for its moment."""
         try:
-            shown = self.state() == "normal"
+            shown = self.state() in ("normal", "zoomed")
             addr = self._my_address()
             if addr != self.feed_addr:
                 self.feed_addr = addr
                 self.feed.wake.set()
-            on = bool(self.mini or self.pending or (shown and self.cur_screen in ("home", "monitor")))
+            on = bool(self.mini or self.pending or shown)
             if on and not self.feed_on:
                 self.feed.wake.set()
             self.feed_on = on
@@ -421,7 +439,7 @@ class Screens:
             k = next(iter(pr))
             return watch.TITLES.get(k, "Problem"), "brick", pr[k]
         if ts is None:
-            return "Not checked yet", "mute", ""
+            return "Checking..." if name in self.node_old else "Not checked yet", "mute", ""
         if d is None:
             return "Not reachable", "brick", "The last connection failed."
         if d.get("active") != "active":
@@ -442,41 +460,33 @@ class Screens:
             return
         nodes = sorted(self.cfg["nodes"], key=lambda n: (watch.role(n) != "relay", watch.node_name(n)))
         show, hide = (self.home_main, self.home_first) if nodes else (self.home_first, self.home_main)
-        hide.pack_forget()
-        show.pack(fill="both", expand=True)
+        if hide.winfo_manager() or not show.winfo_manager():
+            hide.pack_forget()
+            show.pack(fill="both", expand=True)
         states = [self._node_state(n) for n in nodes]
         bad = [s for s in states if s[1] == "brick"]
         text = ("" if not nodes else f"{len(bad)} of {len(nodes)} nodes need a look." if bad else
-                "Checking your nodes..." if any(s[0] == "Not checked yet" for s in states) else "Everything is running."
+                "Checking your nodes..." if any(s[0] in ("Not checked yet", "Checking...") for s in states) else "Everything is running."
                 if all(s[1] == "ok" for s in states) else "")
         put(self.l_overall, text, "brick" if bad else "mute")
-        for w in box.winfo_children():
-            w.destroy()
-        for i in range(2):
-            box.columnconfigure(i, weight=1, uniform="d")
-        for i, (n, (word, col, why)) in enumerate(zip(nodes, states)):
-            name, role = watch.node_name(n), watch.role(n)
-            d = self.node_last.get(name, (None, None))[1] or {}
-            card = tk.Frame(box, bg=C["panel"], padx=self.px(20), pady=self.px(16))
-            card.grid(row=i // 2, column=i % 2, sticky="nsew", padx=(0, self.px(8)) if i % 2 == 0 else (self.px(8), 0),
-                      pady=(0, self.px(14)))
-            top = tk.Frame(card, bg=C["panel"])
-            top.pack(fill="x")
-            label(top, "Forger" if role == "forger" else "Relay", 16, True).pack(side="left")
-            label(top, name, 10, color="mute").pack(side="left", padx=self.px(12), pady=(self.px(5), 0))
-            label(top, word, 11, True, col).pack(side="right", pady=(self.px(4), 0))
-            facts = tk.Frame(card, bg=C["panel"])
-            facts.pack(fill="x", pady=(self.px(10), self.px(10)))
-            rows = watch.load(n, time.time() - 86400)
-            if role == "relay":
-                f = self._facts(facts, (("height", "Height"), ("peers", "Peers"), ("disk", "Disk")))
+        key = [(watch.node_name(n), watch.role(n)) for n in nodes]
+        if key != self.cards_key:
+            self.cards_key = key
+            self._build_cards(box, key)
+        for n, (word, col, why), (l_word, f, bar, l_note) in zip(nodes, states, self.cards):
+            name = watch.node_name(n)
+            ts, d = self.node_last.get(name, (None, None))
+            d = (self.node_old.get(name) if ts is None else d) or {}
+            put(l_word, word, col)
+            if watch.role(n) == "relay":
                 self._fill_relay(f, d)
             else:
-                f = self._facts(facts, (("block", "Last block"), ("missed", "Missed"), ("link", "Relay link")))
                 self._fill_forger(f, d, n)
-            bar = tk.Canvas(card, height=self.px(12), bg=C["strip"], highlightthickness=0, bd=0, width=100)
-            bar.pack(fill="x")
-            bar.bind("<Configure>", lambda _e, b=bar, r=rows: self._uptime_bar(b, r, 86400))
+            bar.rows = rows = watch.load(n, time.time() - 86400)
+            now = (len(rows), rows[-1]["ts"] if rows else 0, C["bg"])
+            if now != bar.key:
+                bar.key = now
+                self._uptime_bar(bar, rows, 86400)
             if why:
                 note, ncol = why, "brick"
             elif len(rows) > 1:
@@ -486,10 +496,39 @@ class Screens:
                 note, ncol = "The first checks are running", "mute"
             else:
                 note, ncol = "Turn on Alerts to record uptime", "mute"
-            wrap_to_width(label(card, note, 10, color=ncol)).pack(fill="x", pady=(self.px(5), 0))
+            put(l_note, note, ncol)
+        self._home_events()
+
+    def _build_cards(self, box, nodes):
+        """Empty panels; _render_deployed fills them and changes only what is new."""
+        for w in box.winfo_children():
+            w.destroy()
+        self.cards = []
+        for i in range(2):
+            box.columnconfigure(i, weight=1, uniform="d")
+        for i, (name, role) in enumerate(nodes):
+            card = tk.Frame(box, bg=C["panel"], padx=self.px(20), pady=self.px(16))
+            card.grid(row=i // 2, column=i % 2, sticky="nsew", padx=(0, self.px(8)) if i % 2 == 0 else (self.px(8), 0),
+                      pady=(0, self.px(14)))
+            top = tk.Frame(card, bg=C["panel"])
+            top.pack(fill="x")
+            label(top, "Forger" if role == "forger" else "Relay", 16, True).pack(side="left")
+            label(top, name, 10, color="mute").pack(side="left", padx=self.px(12), pady=(self.px(5), 0))
+            l_word = label(top, "", 11, True)
+            l_word.pack(side="right", pady=(self.px(4), 0))
+            facts = tk.Frame(card, bg=C["panel"])
+            facts.pack(fill="x", pady=(self.px(10), self.px(10)))
+            f = self._facts(facts, (("height", "Height"), ("peers", "Peers"), ("disk", "Disk")) if role == "relay" else
+                            (("block", "Last block"), ("missed", "Missed"), ("link", "Relay link")))
+            bar = tk.Canvas(card, height=self.px(12), bg=C["strip"], highlightthickness=0, bd=0, width=100)
+            bar.pack(fill="x")
+            bar.rows, bar.key = [], None
+            bar.bind("<Configure>", lambda _e, b=bar: self._uptime_bar(b, b.rows, 86400))
+            l_note = wrap_to_width(label(card, "", 10, color="mute"))
+            l_note.pack(fill="x", pady=(self.px(5), 0))
             self._link(card, f"Open {role}", lambda nm=name: self.open_node(nm), 11, True).pack(
                 anchor="w", pady=(self.px(10), 0))
-        self._home_events()
+            self.cards.append((l_word, f, bar, l_note))
 
     def _uptime_bar(self, cv, rows, span):
         cv.delete("all")
@@ -668,6 +707,9 @@ class Screens:
             self.log("Fill in the VPS address and username, then Set up key login (once) and Connect.", "dim")
 
     def _show_conn(self, on):
+        self._smooth(self._set_conn, on)
+
+    def _set_conn(self, on):
         self.conn_open = on
         self.b_conn.config(text="Hide connection" if on else "Connection")
         if on:
@@ -676,6 +718,10 @@ class Screens:
             self.conn.pack_forget()
 
     def _show_output(self, on):
+        if on != self.drawer_open:
+            self._smooth(self._set_output, on)
+
+    def _set_output(self, on):
         self.drawer_open = on
         self.b_drawer.config(text="Hide output" if on else "Show output")
         if on:
@@ -859,21 +905,22 @@ class Screens:
         for r, p in self.pages.items():
             if r != role:
                 p.pack_forget()
-        self.pages[role].pack(fill="x", padx=self.page_scroll.pad(self.px(32)))
         self.actions = self.forger_actions if role == "forger" else self.relay_actions
         self.b_logs_cur = self.b_flogs if role == "forger" else self.b_logs
         n = self._current_node()
         self.l_mtitle.config(text="Forger" if role == "forger" else "Relay")
         self.l_msub.config(text=watch.node_name(n) if n else "not saved yet")
-        self.page_scroll.cv.yview_moveto(0)
         self._clear_page()
         ts_d = self.node_last.get(watch.node_name(n)) if n else None
         if ts_d and ts_d[1]:
+            self.installed = self.installed or ops.installed_version(ts_d[1])
             (self._show_fstatus if role == "forger" else self._show_status)(ts_d[1])
         self._draw_chart()
         self._show_days()
         self._page_slot(self._slot_view() if getattr(self, "feed", None) else None)
         self._refresh_buttons()
+        self.pages[role].pack(fill="x", padx=self.page_scroll.pad(self.px(32)))   # last: filled while it is hidden
+        self.page_scroll.cv.yview_moveto(0)
 
     def _clear_page(self):
         put(self.r_height, "-")
@@ -886,13 +933,24 @@ class Screens:
         self._show_alert_stat()
 
     # ------------------------------------------------------------ status of the open node
-    def _keep(self, d):
-        """Remember an answer of the open node for the start screen."""
-        n = self._current_node()
-        if not n:
-            return
+    def _load_last(self):
+        try:
+            old = json.loads((ops.app_dir() / "last.json").read_text("utf-8"))
+            return {k: v for k, v in old.items() if isinstance(v, dict)}
+        except (OSError, ValueError, AttributeError):
+            return {}
+
+    def _keep(self, n, d):
+        """Remember a node's answer (None: not reachable) for the start screen."""
         name = watch.node_name(n)
         self.node_last[name] = (time.time(), d)
+        if not d:
+            return
+        self.node_old[name] = {k: v for k, v in d.items() if k not in ("api", "lastlog", "refuse")}
+        try:
+            (ops.app_dir() / "last.json").write_text(json.dumps(self.node_old), "utf-8")
+        except (OSError, TypeError):
+            pass
         addr = d.get("validator")
         if watch.role(n) == "forger" and addr and n.get("address") != addr:
             n["address"] = addr
@@ -900,7 +958,6 @@ class Screens:
 
     def _show_status(self, d):
         self.last_status = d
-        self._keep(d)
         h = d.get("height")
         put(self.r_height, f"{h:,}" if isinstance(h, int) else "-")
         act = d.get("active") or "unknown"
@@ -950,7 +1007,6 @@ class Screens:
 
     def _show_fstatus(self, d):
         self.last_fstatus = d
-        self._keep(d)
         n = self._current_node()
         lk = d.get("link")
         self._check("link", None if not lk else lk == "up", (d.get("relays") or "").strip("[]").replace('"', ""))
@@ -1134,9 +1190,15 @@ class Screens:
         cv = getattr(self, "days_cv", None)
         if cv is None or not getattr(self, "feed", None):
             return
-        cv.delete("all")
         s = self.feed.snap
         ok = s.get("address") and s.get("address") == self._my_address() and s.get("counts") is not None
+        own = (s.get("own") or [])[:5]
+        key = (ok, cv.winfo_width(), C["bg"], tuple(s.get("missed") or ()), tuple(s.get("counts") or ()), tuple(own),
+               sum(h <= s.get("final", 0) for _t, _r, h in own), int(time.time() // 600)) if ok else None
+        if ok and key == self.days_key:
+            return
+        self.days_key = key
+        cv.delete("all")
         for w in self.t_blocks.winfo_children():
             w.destroy()
         if not ok:
@@ -1184,7 +1246,6 @@ class Screens:
             style = "On.TButton" if s == self.span else "TButton"
             if str(b.cget("style")) != style:
                 b.config(style=style)
-        cv.delete("all")
         W, H = cv.winfo_width(), cv.winfo_height()
         n = self._current_node()
         if W < 50:
@@ -1192,6 +1253,11 @@ class Screens:
         now = time.time()
         t0 = now - self.span
         rows = watch.load(n, t0) if n else []
+        key = (watch.node_name(n) if n else "", self.span, W, H, C["bg"], len(rows), rows[-1]["ts"] if rows else 0)
+        if key == self.chart_key and rows and self.rstat["up"][0].cget("text") != "-":
+            return
+        self.chart_key = key
+        cv.delete("all")
         v, sub = self.rstat["up"]
         if not rows:
             put(v, "-")
@@ -1311,8 +1377,7 @@ class Screens:
         for cv in (self.h_strip, getattr(self, "m_strip", None) if self.mini else None):
             if cv:
                 cv.draw(cv.view, True)
-        self.ring.key = None
-        self._ev_key = None
+        self.ring.key = self._ev_key = None
         self._render_deployed()
         self._draw_chart()
         self._show_days()

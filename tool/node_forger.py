@@ -95,15 +95,20 @@ wg show {WG_IF} | sed -n '1,8p'
 
 # ---------------------------------------------------------------- forger status (monitor)
 
+# slow commands side by side, as in node_ops.STATUS
 FORGER_STATUS = r"""
-kv() { printf '%s=%s\n' "$1" "$2"; }
 F=heartwood-testnet-forger.service
+exec 3< <(heartwood version --verbose 2>/dev/null </dev/null)
+exec 4< <(journalctl --user -u $F --since -30min --no-pager -o cat 2>/dev/null </dev/null)
+exec 5< <(journalctl --user -u $F --since -24h --no-pager -o cat 2>/dev/null </dev/null | grep -ciE 'forged (a |new )?block|block\.forged')
+exec 6< <(timedatectl show -p NTPSynchronized --value 2>/dev/null </dev/null)
+kv() { printf '%s=%s\n' "$1" "$2"; }
 U="$HOME/.config/systemd/user/$F"
 kv active "$(systemctl --user is-active $F 2>/dev/null)"
 kv enabled "$(systemctl --user is-enabled $F 2>/dev/null)"
 kv since "$(systemctl --user show -p ActiveEnterTimestamp --value $F 2>/dev/null)"
 kv restarts "$(systemctl --user show -p NRestarts --value $F 2>/dev/null)"
-V="$(heartwood version --verbose 2>/dev/null || true)"
+V="$(cat <&3)"
 kv version "$(printf '%s\n' "$V" | head -1)"
 kv release "$(printf '%s\n' "$V" | sed -n 's/^release: *//p' | head -1)"
 kv unit "$([ -f "$U" ] && echo yes || echo no)"
@@ -117,16 +122,16 @@ kv keyid "$(jq -r '.validators[0].consensus.keyId // empty' "$HOME/.config/heart
 kv relays "$(jq -c '[.forger.plugins[] | select(.package=="heartwood-forger") | .options.relays[]? | .address + ":" + (.port|tostring)]' "$HOME/.config/heartwood/testnet/app.json" 2>/dev/null)"
 RIP="$(jq -r '.forger.plugins[] | select(.package=="heartwood-forger") | .options.relays[0].address // empty' "$HOME/.config/heartwood/testnet/app.json" 2>/dev/null)"
 kv link "$([ -n "$RIP" ] && (timeout 4 bash -c "</dev/tcp/$RIP/17668" 2>/dev/null && echo up || echo down))"
-L="$(journalctl --user -u $F --since -30min --no-pager -o cat 2>/dev/null)"
+L="$(cat <&4)"
 kv refuse "$(printf '%s\n' "$L" | grep -iE 'will not sign|refus' | tail -1 | cut -c1-300)"
 kv norecord "$(printf '%s\n' "$L" | grep -c 'has no signing record')"
-kv forged "$(journalctl --user -u $F --since -24h --no-pager -o cat 2>/dev/null | grep -ciE 'forged (a |new )?block|block\.forged')"
+kv forged "$(cat <&5)"
 kv lastlog "$(printf '%s\n' "$L" | tail -1 | cut -c1-200)"
 kv disk "$(df --output=pcent "$HOME" | tail -1 | tr -dc 0-9)"
 kv mem "$(free -h | awk '/^Mem:/ {print $3 " of " $2}')"
 kv uptime "$(uptime -p)"
 kv reboot "$([ -f /var/run/reboot-required ] && echo yes || echo no)"
-kv ntp "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)"
+kv ntp "$(cat <&6)"
 """
 
 FORGER_LOGS = f"journalctl --user -u {FORGER_UNIT} -f -n 60 --no-pager -o cat"

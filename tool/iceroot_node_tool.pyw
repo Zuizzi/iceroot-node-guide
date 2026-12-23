@@ -22,6 +22,7 @@ import node_update as upd  # noqa: E402
 import node_forger as forger  # noqa: E402
 import node_draft as draft  # noqa: E402
 import node_slots as slots  # noqa: E402
+from node_curtain import Curtain  # noqa: E402
 from node_screens import Screens  # noqa: E402
 from node_theme import C, FONT, MONO, use_theme  # noqa: E402
 
@@ -31,7 +32,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.1.0"
+VERSION = "2.1.1"
 
 
 def _tray_icon_class():
@@ -68,7 +69,9 @@ class App(Screens, tk.Tk):
         self.cfg.setdefault("theme", "system")
         ops.save_config(self.cfg)
         self.theme = use_theme(self.cfg["theme"])
-        self.node = None
+        self.pool = {}         # (host, port, user) -> open connection; going back to a node needs no new login
+        self.pool_locks = {}
+        self.reading = set()   # nodes whose status is being read; that blocks no buttons
         self.q = queue.Queue()
         self.busy = False
         self.stop_logs = None
@@ -87,11 +90,15 @@ class App(Screens, tk.Tk):
         self.tray_told = False
         self.node_problems = {}
         self.node_last = {}    # node name -> (time, parsed status or None) of the last answer
+        self.node_old = self._load_last()   # the same from before this start, shown until the first answer
         self.last_fstatus = None
+        self.cards, self.cards_key, self.days_key, self.chart_key = [], None, None, None   # what is drawn now
+        self.curtain, self.curtain_up = Curtain(self), False
         self.mini = None
         self.pending = None    # a restart or upgrade that waits for a moment without a slot
         self.feed_on, self.feed_addr, self.feed_key = False, "", None
-        self.feed = slots.Feed(lambda: self.feed_addr, lambda: self.feed_on, lambda: self.ui(self._feed_changed))
+        self.feed = slots.Feed(lambda: self.feed_addr, lambda: self.feed_on, lambda: self.ui(self._feed_changed),
+                               cache=ops.app_dir() / "slot-days.json")
         self.last_status = None
         self.step_states = {}
         self.cur_screen = "home"
@@ -122,8 +129,7 @@ class App(Screens, tk.Tk):
     def _build_all(self):
         if self.foot is not None:
             self.foot.destroy()
-        for f in self.screens.values():
-            f.destroy()
+            self.stage.destroy()
         self._style()
         self.foot = foot = ttk.Frame(self, padding=(16, 4, 16, 8))
         foot.pack(side="bottom", fill="x")
@@ -151,7 +157,9 @@ class App(Screens, tk.Tk):
             lab = tk.Label(foot, text=label, bg=C["bg"], fg=C["link"], cursor="hand2", font=(FONT[0], 8, "underline"))
             lab.pack(side="right", padx=(10, 0))
             lab.bind("<Button-1>", lambda _e, u=url: webbrowser.open(u))
-        self.screens = {n: ttk.Frame(self) for n in ("home", "monitor", "setup", "validator")}
+        self.stage = tk.Frame(self, bg=C["bg"])    # the screens lie on top of each other in here
+        self.stage.pack(fill="both", expand=True)
+        self.screens = {n: ttk.Frame(self.stage) for n in ("home", "monitor", "setup", "validator")}
         self._build_home(self.screens["home"])
         self._build(self.screens["monitor"])
         self._build_setup(self.screens["setup"])
@@ -172,6 +180,9 @@ class App(Screens, tk.Tk):
             pass
 
     def set_theme(self, choice):
+        self._smooth(self._set_theme, choice)
+
+    def _set_theme(self, choice):
         """Switch theme in place: restyle and recolour every widget; nothing is rebuilt or disconnected."""
         old = dict(C)
         self.cfg["theme"] = choice
@@ -229,11 +240,13 @@ class App(Screens, tk.Tk):
             self._recolor(child, rev)
 
     def show(self, name):
+        self._smooth(self._show, name)
+
+    def _show(self, name):
         self.cur_screen = name
-        for n, f in self.screens.items():
-            if n != name:
-                f.pack_forget()
-        self.screens[name].pack(fill="both", expand=True)
+        if name == "home":
+            self._render_deployed()
+            self._home_slot(self._slot_view())
         if name == "validator":
             relays = [watch.node_name(n) for n in self.cfg["nodes"] if watch.role(n) == "relay"]
             self.cb_vnode["values"] = relays
@@ -253,12 +266,20 @@ class App(Screens, tk.Tk):
             if n:
                 self.v_role.set("Forger" if watch.role(n) == "forger" else "Relay")
             self._apply_role()
-            self._show_alert_stat()
-            self._refresh_buttons()
             if not self.monitor_started and self.cfg.get("host") and self.cfg.get("user") \
                     and Path(self.cfg["key"]).exists():
                 self.after(200, lambda: self.task(self._t_status, "Connecting"))
             self.monitor_started = True
+        # The screen is filled and laid out while it is hidden, and covers the old one before that goes: every widget
+        # paints once, and nothing blank shows in between.
+        new = self.screens[name]
+        self.update_idletasks()
+        new.place(x=0, y=0, relwidth=1, relheight=1)
+        new.lift()
+        self.update_idletasks()
+        for n, f in self.screens.items():
+            if n != name:
+                f.place_forget()
 
     # ------------------------------------------------------------ look
     def _style(self):
@@ -373,6 +394,26 @@ class App(Screens, tk.Tk):
     def role(self):
         return "forger" if self.v_role.get() == "Forger" else "relay"
 
+    def _fields(self):
+        """(host, port, user) of the open page, or None."""
+        try:
+            return self.v_host.get().strip(), int(self.v_port.get().strip() or 22), self.v_user.get().strip()
+        except ValueError:
+            return None
+
+    def _saved(self, fields):
+        return next((n for n in self.cfg["nodes"] if (n["host"], int(n["port"]), n["user"]) == fields), None)
+
+    @property
+    def node(self):
+        """The connection of the open page, or None. For the window's thread; tasks use _ensure_node."""
+        return self.pool.get(self._fields())
+
+    def _drop(self, fields):
+        n = self.pool.pop(fields, None)
+        if n:
+            n.close()
+
     def task(self, fn, label, *a):
         if self.busy:
             return
@@ -381,9 +422,16 @@ class App(Screens, tk.Tk):
         except ValueError as e:
             messagebox.showwarning("IceRoot Node Tool", str(e), parent=self)
             return
-        self.busy = True
-        if fn not in (self._t_status, self._t_check_upgrade):
-            self._show_output(True)
+        reads = fn == self._t_status
+        if reads:
+            if fields in self.reading:
+                return
+            self.reading.add(fields)
+            a = a or (self.role(),)
+        else:
+            self.busy = True
+            if fn != self._t_check_upgrade:
+                self._show_output(True)
         self.l_task.config(text=label + "...")
         self._refresh_buttons()
         self.log(f"\n== {label}  {time.strftime('%H:%M:%S')}", "dim")
@@ -392,22 +440,29 @@ class App(Screens, tk.Tk):
             try:
                 fn(fields, *a)
             except ops.UnknownHost as e:
-                self.ui(self._ask_trust, e, fn, label, a)
+                self.ui(self._ask_trust, e, fn, label, a, fields)
             except Exception as e:  # noqa: BLE001
                 msg = str(e) or e.__class__.__name__
                 if "Authentication failed" in msg:
                     msg += "  (Use Set up key login first.)"
                 self.log("!! " + msg, "bad")
             finally:
-                self.ui(self._done)
+                self.ui(self._done, fields if reads else None)
         threading.Thread(target=run, daemon=True).start()
 
-    def _done(self):
-        self.busy = False
+    def _done(self, read=None):
+        """A task ended; read: the node whose status was read."""
+        if read:
+            self.reading.discard(read)
+            if self.busy or self._fields() in self.reading:
+                self._refresh_buttons()
+                return
+        else:
+            self.busy = False
         self.l_task.config(text="Ready" if self.stop_logs is None else "Streaming live logs")
         self._refresh_buttons()
 
-    def _ask_trust(self, e, fn, label, a):
+    def _ask_trust(self, e, fn, label, a, fields):
         ok = messagebox.askyesno(
             "New server key",
             f"First connection to {e.hostname}.\n\nServer key fingerprint:\n{e.key.get_name()} "
@@ -416,49 +471,66 @@ class App(Screens, tk.Tk):
             "Trust this server and continue?", parent=self)
         if ok:
             ops.trust_host(e.hostname, e.key)
-            self.after(50, lambda: self.task(fn, label, *a))
+            self.after(50, lambda: self.task(fn, label, *a) if self._fields() == fields else None)
 
     def _ensure_node(self, fields):
         host, port, user = fields
-        n = self.node
-        if not (n and n.alive() and (n.host, n.port, n.user) == (host, port, user)):
-            if not Path(self.cfg["key"]).exists():
-                raise RuntimeError("No SSH key yet. Use Set up key login first.")
-            if n:
-                n.close()
-            self.node = ops.Node(host, port, user, self.cfg["key"]).connect()
-            self.log(f">> Connected to {user}@{host}:{port} with key", "ok")
-        return self.node
+        with self.pool_locks.setdefault(fields, threading.Lock()):
+            n = self.pool.get(fields)
+            if not (n and n.alive()):
+                key = (self._saved(fields) or {}).get("key") or self.cfg["key"]
+                if not Path(key).exists():
+                    raise RuntimeError("No SSH key yet. Use Set up key login first.")
+                self._drop(fields)
+                n = self.pool[fields] = ops.Node(host, port, user, key).connect()
+                self.log(f">> Connected to {user}@{host}:{port} with key", "ok")
+            return n
+
+    def _ask_node(self, fields, script):
+        """Answer of a short script. An open connection can be dead without knowing it (the PC slept): once more then."""
+        old = self.pool.get(fields)
+        n = self._ensure_node(fields)
+        try:
+            return n.run(script, timeout=12 if n is old else 40)[1]
+        except Exception:  # noqa: BLE001
+            self._drop(fields)
+            if n is not old:
+                raise
+        return self._ensure_node(fields).run(script, timeout=40)[1]
 
     # ------------------------------------------------------------ tasks (worker threads)
-    def _t_status(self, fields):
-        n = self._ensure_node(fields)
-        if self.role() == "forger":
-            d = forger.parse_forger_status(n.run(forger.FORGER_STATUS)[1])
-            self.installed = ops.installed_version(d)
-            host, port, user = fields
-            try:
-                watch.record({"host": host, "port": port, "user": user}, d)
-            except OSError:
-                pass
-            self.ui(self._show_fstatus, d)
+    def _t_status(self, fields, role=None):
+        """Read the node's status and show it. Returns it. role: for a node that is not saved yet."""
+        n = self._saved(fields)
+        role = watch.role(n) if n else role or self.role()
+        d = (forger.parse_forger_status(self._ask_node(fields, forger.FORGER_STATUS)) if role == "forger" else
+             ops.parse_status(self._ask_node(fields, ops.STATUS)))
+        host, port, user = fields
+        try:
+            watch.record({"host": host, "port": port, "user": user}, d)
+        except OSError:
+            pass
+        self.ui(self._got_status, fields, role, d)
+        if role == "forger":
             st, text = forger.signing_state(d)
             self.log(f"   forger {d.get('active') or 'unknown'} | relay link {d.get('link') or '?'} | "
                      f"{d.get('records')} signing record(s){' | --never-signed on' if d.get('never_signed') == 'yes' else ''}")
             self.log(("   " if st in ("ok", "first") else "!! ") + text, None if st in ("ok", "first") else "warn")
             if d.get("refuse"):
                 self.log("!! last refusal in the log: " + d["refuse"], "bad")
-            return
-        rc, out = n.run(ops.STATUS)
-        d = ops.parse_status(out)
-        self.installed = ops.installed_version(d)
-        host, port, user = fields
-        try:
-            watch.record({"host": host, "port": port, "user": user}, d)
-        except OSError:
-            pass
-        self.ui(self._show_status, d)
-        self.log(self._status_text(d))
+        else:
+            self.log(self._status_text(d))
+        return d
+
+    def _got_status(self, fields, role, d):
+        n = self._saved(fields)
+        if n:
+            self._keep(n, d)
+        if fields == self._fields() and role == self.role():   # another node may be open by now
+            self.installed = ops.installed_version(d)
+            (self._show_fstatus if role == "forger" else self._show_status)(d)
+        elif self.cur_screen == "home":
+            self._render_deployed()
 
     def _status_text(self, d):
         bits = [f"relay {d.get('active') or 'unknown'}"]
@@ -779,15 +851,14 @@ class App(Screens, tk.Tk):
         return rc
 
     def _t_check_upgrade(self, fields):
-        if self.installed is None:
-            self._t_status(fields)
+        have = self.installed or ops.installed_version(self._t_status(fields))
         rel = ops.latest_release()
         self.latest = rel
         if not rel:
             self.log("!! No testnet release with a Linux build found on GitHub.", "bad")
         else:
-            newer = self.installed and ops.is_newer(rel["version"], self.installed)
-            self.log(f">> Installed: {self.installed or 'unknown'}   Latest: {rel['tag']} "
+            newer = have and ops.is_newer(rel["version"], have)
+            self.log(f">> Installed: {have or 'unknown'}   Latest: {rel['tag']} "
                      f"({rel['published']})", "me")
             self.log(">> Upgrade available. Read the release notes, then press Upgrade." if newer
                      else ">> You are on the latest release.", "warn" if newer else "ok")
@@ -973,8 +1044,7 @@ class App(Screens, tk.Tk):
                     self._t_script(fields, script)
                 except Exception:  # noqa: BLE001  connection drops during reboot
                     pass
-                if self.node:
-                    self.node.close()
+                self._drop(fields)
                 self.log(">> Reboot sent. Press Connect in about a minute.", "warn")
             self.task(t, "Rebooting")
 
@@ -1335,7 +1405,7 @@ class App(Screens, tk.Tk):
         self.show("setup")
         if role == "forger" and not relays:
             messagebox.showinfo("Set up a forger node", "A forger needs a relay. Set up a relay node first, or "
-                                "add your existing relay under Deployed > Add an existing node.", parent=self)
+                                "add your existing relay with Set up a node > Add a node that already runs.", parent=self)
 
     # ------------------------------------------------------------ unfinished setup (draft)
     def _draft_vars(self):
@@ -1687,26 +1757,23 @@ class App(Screens, tk.Tk):
             self._slog(f">> Report saved to {local}")
 
     def setup_to_monitor(self):
-        if self.node:
-            self.node.close()
-            self.node = None
+        for f in list(self.pool):
+            self._drop(f)
         self.monitor_started = False
         self.show("monitor")
 
     # ------------------------------------------------------------ saved nodes
     def open_node(self, name=None):
+        self._smooth(self._open_node, name)
+
+    def _open_node(self, name):
         """Open a deployed node's own page (or an empty page to add an existing node)."""
-        if self.cur_screen != "monitor":
-            self.show("monitor")
         if name:
-            if watch.node_name(self._current_node() or {"host": "", "user": "", "port": 22}) != name:
-                self.pick_node(name)
-            elif not (self.node and self.node.alive()):
-                self.task(self._t_status, f"Connecting to {name}")
+            self.monitor_started = True   # the page is read right here, show() need not do it
+            self.pick_node(name)
         else:
-            if self.node:
-                self.node.close()
-                self.node = None
+            if self.cur_screen != "monitor":
+                self.show("monitor")
             self.v_host.set(""); self.v_user.set(""); self.v_port.set("22"); self.v_role.set("Relay")
             self.cfg["current"] = ""
             self._fill_nodes()
@@ -1735,14 +1802,19 @@ class App(Screens, tk.Tk):
         return None
 
     def pick_node(self, name):
+        self._smooth(self._pick_node, name)
+
+    def _pick_node(self, name):
         n = next((x for x in self.cfg["nodes"] if watch.node_name(x) == name), None)
-        if not n or self.busy:
+        cur = self._current_node()
+        if not n or self.busy or n is cur:   # while a task runs its own page stays
+            if self.cur_screen != "monitor":
+                self.show("monitor")
+            if n and n is cur:
+                self.task(self._t_status, "Refreshing" if self.node else f"Connecting to {name}")
             return
         if self.stop_logs is not None:
             self.toggle_logs()
-        if self.node:
-            self.node.close()
-            self.node = None
         self.v_host.set(n["host"]); self.v_port.set(str(n["port"])); self.v_user.set(n["user"])
         self.v_role.set("Forger" if watch.role(n) == "forger" else "Relay")
         self.cfg.update(host=n["host"], port=n["port"], user=n["user"], current=name)
@@ -1752,10 +1824,12 @@ class App(Screens, tk.Tk):
         self.installed = None
         self.last_fstatus = None
         self._show_conn(False)
-        self._apply_role()
-        self._fill_nodes()
-        self._show_alert_stat()
-        self.task(self._t_status, f"Connecting to {name}")
+        if self.cur_screen != "monitor":
+            self.show("monitor")
+        else:
+            self._apply_role()
+            self._fill_nodes()
+        self.task(self._t_status, "Refreshing" if self.node else f"Connecting to {name}")
 
     def save_node(self):
         try:
@@ -1810,10 +1884,8 @@ class App(Screens, tk.Tk):
     def _watch_status(self, name, d, pr):
         self.node_problems[name] = pr
         n = next((x for x in self.cfg["nodes"] if watch.node_name(x) == name), None)
-        if n and d and watch.role(n) == "forger" and d.get("validator") and n.get("address") != d["validator"]:
-            n["address"] = d["validator"]
-            ops.save_config(self.cfg)
-        self.node_last[name] = (time.time(), d)
+        if n:
+            self._keep(n, d)
         n = self._current_node()
         if n and watch.node_name(n) == name and d is not None and not self.busy:
             self.installed = ops.installed_version(d) or self.installed
@@ -2566,8 +2638,8 @@ class App(Screens, tk.Tk):
         self.feed.stop()
         if self.stop_logs is not None:
             self.stop_logs.set()
-        if self.node:
-            self.node.close()
+        for f in list(self.pool):
+            self._drop(f)
         self.watcher.stop()
         if self.tray is not None:
             try:

@@ -167,7 +167,9 @@ class Node:
         self.client = None
 
     def run(self, script, on_line=None, stop=None, timeout=None, env_pre=True):
-        """Run a bash script remotely. Streams lines to on_line. Returns (exit_code, output)."""
+        """Run a bash script remotely. Streams lines to on_line. Returns (exit_code, output).
+
+        timeout: seconds without any output after which the connection counts as dead."""
         if not self.alive():
             self.connect()
         chan = self.client.get_transport().open_session()
@@ -188,12 +190,17 @@ class Node:
                 out.append(s)
                 if on_line:
                     on_line(s)
+        heard = time.monotonic()
         while True:
+            if timeout and time.monotonic() - heard > timeout:
+                chan.close()
+                raise TimeoutError(f"{self.host} does not answer")
             if stop is not None and stop.is_set():
                 chan.close()
                 return (-1, "\n".join(out))
             if chan.recv_ready():
                 emit(chan.recv(65536))
+                heard = time.monotonic()
             elif chan.eof_received or chan.closed:
                 while chan.recv_ready():
                     emit(chan.recv(65536))
@@ -287,29 +294,36 @@ printf '%s' "$R" | jq -c --argjson v "$ALL" '.validators = $v | del(.next_offset
 """
 
 
+# The slow commands start first and side by side; their answers are read further down. </dev/null: bash reads
+# this script from its stdin, and none of them may take a part of it.
 STATUS = r"""
+exec 3< <(heartwood version --verbose 2>/dev/null </dev/null)
+exec 4< <(curl -fsS -m 5 -X POST -H 'Content-Type: application/json' \
+  -d '{"network_identifier": {"blockchain": "iceroot", "network": "testnet"}}' \
+  http://127.0.0.1:17669/api/network/status 2>/dev/null </dev/null | tr -d '\n')
+exec 5< <(journalctl --user -u $UNIT --since -10min --no-pager 2>/dev/null </dev/null \
+  | grep -oE '[0-9]+ of [0-9]+ peers on the network' | tail -1)
+exec 6< <(journalctl --user -u $UNIT --since -30min --no-pager 2>/dev/null </dev/null \
+  | grep -oE 'Median Network Height: [0-9]+' | tail -1 | grep -oE '[0-9]+$')
+exec 7< <(timedatectl show -p NTPSynchronized --value 2>/dev/null </dev/null)
 kv() { printf '%s=%s\n' "$1" "$2"; }
 kv active "$(systemctl --user is-active $UNIT 2>/dev/null)"
 kv enabled "$(systemctl --user is-enabled $UNIT 2>/dev/null)"
 kv since "$(systemctl --user show -p ActiveEnterTimestamp --value $UNIT 2>/dev/null)"
 kv restarts "$(systemctl --user show -p NRestarts --value $UNIT 2>/dev/null)"
-V="$(heartwood version --verbose 2>/dev/null || true)"
+V="$(cat <&3)"
 kv version "$(printf '%s\n' "$V" | head -1)"
 kv release "$(printf '%s\n' "$V" | sed -n 's/^release: *//p' | head -1)"
 kv forger "$(systemctl --user is-active heartwood-testnet-forger.service 2>/dev/null)"
-kv api "$(curl -fsS -m 5 -X POST -H 'Content-Type: application/json' \
-  -d '{"network_identifier": {"blockchain": "iceroot", "network": "testnet"}}' \
-  http://127.0.0.1:17669/api/network/status 2>/dev/null | tr -d '\n')"
-kv peers "$(journalctl --user -u $UNIT --since -10min --no-pager 2>/dev/null \
-  | grep -oE '[0-9]+ of [0-9]+ peers on the network' | tail -1)"
-kv netheight "$(journalctl --user -u $UNIT --since -30min --no-pager 2>/dev/null \
-  | grep -oE 'Median Network Height: [0-9]+' | tail -1 | grep -oE '[0-9]+$')"
+kv api "$(cat <&4)"
+kv peers "$(cat <&5)"
+kv netheight "$(cat <&6)"
 kv disk "$(df --output=pcent "$HOME" | tail -1 | tr -dc 0-9)"
 kv mem "$(free -h | awk '/^Mem:/ {print $3 " of " $2}')"
 kv uptime "$(uptime -p)"
 kv reboot "$([ -f /var/run/reboot-required ] && echo yes || echo no)"
 kv health "$([ -x "$HOME/heartwood-health.sh" ] && echo yes || echo no)"
-kv ntp "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)"
+kv ntp "$(cat <&7)"
 """
 
 HEALTH = 'if [ -x "$HOME/heartwood-health.sh" ]; then "$HOME/heartwood-health.sh"; ' \
