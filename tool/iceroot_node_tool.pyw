@@ -1357,17 +1357,6 @@ class App(Screens, tk.Tk):
         self._setup_buttons()
 
     def open_setup(self, role):
-        if role == "forger" and not self.setup_running and self.state() == "normal":   # this form is wider
-            w = min(max(self.winfo_width(), 1500), self.winfo_screenwidth() - 40)
-            h = min(max(self.winfo_height(), 830), self.winfo_screenheight() - 80)
-            if (w, h) != (self.winfo_width(), self.winfo_height()):
-                self.geometry(f"{w}x{h}")
-        self._open_setup(role)
-        if role == "forger" and not self.setup_running and not any(watch.role(n) == "relay" for n in self.cfg["nodes"]):
-            messagebox.showinfo("Set up a forger node", "A forger needs a relay. Set up a relay node first, or "
-                                "add your existing relay with Set up a node > Add a node that already runs.", parent=self)
-
-    def _open_setup(self, role):
         if self.setup_running:
             self.show("setup")
             return
@@ -1383,6 +1372,10 @@ class App(Screens, tk.Tk):
             self.fform.pack(side="left", fill="y", padx=(10, 0), before=self.smid)
             if self.sv["host"].get() in {n["host"] for n in self.cfg["nodes"] if watch.role(n) == "relay"}:
                 self.sv["host"].set("")
+            w = min(max(self.winfo_width(), 1500), self.winfo_screenwidth() - 40)
+            h = min(max(self.winfo_height(), 830), self.winfo_screenheight() - 80)
+            if (w, h) != (self.winfo_width(), self.winfo_height()):
+                self.geometry(f"{w}x{h}")
         else:
             self.fform.pack_forget()
         eng = forger.ForgerSetup if role == "forger" else setup.Setup
@@ -1402,6 +1395,9 @@ class App(Screens, tk.Tk):
         self._f_link_changed()
         self._setup_buttons()
         self.show("setup")
+        if role == "forger" and not relays:
+            messagebox.showinfo("Set up a forger node", "A forger needs a relay. Set up a relay node first, or "
+                                "add your existing relay with Set up a node > Add a node that already runs.", parent=self)
 
     # ------------------------------------------------------------ unfinished setup (draft)
     def _draft_vars(self):
