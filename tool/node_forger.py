@@ -122,8 +122,11 @@ kv keyid "$(jq -r '.validators[0].consensus.keyId // empty' "$HOME/.config/heart
 kv relays "$(jq -c '[.forger.plugins[] | select(.package=="heartwood-forger") | .options.relays[]? | .address + ":" + (.port|tostring)]' "$HOME/.config/heartwood/testnet/app.json" 2>/dev/null)"
 RIP="$(jq -r '.forger.plugins[] | select(.package=="heartwood-forger") | .options.relays[0].address // empty' "$HOME/.config/heartwood/testnet/app.json" 2>/dev/null)"
 kv link "$([ -n "$RIP" ] && (timeout 4 bash -c "</dev/tcp/$RIP/17668" 2>/dev/null && echo up || echo down))"
-L="$(cat <&4)"
-kv refuse "$(printf '%s\n' "$L" | grep -iE 'will not sign|refus' | tail -1 | cut -c1-300)"
+L="$(sed $'s/\x1b\\[[0-9;]*m//g' <&4)"
+# only what stops the signing, and only when no block was made after it ("Connection refused" is the relay link)
+kv refuse "$(printf '%s\n' "$L" | awk '/forged a new block/ {r = ""}
+  /will not sign|signs nothing for the validator|relay refused the round|refused the link of validator/ {r = $0}
+  END {print r}' | cut -c1-300)"
 kv norecord "$(printf '%s\n' "$L" | grep -c 'has no signing record')"
 kv forged "$(cat <&5)"
 kv lastlog "$(printf '%s\n' "$L" | tail -1 | cut -c1-200)"
