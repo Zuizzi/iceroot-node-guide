@@ -20,7 +20,6 @@
   <h1>Slotwatch</h1>
   <p class="what">IceRoot testnet, live. <span>Unofficial community view.</span></p>
   <p id="conn" class="conn" data-state="wait" role="status"><i></i><span>Connecting</span></p>
-  <nav class="nav" aria-label="Sections"><a href="#race">Seat race</a><a href="#freeze">Finality</a><a href="#state">Network</a><a href="#delegates">Delegates</a></nav>
   <div class="tools">
     <button id="replay" type="button" class="ghost" aria-pressed="false">Replay</button>
     <button id="sound" type="button" class="ghost" aria-pressed="false">Sound</button>
@@ -28,10 +27,20 @@
     <button id="wall" type="button" class="ghost">Full screen</button>
   </div>
 </header>
+<div class="tabbar">
+  <nav class="views" id="views" aria-label="Views">
+    <a href="#/live">Live</a>
+    <a href="#/race">Seat race</a>
+    <a href="#/delegates">Delegates</a>
+    <a href="#/finality">Finality</a>
+    <a href="#/network">Network</a>
+  </nav>
+  <p class="mini" id="mini"></p>
+</div>
 <p id="notice" class="notice" hidden></p>
 
 <main>
-  <section class="stage" id="stage" aria-label="Current round">
+  <section class="stage" id="stage" data-view="live" aria-label="Current round">
     <div class="core" id="core">
       <canvas id="cv" role="img" aria-label="Rings of forging slots. The outer ring is the current round; inner rings are earlier rounds. The delegate table below lists the same data."></canvas>
       <div class="hub" id="hub">
@@ -76,7 +85,7 @@
     </ul>
   </section>
 
-  <section class="race" id="race">
+  <section class="race" id="race" data-view="race" hidden>
     <div>
       <h2>Race for the last seats</h2>
       <p class="lead" id="raceLead">Loading</p>
@@ -92,7 +101,7 @@
     </div>
   </section>
 
-  <section class="freeze" id="freeze">
+  <section class="freeze" id="freeze" data-view="finality" hidden>
     <div class="freeze-t">
       <h2>How blocks become final</h2>
       <p id="freezeLead" class="lead"></p>
@@ -100,7 +109,7 @@
     <div class="chart" id="freezeChart"></div>
   </section>
 
-  <section class="state" id="state">
+  <section class="state" id="state" data-view="network" hidden>
     <div class="econ">
       <h2>ROOT since launch</h2>
       <dl class="stats">
@@ -136,7 +145,7 @@
       <ol class="lines two" id="assets"></ol>
     </div>
   </section>
-  <section class="dele" id="delegates">
+  <section class="dele" id="delegates" data-view="delegates" hidden>
     <div class="dele-h">
       <h2>Delegates</h2>
       <div class="tabs" id="tabs" role="group" aria-label="Filter delegates">

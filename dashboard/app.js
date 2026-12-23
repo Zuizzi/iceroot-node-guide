@@ -14,7 +14,7 @@ const CONFIG = {
 const DEMO = new URLSearchParams(location.search).has('demo');
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
 // more.js adds its panels here: each list holds functions called when that thing happens.
-const HOOKS = { ready: [], block: [], missed: [], round: [], tick: [] };
+const HOOKS = { ready: [], block: [], missed: [], round: [], tick: [], view: [] };
 const tell = (what, ...args) => HOOKS[what].forEach(fn => { try { fn(...args); } catch (e) { console.error(e); } });
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n).toLocaleString('en-US');
@@ -441,6 +441,7 @@ const FX = {
 };
 function resize() {
   const w = $('core').clientWidth;
+  if (!w) return; // another view is open
   const dpr = Math.min(2, devicePixelRatio || 1);
   cv.width = cv.height = Math.round(w * dpr);
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -482,11 +483,11 @@ function draw(t) {
   if (!geo) return;
   const { w, c, names, outer } = geo;
   g.clearRect(0, 0, w, w);
-  const view = FX.replay?.(t);
-  const ms = view ? view.ms : now();
+  const replayed = FX.replay?.(t);
+  const ms = replayed ? replayed.ms : now();
   const nowSlot = slotAt(ms);
   const round = roundOf(nowSlot);
-  const seen = slot => !view ? stateOf(slot, nowSlot) : slot > nowSlot ? 'todo' : slot === nowSlot ? 'forging' : stateOf(slot, nowSlot);
+  const seen = slot => !replayed ? stateOf(slot, nowSlot) : slot > nowSlot ? 'todo' : slot === nowSlot ? 'forging' : stateOf(slot, nowSlot);
   if (FX.round !== round) {
     if (FX.round !== null && !REDUCED.matches) FX.turnAt = t;
     FX.round = round;
@@ -609,11 +610,11 @@ function draw(t) {
     });
   }
   g.globalAlpha = 1;
-  drawHub(ms, nowSlot, round, view);
+  drawHub(ms, nowSlot, round, replayed);
 }
 
-function drawHub(ms, nowSlot, round, view) {
-  if (view) {
+function drawHub(ms, nowSlot, round, replayed) {
+  if (replayed) {
     put('hubRound', `Replay, round ${fmt(round)}`);
     put('hubName', nameOf(dueIn(nowSlot)) || 'Not known');
     put('hubSub', clock(ms));
@@ -638,9 +639,35 @@ function frame(t) {
   const busy = FX.replay || FX.sparks.length || t - FX.turnAt < 1700 || t - FX.freezeAt < 1500 || FX.landed.size;
   if (t - last < (busy ? 15 : 45)) return;
   last = t;
-  if (geo && S.tip) draw(t);
+  if (geo && S.tip && view === 'live') draw(t);
   const s = Math.floor(now() / 1000);
   if (s !== second && S.tip) { second = s; drawNext(); tell('tick'); }
+}
+
+/* ---------- Views ---------- */
+// The address holds the open view (#/race) or, for shared links, a delegate's name (#zuizzi).
+let view = 'live';
+function openView(name) {
+  const known = [...document.querySelectorAll('[data-view]')];
+  view = known.some(n => n.dataset.view === name) ? name : 'live';
+  for (const n of known) n.hidden = n.dataset.view !== view;
+  for (const a of $('views').children) {
+    if (a.hash === `#/${view}`) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
+  refresh();
+  tell('view', view);
+}
+function readAddress() {
+  const hash = decodeURIComponent(location.hash.slice(1));
+  if (!hash || hash.startsWith('/')) {
+    if ($('dlg').open) $('dlg').close();
+    openView(hash.slice(1));
+    return;
+  }
+  const v = [...S.vals.values()].find(x => x.name === hash);
+  openView('delegates');
+  if (v) openDelegate(v.address);
 }
 
 /* ---------- Panels ---------- */
@@ -692,8 +719,8 @@ function refresh() {
   for (let s = from; s <= S.tip.slot; s++) S.bySlot.has(s) ? filled++ : gone++;
   put('sRel', filled ? `${(100 * filled / (filled + gone)).toFixed(1)}%` : '–');
   put('sRelN', `${fmt(gone)} missed of the last ${fmt(filled + gone)}`);
-  drawBars(nowSlot);
-  drawTable(nowSlot);
+  if (view === 'live') drawBars(nowSlot);
+  if (view === 'delegates') drawTable(nowSlot);
 }
 function drawBars(nowSlot) {
   const n = innerWidth < 500 ? 53 : 106;
@@ -845,7 +872,7 @@ async function openDelegate(addr) {
     ['Forger version', v.attestation?.release || v.attestation?.software_version || 'Not reported'],
     ...(earns(v) ? [['Earns about', `${earns(v).toFixed(0)} ROOT a day`]] : []),
   ]), more, btn, card);
-  $('dlg').showModal();
+  if (!$('dlg').open) $('dlg').showModal();
   history.replaceState(null, '', `${location.search}#${v.name}`);
 
   const who = { validator_identifier: { address: addr } };
@@ -940,14 +967,16 @@ $('q').addEventListener('input', e => {
   if (S.query && S.filter === 'seated') $('tabs').querySelector('[data-f=all]').click();
   else refresh();
 });
-$('dlg').addEventListener('close', () => { opened = null; history.replaceState(null, '', location.pathname + location.search); });
+$('dlg').addEventListener('close', () => { opened = null; history.replaceState(null, '', `${location.search}#/${view}`); });
 $('dlg').addEventListener('click', e => { if (e.target === $('dlg')) $('dlg').close(); });
 $('wall').addEventListener('click', () => $('stage').requestFullscreen?.());
 if (!document.fullscreenEnabled) $('wall').hidden = true;
 new ResizeObserver(resize).observe($('core'));
 
 /* ---------- Start ---------- */
+addEventListener('hashchange', () => { readAddress(); scrollTo(0, 0); });
 (async () => {
+  readAddress();
   resize();
   if (DEMO) {
     await new Promise((ok, no) => document.head.append(Object.assign(document.createElement('script'), { src: 'demo.js', onload: ok, onerror: no })));
@@ -963,7 +992,6 @@ new ResizeObserver(resize).observe($('core'));
     }
   }
   if (!DEMO) notice('');
-  const wanted = location.hash.slice(1);
-  if (wanted) for (const v of S.vals.values()) if (v.name === wanted) openDelegate(v.address);
+  if (location.hash && !location.hash.startsWith('#/')) readAddress(); // a delegate link needs the list
   follow();
 })();

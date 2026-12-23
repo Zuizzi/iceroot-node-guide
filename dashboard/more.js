@@ -24,15 +24,16 @@ function openable(addr, text) {
 }
 // Runs a loader once its section comes near the screen, then again every so many rounds.
 const lazy = [];
-function whenSeen(id, everyRounds, load) {
+function whenSeen(ids, everyRounds, load) {
   const job = { seen: false, last: -1e9, everyRounds, load };
   lazy.push(job);
-  new IntersectionObserver((entries, io) => {
+  const io = new IntersectionObserver(entries => {
     if (!entries.some(e => e.isIntersecting)) return;
     io.disconnect();
     job.seen = true;
     runLazy();
-  }, { rootMargin: '500px' }).observe($(id));
+  }, { rootMargin: '500px' });
+  for (const id of [].concat(ids)) io.observe($(id));
 }
 async function runLazy() {
   if (!S.tip) return;
@@ -113,11 +114,11 @@ function svg(tag, attrs, ...kids) {
 function drawFreeze() {
   const box = $('freezeChart');
   const data = S.final ? buildersAbove() : [];
-  if (data.length < 2) return;
+  if (data.length < 2 || !box.clientWidth) return;
   const strong = data.filter(d => d[1] >= VOTES_NEEDED).length;
   put('freezeLead', `Every new block is also a vote for the blocks under it. A block needs the support of ${VOTES_NEEDED} of the ${CONFIG.seats} delegates, and then that support has to be confirmed by another ${VOTES_NEEDED}. ${data.length} blocks are on their way, and ${strong} already have ${VOTES_NEEDED} delegates on top of them.`);
   const W = box.clientWidth;
-  const H = 230;
+  const H = Math.max(300, Math.min(520, innerHeight - 380));
   const L = 34; const R = 12; const T = 24; const B = 28;
   const x = i => L + (W - L - R) * i / data.length;
   const y = n => T + (H - T - B) * (1 - n / CONFIG.seats);
@@ -310,6 +311,7 @@ function stopReplay() {
 }
 function startReplay() {
   if (!S.tip || !Number.isFinite(S.firstSlot)) return;
+  if (view !== 'live') location.hash = '#/live';
   const from = Math.max(S.firstSlot, firstSlotOf(roundOf(S.tip.slot) - CONFIG.rings + 1));
   const start = performance.now();
   let last = from - 1;
@@ -398,11 +400,21 @@ HOOKS.round.push((round, before) => {
   setTimeout(() => { drawRace(); drawShares(); runLazy(); }, 4000); // the delegate list is reloaded meanwhile
 });
 HOOKS.tick.push(drawMiles);
+// Outside the live view, one line keeps the current forger in sight.
+HOOKS.tick.push(() => {
+  const slot = slotAt(now());
+  put('mini', view === 'live' ? '' : `Round ${fmt(roundOf(slot))}, slot ${placeOf(slot) + 1}: ${nameOf(dueIn(slot)) || 'drawing the order'}`);
+});
+HOOKS.view.push(name => {
+  if (name === 'finality') drawFreeze();
+  if (name !== 'live' && FX.replay) stopReplay();
+  if (name === 'live') put('mini', '');
+});
 HOOKS.ready.push(() => {
   drawRace();
   drawShares();
   drawFreeze();
-  whenSeen('delegates', 6, loadMonth);
+  whenSeen(['delegates', 'state'], 6, loadMonth);
   whenSeen('race', 3, loadChanges);
   whenSeen('state', 1, loadEconomy);
   whenSeen('votes', 2, loadVotes);
