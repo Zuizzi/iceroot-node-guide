@@ -408,9 +408,6 @@ done
 # --restart-relay, never --restart: since 0.2.1 the latter also starts stopped forgers, for example the unit left
 # behind on the relay's server after a move, beside the validator's real forger. A running forger here is included.
 UPDATE_RELAY = "heartwood update --network testnet --to {tag} --yes --restart-relay --sync-timeout 30m"
-RELAY_JOURNAL = ('echo "!! The relay did not stay up. Its last log lines:"; '
-                 'journalctl --user -u $UNIT --since "-10 min" --no-pager -o cat | tail -n 40; '
-                 'systemctl --user status $UNIT --no-pager | head -n 12')
 LOGS = "journalctl --user -u $UNIT -f -n 60 --no-pager -o cat"
 
 START_S = 180   # how long a relay without an API answer counts as starting
@@ -591,6 +588,7 @@ def parse_status(out: str) -> dict:
     d["genesis_ok"] = (api.get("genesis_block_identifier") or {}).get("hash") == GENESIS if api else None
     d["chain_ok"] = (api.get("metadata") or {}).get("chain_id") == CHAIN_ID if api else None
     d["api_ok"] = bool(api)
+    d["running"] = (api.get("metadata") or {}).get("release")   # the release the relay's process runs, not the file
     # the API opens some seconds after the start. A relay that systemd had to restart by itself is no normal start.
     up = d.get("up_s") or ""
     d["starting"] = (d.get("active") == "active" and not api and up.isdigit() and int(up) < START_S
@@ -625,6 +623,22 @@ def installed_version(d):
     v = parse_version(d.get("version") or "")
     # testnet.2 and earlier print only "0.1.0" and have no release stamp: older than any testnet release
     return f"{v}-testnet.0" if v and "-" not in v else v
+
+
+def upgrade_result(d: dict, before, want: str):
+    """(ok, sentence) for one node after an upgrade to want, from its status read afterwards."""
+    now = installed_version(d)
+    if not now:
+        return False, "does not answer, so its version is unknown"
+    if now != want:
+        return False, f"still on {now}, not upgraded"
+    said = f"already on {now}" if before == now else f"{before or 'unknown'} -> {now}"
+    if d.get("active") != "active":
+        return False, f"{said}, but it is not running"
+    run = parse_version(d.get("running") or "")
+    if run and run != want:
+        return False, f"{said}, but the running process is still {run}. Restart it"
+    return True, f"{said}, running"
 
 
 def is_newer(latest: str, installed: str) -> bool:

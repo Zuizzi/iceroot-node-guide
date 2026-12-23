@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.4
+
+- Upgrade on a relay's page now upgrades the relay and its forger together, the same as on the forger's page. Before, it
+  only offered to open the forger's page.
+- When only one of the two is behind, both pages offer the upgrade. The one that is up to date is left as it is.
+- After an upgrade the tool reads every node again and says plainly what happened: a success message with the old and new
+  version of each node, or what failed and which node is still on the old release.
+- "Check for upgrade" reads both nodes.
+- When the relay's upgrade fails and the relay is running again, the forger is started again instead of staying stopped.
+
 ## 2.2.3
 
 - Ready for heartwood v0.2.1-testnet.1. Checked against that release: setup, status, forger and upgrade commands.

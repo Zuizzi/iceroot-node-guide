@@ -33,7 +33,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.2.3"
+VERSION = "2.2.4"
 
 
 def _tray_icon_class():
@@ -653,24 +653,30 @@ class App(Screens, tk.Tk):
         self.open_node(watch.node_name(rel))
 
     def f_upgrade(self):
-        rel = self.latest
         try:
-            fn = self._forger_profile()
-            rn = self._relay_of(fn)
+            self._relay_of(self._forger_profile())
         except RuntimeError as e:
             messagebox.showwarning("Upgrade", str(e), parent=self)
             return
+        self._upgrade_linked()
+
+    def _upgrade_linked(self, backup=False):
+        """Upgrade the relay and every forger linked to it, from the page of any of them."""
+        rel = self.latest
+        rn, fns = self._linked()
         if not rel or not messagebox.askyesno(
                 "Upgrade relay and forger",
-                f"Upgrade both hosts to {rel['tag']} in the documented order?\n\n"
-                f"1. stop the forger on {fn['host']}\n2. heartwood update --restart-relay on the relay {rn['host']} "
-                "(signature check, rollback if it fails)\n3. wait until the relay is synced\n"
-                "4. heartwood update --no-restart on the forger\n5. start the forger\n\n"
-                "Read the release notes first.", parent=self):
+                f"Upgrade these nodes to {rel['tag']}, one after the other?\n\n"
+                f"Relay: {watch.node_name(rn)}\nForger: {', '.join(watch.node_name(x) for x in fns)}\n\n"
+                "The forger stops first. The relay is upgraded (signature check, "
+                + ("database backup, " if backup else "") + "rollback if it fails) and has to be synced again. Then the "
+                "forger is upgraded and started. A node that is already up to date is left as it is.\n\n"
+                "Read the release notes first, and keep the tool open until it is done.", parent=self):
             return
 
         def run():
-            self.task(lambda f: self._t_pair_upgrade(f, fn, rn, rel["tag"]), f"Upgrading relay + forger to {rel['tag']}")
+            self.task(lambda _f: self._t_pair_upgrade(rn, fns, rel["tag"], backup),
+                      f"Upgrading relay + forger to {rel['tag']}")
         if not slots.safe(self._slot_view(), slots.UPGRADE_NEEDS):
             pick = messagebox.askyesnocancel(
                 "Wait for a safe moment?", "Your slot could come while the forger is stopped.\n\n"
@@ -683,48 +689,90 @@ class App(Screens, tk.Tk):
                 return
         run()
 
-    def _t_pair_upgrade(self, fields, fn, rn, tag):
-        if not re.fullmatch(r"v?[0-9A-Za-z.\-]+", tag):
-            raise ValueError("Unexpected release tag " + tag)
-        fnode = self._ensure_node(fields)
-        rnode = ops.Node(rn["host"], rn["port"], rn["user"], rn.get("key") or self.cfg["key"]).connect()
+    @staticmethod
+    def _where(n):
+        return n["host"], int(n["port"]), n["user"]
+
+    def _t_pair_upgrade(self, rn, fns, tag, backup=False):
+        self._t_reported([rn, *fns], tag, lambda: self._pair_steps(rn, fns, tag, backup))
+
+    def _t_reported(self, nodes, tag, steps):
+        """Run the steps of an upgrade, then read every node again and say plainly what came out of it.
+        steps() returns None, or a sentence that says what went wrong."""
+        before = {}
+        for n in nodes:
+            before[watch.node_name(n)] = ops.installed_version(self._t_status(self._where(n)))
         try:
-            for node in (fnode, rnode):
-                if node.run(ops.PASS_CHECK, on_line=self.log)[0] != 0:
-                    return
-            self.log(">> 1/5 Stopping the forger", "me")
-            fnode.run(forger.FORGER_STOP, on_line=self.log)
-            self.log(f">> 2/5 Updating the relay {rn['host']}", "me")
-            rc = ops.run_detached(rnode, ops.BUILTIN_ASIDE + ops.UPDATE_RELAY.format(tag=tag) +
-                                  " || { RC=$?; restore_aside; exit $RC; }", on_line=self.log)
-            if rc != 0:
-                rnode.run(ops.RELAY_JOURNAL, on_line=self.log)
-                self.log("!! The relay update failed (heartwood rolled it back if it could). The forger stays "
-                         "stopped: fix the relay, then Start the forger from its page.", "bad")
-                return
-            self.log(">> 3/5 Waiting for the relay to sync", "me")
-            for _ in range(180):
-                d = ops.parse_status(rnode.run(ops.STATUS)[1])
-                if d.get("synced"):
-                    self.log(f"   relay synced at height {d.get('height')}", "ok")
-                    break
-                time.sleep(10)
-            else:
-                self.log("!! The relay is not synced after 30 minutes. The forger stays stopped.", "bad")
-                return
-        finally:
-            rnode.close()
-        self.log(">> 4/5 Updating the forger", "me")
-        rc, _ = fnode.run(ops.BUILTIN_ASIDE + f"heartwood update --network testnet --to {tag} --yes --no-restart"
-                          " || { RC=$?; restore_aside; exit $RC; }", on_line=self.log)
-        if rc != 0:
-            self.log("!! The forger update failed; it stays stopped. Check the output above.", "bad")
-            return
+            why = steps()
+        except Exception as e:  # noqa: BLE001 - a lost connection, for example: the nodes are read again below
+            why = str(e) or e.__class__.__name__
+        want, good, lines = ops.parse_version(tag), True, []
+        for n in nodes:
+            name, role = watch.node_name(n), watch.role(n)
+            try:
+                d = self._t_status(self._where(n))
+            except Exception as e:  # noqa: BLE001
+                d = {}
+                self.log(f"!! {name}: {e}", "bad")
+            ok, text = ops.upgrade_result(d, before[name], want)
+            good = good and ok
+            lines.append(f"{role.capitalize()} {name}: {text}")
+            self._event(name, "ok" if ok else "bad", f"{role.capitalize()}: {text}")
+        good = good and not why
+        title = f"Upgrade to {tag} successful" if good else f"Upgrade to {tag} did not finish"
+        if why:
+            lines += ["", why, "The output on this page has the details."]
+        self.log(f"\n>> {title}", "ok" if good else "bad")
+        for ln in lines:
+            self.log("   " + ln, "ok" if good else "warn")
+        self.ui(lambda: (messagebox.showinfo if good else messagebox.showerror)(title, "\n".join(lines), parent=self))
+
+    def _pair_steps(self, rn, fns, tag, backup):
+        """The documented order. Returns None, or what went wrong."""
+        for n in [rn, *fns]:
+            if self._ensure_node(self._where(n)).run(ops.PASS_CHECK, on_line=self.log)[0] != 0:
+                return f"The passphrase file of {watch.node_name(n)} is missing. Nothing was changed."
+        self.log(">> 1/5 Stopping the forger", "me")
+        for n in fns:
+            self._ensure_node(self._where(n)).run(forger.FORGER_STOP, on_line=self.log)
+        self.log(f">> 2/5 Updating the relay {rn['host']}", "me")
+        if ops.run_detached(self._ensure_node(self._where(rn)), ops.upgrade_script(tag, backup), on_line=self.log) != 0:
+            if not self._relay_synced(rn, 30):
+                return ("The relay's upgrade failed and the relay is not synced. The forger stays stopped: fix the relay, "
+                        "then press Start on the forger's page.")
+            self.log(">> The relay runs, so the forger is started again", "me")
+            for n in fns:
+                self._ensure_node(self._where(n)).run(forger.FORGER_START, on_line=self.log)
+            return "The relay's upgrade failed. The relay is running, and the forger was started again without an upgrade."
+        self.log(">> 3/5 Waiting for the relay to sync", "me")
+        if not self._relay_synced(rn, 180):
+            return ("The relay was upgraded but is not synced yet, so the forger stays stopped. Once the relay is synced, "
+                    "press Upgrade again.")
+        failed = [watch.node_name(n) for n in fns if not self._t_forger_upgrade(n, tag)]
+        return f"The forger {', '.join(failed)} was not upgraded or did not start." if failed else None
+
+    def _relay_synced(self, rn, tries, pause=10):
+        for i in range(tries):
+            d = ops.parse_status(self._ensure_node(self._where(rn)).run(ops.STATUS)[1])
+            if d.get("synced"):
+                self.log(f"   relay synced at height {d.get('height')}", "ok")
+                return True
+            if d.get("active") == "failed":
+                return False
+            if i < tries - 1:
+                time.sleep(pause)
+        return False
+
+    def _t_forger_upgrade(self, n, tag):
+        node = self._ensure_node(self._where(n))
+        self.log(f">> 4/5 Updating the forger {n['host']}", "me")
+        done, _ = node.run(ops.BUILTIN_ASIDE + f"heartwood update --network testnet --to {tag} --yes --no-restart"
+                           " || { RC=$?; restore_aside; exit $RC; }", on_line=self.log)
+        if done != 0:
+            self.log("!! The forger update failed; it is started again on the release it had.", "bad")
         self.log(">> 5/5 Starting the forger", "me")
-        rc, _ = fnode.run(forger.FORGER_START, on_line=self.log)
-        self._event(watch.node_name(fn), "ok" if rc == 0 else "bad",
-                    f"Relay and forger upgraded to {tag}" if rc == 0 else f"Upgraded to {tag}, but the forger did not start")
-        self._t_status(fields)
+        started, _ = node.run(forger.FORGER_START, on_line=self.log)
+        return done == 0 and started == 0
 
     # ------------------------------------------------------------ passwords
     def change_user_password(self):
@@ -863,8 +911,20 @@ class App(Screens, tk.Tk):
         if not rel:
             self.log("!! No testnet release with a Linux build found on GitHub.", "bad")
         else:
+            rn, fns = self._linked()
+            for n in [rn, *fns] if fns else []:     # the other nodes of the pair are upgraded with this one
+                if self._where(n) == fields:
+                    continue
+                name = watch.node_name(n)
+                try:
+                    v = ops.installed_version(self._t_status(self._where(n)))
+                    self.log(f">> {name}: {v or 'unknown'}", "me")
+                    if v and (not have or ops.is_newer(have, v)):
+                        have = v
+                except Exception as e:  # noqa: BLE001
+                    self.log(f"!! {name}: {e}", "warn")
             newer = have and ops.is_newer(rel["version"], have)
-            self.log(f">> Installed: {have or 'unknown'}   Latest: {rel['tag']} "
+            self.log(f">> Installed{" (oldest)" if fns else ""}: {have or 'unknown'}   Latest: {rel['tag']} "
                      f"({rel['published']})", "me")
             self.log(">> Upgrade available. Read the release notes, then press Upgrade." if newer
                      else ">> You are on the latest release.", "warn" if newer else "ok")
@@ -978,24 +1038,35 @@ class App(Screens, tk.Tk):
                                "It is offline for a few seconds.", parent=self):
             self.task(self._t_restart, "Restarting relay", ops.RESTART, "relay")
 
-    def _linked_forger(self):
+    def _linked(self):
+        """(relay, its forgers) for the open node; (None, []) when it is not part of such a pair. Compared by the
+        relay's address, so a server that is saved twice still finds its forger."""
         n = self._current_node()
-        if not n:
-            return None
-        name = watch.node_name(n)
-        return next((x for x in self.cfg["nodes"] if watch.role(x) == "forger" and x.get("relay") == name), None)
+        try:
+            rn = self._relay_of(n) if n and watch.role(n) == "forger" else n
+        except RuntimeError:
+            rn = None
+        fns = []
+        for x in self.cfg["nodes"] if rn else ():
+            if watch.role(x) == "forger":
+                try:
+                    if self._relay_of(x)["host"] == rn["host"]:
+                        fns.append(x)
+                except RuntimeError:
+                    pass
+        return (self._relay_of(fns[0]), fns) if fns else (None, [])
+
+    def _linked_forger(self):
+        return next(iter(self._linked()[1]), None)
 
     def upgrade(self):
         rel = self.latest
         if not rel:
             return
-        fn = self._linked_forger()
-        if fn:
-            if messagebox.askyesno("Upgrade heartwood", f"This relay drives the forger {watch.node_name(fn)}.\n\n"
-                                   "Open the forger's page to upgrade both in the documented order (forger stops "
-                                   "first, relay updates, forger updates and starts after the relay's sync)?",
-                                   parent=self):
-                self.open_node(watch.node_name(fn))
+        if self._linked_forger():
+            self.cfg["backup_db"] = self.v_backup.get()
+            ops.save_config(self.cfg)
+            self._upgrade_linked(self.v_backup.get())
             return
         bk = self.v_backup.get()
         if not messagebox.askyesno(
@@ -1015,12 +1086,12 @@ class App(Screens, tk.Tk):
         script = ops.upgrade_script(rel["tag"], bk)
 
         def t(fields):
-            rc = ops.run_detached(self._ensure_node(fields), script, on_line=self.log)
-            self.log(f">> finished (exit {rc})", "ok" if rc == 0 else "bad")
-            if rc == 0:
-                n = self._current_node()
-                self._event(watch.node_name(n) if n else fields[0], "ok", f"Relay upgraded to {rel['tag']}")
-            self._t_status(fields)
+            n = self._saved(fields) or {"host": fields[0], "port": fields[1], "user": fields[2], "role": "relay"}
+
+            def steps():
+                rc = ops.run_detached(self._ensure_node(fields), script, on_line=self.log)
+                return f"The upgrade ended with an error (exit {rc})." if rc else None
+            self._t_reported([n], rel["tag"], steps)
         self.task(t, f"Upgrading to {rel['tag']}")
 
     def open_notes(self):
