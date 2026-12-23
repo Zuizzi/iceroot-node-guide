@@ -135,6 +135,53 @@ def load(n, since=None):
     return [r for r in rows if since is None or r["ts"] >= since]
 
 
+def disk_forecast(rows):
+    """Days until the disk is full at the pace of the last 30 days, or None when it is not growing measurably."""
+    pts = [(r["ts"], r["disk"]) for r in rows if r["disk"] is not None]
+    if len(pts) < 2:
+        return None
+    days, grown = (pts[-1][0] - pts[0][0]) / 86400, pts[-1][1] - pts[0][1]
+    return round((100 - pts[-1][1]) / (grown / days)) if days >= 5 and grown >= 2 else None
+
+
+# ---------------------------------------------------------------- what happened
+
+KEEP_EVENTS = 300
+
+
+def events_path() -> Path:
+    return ops.app_dir() / "events.jsonl"
+
+
+def add_event(node, level, title, text="", ts=None):
+    """Remember one alert or finished action for the start screen."""
+    p = events_path()
+    line = json.dumps({"ts": int(ts or time.time()), "node": node, "level": level, "title": title, "text": text})
+    with p.open("a", encoding="utf-8") as f:
+        f.write(line + "\n")
+    if p.stat().st_size > 200_000:
+        p.write_text("\n".join(p.read_text("utf-8").splitlines()[-KEEP_EVENTS:]) + "\n", encoding="utf-8")
+
+
+def last_events(count=6):
+    """Newest first."""
+    out = []
+    try:
+        lines = events_path().read_text("utf-8").splitlines()
+    except OSError:
+        return out
+    for ln in reversed(lines):
+        try:
+            e = json.loads(ln)
+            out.append({"ts": int(e["ts"]), "node": str(e["node"]), "level": str(e["level"]),
+                        "title": str(e["title"]), "text": str(e.get("text") or "")})
+        except (ValueError, KeyError, TypeError):
+            continue
+        if len(out) >= count:
+            break
+    return out
+
+
 def summary(rows, interval_s=300):
     """Uptime share and basic facts for a range of rows."""
     if not rows:
@@ -333,6 +380,7 @@ class Watcher(threading.Thread):
         self.stop_ev = threading.Event()
         self.last_release_check = 0
         self.release = None
+        self.once = False  # check every saved node one time, also with the background checks off
 
     def stop(self):
         self.stop_ev.set()
@@ -341,12 +389,22 @@ class Watcher(threading.Thread):
     def check_now(self):
         self.wake.set()
 
+    def look_once(self):
+        """Read every saved node one time, so that the start screen shows its state. Changes nothing on them."""
+        self.once = True
+        self.wake.set()
+
     def run(self):
         while not self.stop_ev.is_set():
             cfg = self.get_cfg()
             al = cfg.get("alerts", {})
+            once, self.once = self.once, False
             if al.get("enabled"):
                 self.check_all(cfg)
+            if once:
+                for n in list(cfg.get("nodes", [])):
+                    if not (al.get("enabled") and n.get("watch")) and not self.stop_ev.is_set():
+                        self.check_node(n, {**al, "auto_drop": False, "release": False})
             interval = max(1, int(al.get("interval", 5))) * 60
             self.wake.wait(interval)
             self.wake.clear()
@@ -383,6 +441,7 @@ class Watcher(threading.Thread):
                 node.close()
         except Exception:  # noqa: BLE001
             d = None
+        record(n, d)
         new = forger_problems(d, st, settings)
         for level, title, text in changes(st.get("problems", {}), new):
             self.notify(name, level, title, text)
@@ -438,7 +497,7 @@ class Watcher(threading.Thread):
             if inst and ops.is_newer(self.release["version"], inst) and st.get("told_release") != tag:
                 st["told_release"] = tag
                 self.notify(name, "info", "heartwood upgrade available",
-                            f"{tag} is out (installed {inst}). Open Monitor > Upgrade.")
+                            f"{tag} is out (installed {inst}). Open the relay page > Upgrade.")
         if self.on_status:
             self.on_status(name, d, new)
         return new
