@@ -782,6 +782,7 @@ const SORT = {
   place: [(v, order) => { const p = order.indexOf(v.address); return p < 0 ? null : p; }, 1],
   recent: [v => { const h = histOf(v.address, CONFIG.rings - 1).filter(x => x[1] !== 'none'); return h.length ? h.filter(x => x[1] === 'missed').length : null; }, -1],
   month: [v => filledOf(v.address), -1],
+  daily: [v => earns(v) || null, -1],
   weight: [v => root(v.ranking?.vote_weight), -1],
   voters: [v => v.ranking?.voters ?? 0, -1],
   version: [v => v.attestation?.release || v.attestation?.software_version || null, -1],
@@ -842,7 +843,7 @@ function drawTable(nowSlot) {
     hist.setAttribute('role', 'img');
     hist.setAttribute('aria-label', `${h.filter(x => x[1] === 'made' || x[1] === 'final').length} made, ${h.filter(x => x[1] === 'missed').length} missed in the last ${h.length} rounds`);
 
-    const cells = [[star], [v.ranking?.rank ?? '–', 'r'], [name], [state], [hist], [percent(filledOf(v.address)), 'r'], [weight(v.ranking?.vote_weight), 'r c-w'], [fmt(v.ranking?.voters ?? 0), 'r c-v'],
+    const cells = [[star], [v.ranking?.rank ?? '–', 'r'], [name], [state], [hist], [percent(filledOf(v.address)), 'r'], [earns(v) ? `Est. ${earns(v).toFixed(0)}` : '–', 'r c-w'], [weight(v.ranking?.vote_weight), 'r c-w'], [fmt(v.ranking?.voters ?? 0), 'r c-v'],
       [v.attestation?.release || v.attestation?.software_version || 'not reported', 'c-x']];
     for (const [content, cls] of cells) { const td = el('td', cls); td.append(content); tr.append(td); }
     return tr;
@@ -878,6 +879,8 @@ async function openDelegate(addr) {
   const card = el('button', 'trk alt', 'Save as picture');
   card.type = 'button';
   card.onclick = () => saveCard(addr);
+  const earnings = el('div');
+  earnings.id = 'dEarned';
   const more = el('div');
   more.append(el('p', 'n', 'Loading reliability and declaration'));
   body.replaceChildren(title, el('p', 'addr', addr), pairs([
@@ -887,10 +890,10 @@ async function openDelegate(addr) {
     ['Voters', fmt(v.ranking?.voters ?? 0)],
     ['Shares with voters', v.terms ? `${v.terms.share_basis_points / 100}% every ${v.terms.interval_days} d` : 'Nothing declared'],
     ['Forger version', v.attestation?.release || v.attestation?.software_version || 'Not reported'],
-    ...(earns(v) ? [['Earns about', `${earns(v).toFixed(0)} ROOT a day`]] : []),
-  ]), more, btn, card);
+  ]), earnings, more, btn, card);
   if (!$('dlg').open) $('dlg').showModal();
   history.replaceState(null, '', `${location.search}#${v.name}`);
+  loadEarned(addr);
 
   const who = { validator_identifier: { address: addr } };
   const [rel, decl, miss] = await Promise.allSettled([

@@ -59,8 +59,8 @@ window.slotwatchDemo = CONFIG => {
       case '/round/validators': return { ...stamp, round: round(tip.slot), seats: N, validators: orderOf(round(tip.slot)).map((v, i) => ({ ...who(v), rank: vals.indexOf(v) + 1, forging_position: i })) };
       case '/validator/list': { const p = page(vals, q); return { ...stamp, validators: p.rows, total_count: p.total_count, next_offset: p.next_offset }; }
       case '/search/blocks': {
-        const p = page(chain.filter(b => b.height <= (q.max_block ?? Infinity)).reverse(), q);
-        return { ...stamp, blocks: p.rows.map(b => ({ block_identifier: id(b), timestamp: ts(b.slot), producer: producer(b.slot).address, round: round(b.slot), number_of_transactions: txs(b) })), next_offset: p.next_offset };
+        const p = page(chain.filter(b => b.height <= (q.max_block ?? Infinity) && b.height >= (q.min_block ?? 0) && (!target || producer(b.slot) === target)).reverse(), q);
+        return { ...stamp, blocks: p.rows.map(b => ({ block_identifier: id(b), timestamp: ts(b.slot), producer: producer(b.slot).address, round: round(b.slot), number_of_transactions: txs(b), forger_payout: String(1710000000000000000n + BigInt(txs(b)) * 990000000000000n) })), total_count: p.total_count, next_offset: p.next_offset };
       }
       case '/search/missed-slots': {
         const p = page(gaps.filter(s => ts(s) >= (q.min_time_ms ?? 0) && (!target || producer(s) === target)).reverse(), q);

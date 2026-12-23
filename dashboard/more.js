@@ -260,6 +260,83 @@ function earns(v) {
   const tier = [10, 21, 32, 43, 53].findIndex(top => v.seatRank <= top);
   return tier < 0 ? 0 : S.reward[tier] * DAY / (CONFIG.slotMs * CONFIG.seats) * (filledOf(v.address) ?? 1);
 }
+/* What a delegate really earned: the indexer gives the payout of every block it made (reward less the
+   part for the two network funds, plus its share of the fees). Rewards began at height 32,437.
+   Until all its blocks are read, the figures are estimates and say so. */
+const REWARDS_FROM = 32437;
+const EARNED = new Map(); // address -> { blocks: [[height, time, payout]], done, count }
+const dayStart = () => new Date(now()).setHours(0, 0, 0, 0);
+const sumOf = blocks => root(blocks.reduce((sum, b) => sum + BigInt(b[2]), 0n));
+
+function earnedFigures(addr) {
+  const e = EARNED.get(addr);
+  if (!e || (!e.done && !e.blocks.length)) return null;
+  const oldest = e.blocks.length ? e.blocks[e.blocks.length - 1][1] : 0;
+  const since = from => {
+    const known = sumOf(e.blocks.filter(b => b[1] >= from));
+    if (e.done) return [known, false];
+    if (oldest < from) return [known, e.stale]; // a saved list still lacks its newest blocks
+    return [known * (now() - from) / Math.max(1, now() - oldest), true];
+  };
+  const all = sumOf(e.blocks);
+  return {
+    today: since(dayStart()),
+    week: since(now() - 7 * DAY),
+    total: e.done ? [all, false] : [all * e.count / e.blocks.length, true],
+  };
+}
+function drawEarned(addr) {
+  const box = $('dEarned');
+  if (opened !== addr || !box) return;
+  const e = EARNED.get(addr);
+  const f = earnedFigures(addr);
+  const say = ([x, guess]) => `${guess ? 'Est. ' : ''}${x.toLocaleString('en-US', { maximumFractionDigits: guess ? 0 : 2 })}`;
+  const daily = earns(S.vals.get(addr));
+  const items = f ? [['Today', say(f.today)], ['Last 7 days', say(f.week)], ['Since rewards began', say(f.total)]] : [];
+  if (daily) items.push(['Per day at this rank', `Est. ${daily.toFixed(0)}`]);
+  const note = e?.failed ? 'Not every block could be read, so figures marked Est. are estimates.'
+    : !e?.done ? 'Adding up its blocks.'
+      : e.blocks.length ? `From ${fmt(e.blocks.length)} blocks, after the part for the network funds. Testnet ROOT has no value.`
+        : 'No rewarded blocks yet.';
+  box.replaceChildren(el('h3', '', 'ROOT earned'), pairs(items), el('p', 'n', note));
+}
+async function loadEarned(addr) {
+  let e = EARNED.get(addr);
+  if (e?.loading) { drawEarned(addr); return; }
+  const key = `slotwatch.earned.${addr}`;
+  const saved = e?.done ? e.blocks : DEMO ? [] : readStore(key, []);
+  // Blocks that are not final could still change, so they are read again.
+  const kept = Array.isArray(saved) ? saved.filter(b => b[0] <= S.final) : [];
+  const from = kept.length ? kept[0][0] + 1 : REWARDS_FROM;
+  if (!e?.done) e = { blocks: kept, done: false, stale: kept.length > 0, count: kept.length };
+  e.loading = true;
+  e.failed = false;
+  EARNED.set(addr, e);
+  drawEarned(addr);
+  const fresh = [];
+  try {
+    for (let max; ;) {
+      const page = await patient(() => indexer('/search/blocks', {
+        validator_identifier: { address: addr }, min_block: from, limit: 100, ...(max ? { max_block: max } : {}),
+      }), 6);
+      if (!max) e.count = kept.length + page.total_count;
+      for (const b of page.blocks) fresh.push([b.block_identifier.index, b.timestamp, b.forger_payout]);
+      if (!e.done && !kept.length) e.blocks = fresh;
+      drawEarned(addr);
+      if (page.blocks.length < 100) break;
+      max = fresh[fresh.length - 1][0] - 1;
+      if (opened !== addr && !kept.length) throw new Error('closed'); // stop reading for a closed window
+    }
+    e.blocks = fresh.concat(kept);
+    e.done = true;
+    if (!DEMO) writeStore(key, e.blocks);
+  } catch {
+    e.failed = !e.done;
+  }
+  e.loading = false;
+  drawEarned(addr);
+}
+
 function saveCard(addr) {
   const v = S.vals.get(addr);
   const c = document.createElement('canvas');
@@ -387,6 +464,8 @@ $('alerts').onclick = async () => {
 };
 
 /* ---------- Wiring ---------- */
+// The indexer needs a moment to take in a new block.
+HOOKS.block.push(b => { if (opened === b.producer) setTimeout(() => opened === b.producer && loadEarned(b.producer), 3000); });
 HOOKS.block.push(b => { if (S.sound && !FX.replay) chime(b); drawFreeze(); });
 HOOKS.missed.push((slot, who) => {
   if (S.sound && !FX.replay) thud();
