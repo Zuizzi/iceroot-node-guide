@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.1
+
+- Fixed a false "Forger refuses to sign": a relay that did not answer for a moment ("Connection refused", for example
+  while it restarts for an upgrade) counted as a refusal to sign for 30 minutes. Only real refusals count now, and a
+  block made after one clears it.
+- Log lines are shown without the colour codes of the terminal.
+
 ## 2.2.0
 
 - **Earned ROOT**: the forger page shows what your validator earned today, in the last 7 days and in total, and the

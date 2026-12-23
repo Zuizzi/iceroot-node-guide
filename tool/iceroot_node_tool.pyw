@@ -33,7 +33,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.2.0"
+VERSION = "2.2.1"
 
 
 def _tray_icon_class():
@@ -351,6 +351,7 @@ class App(Screens, tk.Tk):
         self.q.put(("log", text, tag))
 
     def _write(self, text, tag=None):
+        text = re.sub(r"\x1b\[[0-9;]*m", "", text)   # colour codes of the node's log
         if tag is None:
             low = text.lower()
             tag = ("ok" if "[ ok ]" in low or text.startswith(">> ") and "done" in low else
