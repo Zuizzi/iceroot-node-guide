@@ -200,13 +200,17 @@ sends it inside the encrypted SSH session, and does not store it.
 ## How an upgrade works
 
 **heartwood v0.1.0-testnet.3 and later** update themselves. **Upgrade** runs
-`heartwood update --network testnet --to <tag> --yes --restart`, which:
+`heartwood update --network testnet --to <tag> --yes --restart-relay --sync-timeout 30m`, which:
 
 1. Checks the release's ML-DSA-65 signature against the release keys built into heartwood, and the
    archive's SHA-256, before anything is stopped.
 2. Stops a forger on the same server first, then the relay; swaps the binary (the old one is kept as
    `heartwood.prev`); starts the relay, waits for its sync, and starts the forger last.
 3. Puts the previous binary back if the relay does not start.
+
+It runs on its own on the server, so a lost connection does not stop it halfway: the tool connects again and follows
+it. `--restart` is not used, because since v0.2.1 it also starts stopped forgers. An indexer on the same server is left
+alone; v0.2.1 needs its index rebuilt ([official guide](https://docs.iceroot.com/network/upgrade-to-0-2-1/)).
 
 With **Back up database** ticked, the tool stops everything (`heartwood stop all`), copies the database to
 `~/heartwood-db-backup-<date>.tar.gz`, runs `heartwood update ... --no-restart`, and starts the relay again

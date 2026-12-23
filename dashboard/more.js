@@ -202,7 +202,7 @@ function drawShares() {
   const all = by.reduce((a, b) => a + b, 0) || 1;
   const part = (from, to) => 100 * by.slice(from, to).reduce((a, b) => a + b, 0) / all;
   shares('power', [['Top 10 delegates', part(0, 10)], ['Next 20', part(10, 30)], [`Other ${seated.length - 30}`, part(30)]].map(([l, n]) => [l, Math.round(n)]), 100, '%');
-  const versions = tally(seated, v => v.attestation?.release || v.attestation?.software_version || 'Not reported');
+  const versions = tally(seated, v => versionOf(v) || 'Not reported');
   shares('versions', versions, seated.length);
 }
 function drawDiversity() {

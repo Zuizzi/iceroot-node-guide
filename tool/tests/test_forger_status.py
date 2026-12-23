@@ -50,6 +50,11 @@ class Refusal(unittest.TestCase):
     def test_a_refused_key_counts(self):
         self.assertIn("validator_key_mismatch", self.status(KEY)["refuse"])
 
+    def test_a_link_after_a_refused_key_clears_it(self):
+        linked = line("INFO", "The forger is linked to the relay at 192.0.2.1:17668")
+        self.assertEqual(self.status(KEY, linked)["refuse"], "")
+        self.assertIn("will not sign", self.status(UNSIGNED, linked)["refuse"])
+
     def test_lines_come_without_colour_codes(self):
         d = self.status(UNSIGNED)
         self.assertNotIn("\x1b", d["refuse"] + d["lastlog"])

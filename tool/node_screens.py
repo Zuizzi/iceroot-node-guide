@@ -447,6 +447,8 @@ class Screens:
             return "Not reachable", "brick", "The last connection failed."
         if d.get("active") != "active":
             return "Stopped", "brick", ""
+        if d.get("starting"):
+            return "Starting", "warn", ""
         if watch.role(n) == "relay":
             return ("Synced", "ok", "") if d.get("synced") else ("Syncing", "warn", "")
         st = forger.signing_state(d)[0]
@@ -976,10 +978,14 @@ class Screens:
         gap = (watch._num(d.get("netheight")) or 0) - (h or 0)
         if act != "active":
             text, col = f"Relay service: {act}", "brick"
+        elif d.get("starting"):
+            text, col = "The relay is starting...", "warn"
         elif not d.get("api_ok"):
             text, col = "The relay runs but its API does not answer", "brick"
         elif d.get("genesis_ok") is False or d.get("chain_ok") is False:
             text, col = "Wrong chain: check genesis and chain ID", "brick"
+        elif d.get("stage") == "upgrade_required":
+            text, col = "Stopped at a network upgrade: upgrade heartwood", "brick"
         elif d.get("synced"):
             text, col = "Synced, level with the network", "ok"
         else:
@@ -1184,12 +1190,29 @@ class Screens:
         p["run"]()
 
     def _t_restart(self, fields, script, role):
+        t0 = time.time()
         rc = self._t_script(fields, script)
         name = f"{fields[2]}@{fields[0]}"
         n = next((x for x in self.cfg["nodes"] if (x["host"], int(x["port"]), x["user"]) == fields), None)
         self._event(watch.node_name(n) if n else name, "ok" if rc == 0 else "bad",
                     f"{role.capitalize()} restarted" if rc == 0 else f"{role.capitalize()} restart failed")
+        if rc == 0 and role == "relay":
+            self._t_until_synced(fields, t0)
         self._t_status(fields)
+
+    def _t_until_synced(self, fields, t0, limit=90, every=3):
+        """After a relay restart: wait until its API answers and it is synced, so that a start does not look like a fault."""
+        self.log("   waiting until the relay answers and is synced...")
+        while time.time() - t0 < limit:
+            d = ops.parse_status(self._ask_node(fields, ops.STATUS))
+            if d.get("active") != "active":
+                return
+            if d.get("synced"):
+                self.log(f">> Relay synced again {time.time() - t0:.0f} seconds after the restart began", "ok")
+                return
+            self.ui(self._got_status, fields, "relay", d)
+            time.sleep(every)
+        self.log(f"!! The relay is not synced {limit} seconds after the restart. It may need more time: press Refresh.", "warn")
 
     def _event(self, node, level, title, text=""):
         try:

@@ -33,7 +33,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.2.1"
+VERSION = "2.2.3"
 
 
 def _tray_icon_class():
@@ -542,7 +542,7 @@ class App(Screens, tk.Tk):
             if d.get("genesis_ok") is False or d.get("chain_ok") is False:
                 bits.append("WRONG CHAIN")
         else:
-            bits.append("API not answering")
+            bits.append("starting, API not open yet" if d.get("starting") else "API not answering")
         if d.get("peers"):
             bits.append(d["peers"] + " responsive")
         return "   " + " | ".join(bits)
@@ -663,7 +663,7 @@ class App(Screens, tk.Tk):
         if not rel or not messagebox.askyesno(
                 "Upgrade relay and forger",
                 f"Upgrade both hosts to {rel['tag']} in the documented order?\n\n"
-                f"1. stop the forger on {fn['host']}\n2. heartwood update --restart on the relay {rn['host']} "
+                f"1. stop the forger on {fn['host']}\n2. heartwood update --restart-relay on the relay {rn['host']} "
                 "(signature check, rollback if it fails)\n3. wait until the relay is synced\n"
                 "4. heartwood update --no-restart on the forger\n5. start the forger\n\n"
                 "Read the release notes first.", parent=self):
@@ -687,27 +687,30 @@ class App(Screens, tk.Tk):
         if not re.fullmatch(r"v?[0-9A-Za-z.\-]+", tag):
             raise ValueError("Unexpected release tag " + tag)
         fnode = self._ensure_node(fields)
-        self.log(">> 1/5 Stopping the forger", "me")
-        rc, _ = fnode.run(forger.FORGER_STOP, on_line=self.log)
         rnode = ops.Node(rn["host"], rn["port"], rn["user"], rn.get("key") or self.cfg["key"]).connect()
         try:
+            for node in (fnode, rnode):
+                if node.run(ops.PASS_CHECK, on_line=self.log)[0] != 0:
+                    return
+            self.log(">> 1/5 Stopping the forger", "me")
+            fnode.run(forger.FORGER_STOP, on_line=self.log)
             self.log(f">> 2/5 Updating the relay {rn['host']}", "me")
-            rc, _ = rnode.run(ops.BUILTIN_ASIDE + f"heartwood update --network testnet --to {tag} --yes --restart"
-                              " || { RC=$?; restore_aside; exit $RC; }", on_line=self.log)
+            rc = ops.run_detached(rnode, ops.BUILTIN_ASIDE + ops.UPDATE_RELAY.format(tag=tag) +
+                                  " || { RC=$?; restore_aside; exit $RC; }", on_line=self.log)
             if rc != 0:
                 rnode.run(ops.RELAY_JOURNAL, on_line=self.log)
                 self.log("!! The relay update failed (heartwood rolled it back if it could). The forger stays "
                          "stopped: fix the relay, then Start the forger from its page.", "bad")
                 return
             self.log(">> 3/5 Waiting for the relay to sync", "me")
-            for _ in range(90):
+            for _ in range(180):
                 d = ops.parse_status(rnode.run(ops.STATUS)[1])
                 if d.get("synced"):
                     self.log(f"   relay synced at height {d.get('height')}", "ok")
                     break
                 time.sleep(10)
             else:
-                self.log("!! The relay is not synced after 15 minutes. The forger stays stopped.", "bad")
+                self.log("!! The relay is not synced after 30 minutes. The forger stays stopped.", "bad")
                 return
         finally:
             rnode.close()
@@ -1012,7 +1015,9 @@ class App(Screens, tk.Tk):
         script = ops.upgrade_script(rel["tag"], bk)
 
         def t(fields):
-            if self._t_script(fields, script) == 0:
+            rc = ops.run_detached(self._ensure_node(fields), script, on_line=self.log)
+            self.log(f">> finished (exit {rc})", "ok" if rc == 0 else "bad")
+            if rc == 0:
                 n = self._current_node()
                 self._event(watch.node_name(n) if n else fields[0], "ok", f"Relay upgraded to {rel['tag']}")
             self._t_status(fields)
@@ -2557,12 +2562,15 @@ class App(Screens, tk.Tk):
                     "# Read the release announcement first: activation heights, store changes.\n"
                     "heartwood update --check --network testnet          # is a newer release out?\n\n"
                     "# Relay and forger on ONE host: one command, in the right order\n"
-                    "heartwood update --network testnet --restart        # forger stopped first, relay synced, forger last\n\n"
+                    "heartwood update --network testnet --restart-relay  # forger stopped first, relay synced, forger last\n\n"
                     "# Relay and forger on TWO hosts\n"
                     "heartwood stop forger --network testnet             # forger host: 1. forger first\n"
-                    "heartwood update --network testnet --restart        # relay host:  2. new relay, waits for sync\n"
+                    "heartwood update --network testnet --restart-relay  # relay host:  2. new relay; wait until it is synced\n"
                     "heartwood update --network testnet --no-restart     # forger host: 3. new binary\n"
                     "heartwood start forger --network testnet            # forger host: 4. forger last\n\n"
+                    "# Run it in tmux: a window that closes during an update leaves the node stopped.\n"
+                    "# Not --restart: since v0.2.1 it also starts a stopped forger, such as an old one left on the\n"
+                    "# relay's server. Two forgers with one key are jailed.\n\n"
                     "# When the announcement says the store changes: back up the database first\n"
                     "heartwood stop all --network testnet\n"
                     "cp -a ~/.local/share/heartwood/testnet/database ~/heartwood-db-backup\n"

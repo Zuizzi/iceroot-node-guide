@@ -125,6 +125,7 @@ kv link "$([ -n "$RIP" ] && (timeout 4 bash -c "</dev/tcp/$RIP/17668" 2>/dev/nul
 L="$(sed $'s/\x1b\\[[0-9;]*m//g' <&4)"
 # only what stops the signing, and only when no block was made after it ("Connection refused" is the relay link)
 kv refuse "$(printf '%s\n' "$L" | awk '/forged a new block/ {r = ""}
+  /forger is linked to the relay/ {if (r ~ /refused the link of validator/) r = ""}
   /will not sign|signs nothing for the validator|relay refused the round|refused the link of validator/ {r = $0}
   END {print r}' | cut -c1-300)"
 kv norecord "$(printf '%s\n' "$L" | grep -c 'has no signing record')"

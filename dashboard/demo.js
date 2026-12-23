@@ -9,7 +9,7 @@ window.slotwatchDemo = CONFIG => {
   const vals = Array.from({ length: 71 }, (_, i) => ({
     name: A[i % 25] + B[Math.floor(i / 25)], address: `tice1demo${hex(i + 7).slice(0, 50)}`, status: i > 68 ? 'resigned_temporary' : 'active', registration_height: 1,
     ranking: { rank: i > 68 ? undefined : i + 1, vote_weight: String(BigInt(910000 - i * 11800 + hash(i) % 9000) * 10n ** 18n), voters: 140 - i + hash(i) % 30 },
-    attestation: i % 9 === 4 ? undefined : { round: 1, software_version: '0.2.0', release: i % 7 === 3 ? 'v0.1.0-testnet.7' : 'v0.2.0-testnet.1' },
+    attestation: i % 9 === 4 ? undefined : { round: 1, software_version: i % 7 === 3 ? '0.2.0' : '0.2.1', release: i % 7 === 3 ? 'v0.2.0-testnet.1' : 'v0.2.1-testnet.1' },
     terms: i % 3 ? undefined : { share_basis_points: 5000, interval_days: 7 },
   }));
   const orderOf = round => {
