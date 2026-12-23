@@ -23,6 +23,7 @@ except Exception:  # noqa: BLE001
     Image = None
 
 RANGES = (("24 hours", 86400), ("7 days", 7 * 86400), ("30 days", 30 * 86400))
+SMOOTH = "redraw"
 COVER_MS = 60   # how long the picture of the old view stays after the new one is laid out
 CELL = {"made": ("made", "made"), "now": ("final", "final"), "missed": (None, "miss"), "late": (None, "slot"),
         "todo": (None, "todo")}
@@ -262,21 +263,37 @@ class Screens:
         return slots.view(s, time.time()) if s.get("address") == self.feed_addr else None
 
     def _smooth(self, change, *a):
-        """Run a change of the whole window. On Windows every widget paints itself one after the other, which is
-        plain to see; there a picture of the old view covers the window until the new one is ready."""
-        if self.covered or not ops.is_windows() or self.state() not in ("normal", "zoomed"):
+        if self.covered or not ops.is_windows() or SMOOTH == "none" or self.state() not in ("normal", "zoomed"):
             change(*a)
             return
+        import ctypes
+        u = ctypes.windll.user32
+        hwnd = u.GetAncestor(self.winfo_id(), 2)
         self.covered = True
-        up = False
         try:
-            up = self._cover_up()
-            change(*a)
-            self.update_idletasks()
+            if SMOOTH == "redraw":
+                u.SendMessageW(hwnd, 0x0B, 0, 0)
+                try:
+                    change(*a)
+                    self.update_idletasks()
+                finally:
+                    u.SendMessageW(hwnd, 0x0B, 1, 0)
+                    u.RedrawWindow(hwnd, None, None, 0x1 | 0x80 | 0x100)
+                    self.update_idletasks()
+            elif SMOOTH == "comp":
+                st = u.GetWindowLongW(hwnd, -20)
+                u.SetWindowLongW(hwnd, -20, st | 0x02000000)
+                change(*a)
+                self.update_idletasks()
+                self.after(60, lambda: u.SetWindowLongW(hwnd, -20, st))
+            else:
+                up = self._cover_up()
+                change(*a)
+                self.update_idletasks()
+                if up:
+                    self.after(COVER_MS, self._cover_down)
         finally:
             self.covered = False
-            if up:
-                self.after(COVER_MS, self._cover_down)
 
     def _cover_up(self):
         try:
@@ -290,10 +307,12 @@ class Screens:
                 self.cover_lab = tk.Label(c, bd=0, padx=0, pady=0, highlightthickness=0)
                 self.cover_lab.pack()
             self.cover_n += 1
+            self.cover.attributes("-alpha", 0)
             self.cover_lab.config(image=self._cover_img)
             self.cover.geometry(f"{w}x{h}+{x}+{y}")
             self.cover.deiconify()
             self.cover.update()
+            self.cover.attributes("-alpha", 1)
             return True
         except Exception:  # noqa: BLE001  no screen picture (locked screen, remote session): change without it
             return False

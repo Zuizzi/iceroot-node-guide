@@ -57,50 +57,22 @@ a=m.App(); a.geometry(os.environ.get('GEO','1240x880')+'+0+0')
 def spin(s):
     a.after(int(s*1000),a.quit); a.mainloop()
 
-import threading
-from PIL import ImageGrab, Image
-import mss, zlib
-OUT,TAG=os.environ['OUT'],os.environ['TAG']
-frames=[]; rec=threading.Event()
-def recorder():
-    with mss.mss() as g:
-        box={'left':0,'top':30,'width':1240,'height':840}
-        while True:
-            rec.wait(); t=time.perf_counter(); im=g.grab(box); frames.append((t,im.rgb if False else bytes(im.raw)))
-threading.Thread(target=recorder,daemon=True).start()
-def act(name,f,keep=False):
-    frames.clear(); rec.set(); spin(.12); t0=time.perf_counter(); f(); t1=time.perf_counter(); spin(.7); rec.clear(); time.sleep(.05)
-    fr=list(frames); W,H=1240,840; out=[]; prev=None
-    for t,b in fr:
-        h=zlib.crc32(b)
-        if h!=prev: out.append((t,b)); prev=h
-    ch=[(t,b) for t,b in out if t>=t0]
-    # size of each change, in % of pixels
-    def diff(x,y):
-        from PIL import ImageChops
-        a1=Image.frombytes('RGB',(W,H),x,'raw','BGRX').resize((310,210)); b1=Image.frombytes('RGB',(W,H),y,'raw','BGRX').resize((310,210))
-        d=ImageChops.difference(a1,b1).convert('L').point(lambda v:255 if v>12 else 0); return 100*d.histogram()[255]/(310*210)
-    base=[b for t,b in fr if t<t0][-1]; seq=[]; last=base
-    for t,b in ch: seq.append((round(1000*(t-t0)),round(diff(last,b),1))); last=b
-    big=[x for x in seq if x[1]>=.4]
-    print(f"{TAG:5} {name:20} code {1000*(t1-t0):5.0f} ms | steps {len(big):2} from {big[0][0] if big else 0:4} to {big[-1][0] if big else 0:4} ms | {big[:14]} | {len(fr)} frames",flush=True)
-    if keep:
-        for i,(t,b) in enumerate(ch[:8]): Image.frombytes('RGB',(W,H),b,'raw','BGRX').resize((620,420)).save(os.path.join(OUT,f'{TAG}-{name}-{i}-{round(1000*(t-t0))}.png'))
-spin(9)
-import tkinter
-print(TAG,'font',th.FONT,'windows',ops.is_windows(),'size',a.winfo_width(),a.winfo_height(),'scale',a.winfo_fpixels('1i'),'snap',list(a.feed.snap)[:3],a.feed.snap.get('error'),flush=True)
-ImageGrab.grab().save(os.path.join(OUT,TAG+'-home.png'))
-for r in (1,2):
-    act(f'home-relay{r}',lambda:a.open_node(R['name']),r==2); spin(1)
-    act(f'relay-forger{r}',lambda:a.pick_node(Fo['name']),r==2); spin(1)
-    act(f'forger-home{r}',lambda:a.show('home'),r==2)
-    act(f'home-forger{r}',lambda:a.open_node(Fo['name']),r==2); spin(1)
-    act(f'output{r}',lambda:a._show_output(True)); act(f'output-off{r}',lambda:a._show_output(False))
-    act(f'home-validator{r}',lambda:a.show('validator')); act(f'home-setup{r}',lambda:a.open_setup('relay')); act(f'setup-home{r}',lambda:a.show('home'))
-    act(f'status{r}',lambda:a._watch_status(R['name'],dict(a.node_last[R['name']][1],disk=str(20+r)),{}),r==2)
-    act(f'theme{r}',lambda:a.set_theme('light' if r==1 else 'dark'))
-a.state('zoomed'); spin(2.5); ImageGrab.grab().save(os.path.join(OUT,TAG+'-zoomed.png'))
-print(TAG,'zoomed countdown',a.h_words[0].cget('text'),a.h_words[1].cget('text'))
-spin(2.2); print(TAG,'  2 s later',a.h_words[1].cget('text'))
-a.state('normal'); a.focus_force(); spin(.3); print(TAG,'focus',a.focus_get()); a.open_node(R['name']); spin(1); ImageGrab.grab().save(os.path.join(OUT,TAG+'-relay.png')); print(TAG,'focus after',a.focus_displayof())
-print(TAG,'errors',len(errs),flush=True); os._exit(0)
+
+from PIL import ImageGrab
+OUT,TAG=os.environ['OUT'],os.environ['TAG']; MODES=os.environ['MODES'].split(',')
+P=subprocess.Popen([sys.executable,os.path.join(os.environ['CI'],'rec.py')],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); P.stdout.readline()
+def say(x): P.stdin.write(x+'\n'); P.stdin.flush(); return P.stdout.readline().strip()
+def act(name,f,pic=False):
+    x,y,w,h=a.winfo_rootx(),a.winfo_rooty(),a.winfo_width(),a.winfo_height()
+    say(f'start {x} {y} {w} {h}'); spin(.05); t0=time.perf_counter(); f(); t1=time.perf_counter(); spin(.6)
+    print(f"{TAG}/{ns_mode:6} {name:15} code {1000*(t1-t0):4.0f} ms | "+say(f'stop {t0} {name}'+(' '+os.path.join(OUT,f'{TAG}-{ns_mode}-{name}.jpg') if pic else '')),flush=True)
+spin(8); print(TAG,'snap error',a.feed.snap.get('error'),'size',a.winfo_width(),a.winfo_height(),flush=True)
+def tour(sfx,pic=False):
+    act('home-relay'+sfx,lambda:a.open_node(R['name']),pic); spin(.3)
+    act('relay-forger'+sfx,lambda:a.pick_node(Fo['name']),pic); spin(.3)
+    act('forger-home'+sfx,lambda:a.show('home'),pic); act('home-valid'+sfx,lambda:a.show('validator')); act('valid-home'+sfx,lambda:a.show('home'),pic)
+for ns_mode in MODES:
+    ns.SMOOTH=ns_mode
+    a.state('normal'); spin(.3); tour(''); tour('',True); act('theme',lambda:a.set_theme('light')); act('theme',lambda:a.set_theme('dark'),True)
+    a.state('zoomed'); spin(.6); tour('-MAX'); tour('-MAX')
+print(TAG,'errors',len(errs),flush=True); P.kill(); os._exit(0)

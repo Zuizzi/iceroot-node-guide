@@ -19,12 +19,8 @@ jobs:
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
           git worktree add ../old 922727a
           mkdir out | Out-Null
-          $env:TH="dark"; $env:PYTHONUTF8="1"; $env:OUT="$pwd\out"
-          $env:TAG="old"; $env:TOOL="$(Resolve-Path ../old/tool)"; python .ci-tmp/win.py
-          $env:TAG="new"; $env:TOOL="$pwd\tool"; python .ci-tmp/win.py
-          python -m unittest discover -s tool/tests -t tool
-      - if: always()
-        run: Remove-Item -Recurse -ErrorAction SilentlyContinue out/cfg-*
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: shots, path: out }
+          $env:TH="dark"; $env:PYTHONUTF8="1"; $env:OUT="$pwd\out"; $env:CI="$pwd\.ci-tmp"
+          $env:MODES="as-is"; $env:TAG="old"; $env:TOOL="$(Resolve-Path ../old/tool)"; python .ci-tmp/win.py
+          $env:MODES="none,redraw,cover,comp"; $env:TAG="new"; $env:TOOL="$pwd\tool"; python .ci-tmp/win.py
+          Get-ChildItem out/*.jpg | ForEach-Object { "PIC " + $_.Name + " " + [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) }
+          cd tool; python -m unittest discover tests
