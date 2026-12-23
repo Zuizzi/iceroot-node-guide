@@ -1,12 +1,16 @@
 """IceRoot Node Tool - switch between views without showing how the new one is painted (Windows only).
 
 Windows paints every widget by itself, and the screen shows that work half done. So a picture of the old view lies
-over the window for the moment in which the new one is painted underneath.
+over the window for the moment in which the new one is painted underneath. Where taking the picture is slow (remote
+desktop, no graphics card) the views change without it.
 """
+import time
+
 import node_ops as ops
 
 SS_BITMAP, WS_POPUP = 0x0E, 0x80000000
 EX_STYLE = 0x80 | 0x20 | 0x08000000 | 0x80000    # tool window, click-through, never active, layered
+SLOW = .06                                       # seconds; two pictures in a row that take longer are the last ones
 SHOW = 0x10 | 0x40                               # SetWindowPos: do not activate, show
 
 
@@ -14,7 +18,7 @@ class Curtain:
     """up() and down() around a change. Whatever fails, the window itself is never touched."""
 
     def __init__(self, root):
-        self.root, self.hwnd = root, None
+        self.root, self.hwnd, self.slow = root, None, 0
         if not ops.is_windows():
             return
         import ctypes
@@ -45,8 +49,9 @@ class Curtain:
     def up(self):
         """Put the picture over the window. False when that is not possible: change without it then."""
         r = self.root
-        if not ops.is_windows() or r.state() not in ("normal", "zoomed") or not r.winfo_viewable():
+        if not ops.is_windows() or self.slow >= 2 or r.state() not in ("normal", "zoomed") or not r.winfo_viewable():
             return False
+        start = time.monotonic()
         try:
             u, g = self.user, self.gdi
             if not self.hwnd:
@@ -72,6 +77,8 @@ class Curtain:
             u.UpdateWindow(self.hwnd)
             u.SetLayeredWindowAttributes(self.hwnd, 0, 255, 2)
             self.dwm.DwmFlush()    # from the next frame on the picture is on the screen
+            self.took = time.monotonic() - start
+            self.slow = self.slow + 1 if self.took > SLOW else 0
             return True
         except Exception:  # noqa: BLE001
             self.down()
