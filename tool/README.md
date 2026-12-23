@@ -153,6 +153,10 @@ A round is 53 slots of 8 seconds, one for each seated validator, in an order tha
   chain, then restarts. The upgrade of relay and forger can wait for 4 free minutes. An upgrade can take longer than
   that, so it may still miss a slot. The tool has to stay open while it waits.
 - **Your slots, last 7 days** shows blocks made and slots missed per day.
+- **Earned today / last 7 days / in total** adds up the payout recorded in each of your blocks since height 32,437, where
+  rewards began: the block reward without the 10% for the network funds, plus your part of the fees. What you share with
+  voters is not taken off. **Est.** marks an estimate: a day at your current rank, and sums while older blocks are still
+  being read. These are testnet ROOT without value.
 
 ## Monitor: first use
 
@@ -229,7 +233,7 @@ Always read the release announcement first: if a release needs extra steps, do t
 | `%APPDATA%\IceRootNodeTool\known_hosts` | Trusted server keys |
 | `%APPDATA%\IceRootNodeTool\history\` | Status history per node (CSV, last 31 days) |
 | `%APPDATA%\IceRootNodeTool\events.jsonl` | The list under What happened |
-| `%APPDATA%\IceRootNodeTool\last.json`, `slot-days.json` | Last known state of each node, and blocks per finished day, for a quick start |
+| `%APPDATA%\IceRootNodeTool\last.json`, `slot-days.json`, `rewards.json` | Last known state of each node, blocks per finished day and payouts of your blocks, for a quick start |
 | `%USERPROFILE%\.ssh\iceroot_node_ed25519` | The tool's private SSH key (keep it private) |
 
 The same key also works in Termius: import `iceroot_node_ed25519` as a key and attach it to the host.
