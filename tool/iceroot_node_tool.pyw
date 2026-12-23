@@ -92,7 +92,6 @@ class App(Screens, tk.Tk):
         self.node_old = self._load_last()   # the same from before this start, shown until the first answer
         self.last_fstatus = None
         self.cards, self.cards_key, self.days_key, self.chart_key = [], None, None, None   # what is drawn now
-        self.frozen = False     # the window keeps its picture while a new view is laid out
         self.mini = None
         self.pending = None    # a restart or upgrade that waits for a moment without a slot
         self.feed_on, self.feed_addr, self.feed_key = False, "", None
@@ -179,9 +178,6 @@ class App(Screens, tk.Tk):
             pass
 
     def set_theme(self, choice):
-        self._smooth(self._set_theme, choice)
-
-    def _set_theme(self, choice):
         """Switch theme in place: restyle and recolour every widget; nothing is rebuilt or disconnected."""
         old = dict(C)
         self.cfg["theme"] = choice
@@ -239,9 +235,6 @@ class App(Screens, tk.Tk):
             self._recolor(child, rev)
 
     def show(self, name):
-        self._smooth(self._show, name)
-
-    def _show(self, name):
         self.cur_screen = name
         if name == "home":
             self._render_deployed()
@@ -1369,14 +1362,14 @@ class App(Screens, tk.Tk):
             h = min(max(self.winfo_height(), 830), self.winfo_screenheight() - 80)
             if (w, h) != (self.winfo_width(), self.winfo_height()):
                 self.geometry(f"{w}x{h}")
-        self._smooth(self._open_setup, role)
+        self._open_setup(role)
         if role == "forger" and not self.setup_running and not any(watch.role(n) == "relay" for n in self.cfg["nodes"]):
             messagebox.showinfo("Set up a forger node", "A forger needs a relay. Set up a relay node first, or "
                                 "add your existing relay with Set up a node > Add a node that already runs.", parent=self)
 
     def _open_setup(self, role):
         if self.setup_running:
-            self._show("setup")
+            self.show("setup")
             return
         self.setup_role = role
         if not self.engine:
@@ -1408,7 +1401,7 @@ class App(Screens, tk.Tk):
                             self.l_stask.cget("text"))
         self._f_link_changed()
         self._setup_buttons()
-        self._show("setup")
+        self.show("setup")
 
     # ------------------------------------------------------------ unfinished setup (draft)
     def _draft_vars(self):
@@ -1768,15 +1761,12 @@ class App(Screens, tk.Tk):
     # ------------------------------------------------------------ saved nodes
     def open_node(self, name=None):
         """Open a deployed node's own page (or an empty page to add an existing node)."""
-        self._smooth(self._open_node, name)
-
-    def _open_node(self, name):
         if name:
             self.monitor_started = True   # the page is read right here, show() need not do it
-            self._pick_node(name)
+            self.pick_node(name)
         else:
             if self.cur_screen != "monitor":
-                self._show("monitor")
+                self.show("monitor")
             self.v_host.set(""); self.v_user.set(""); self.v_port.set("22"); self.v_role.set("Relay")
             self.cfg["current"] = ""
             self._fill_nodes()
@@ -1805,14 +1795,11 @@ class App(Screens, tk.Tk):
         return None
 
     def pick_node(self, name):
-        self._smooth(self._pick_node, name)
-
-    def _pick_node(self, name):
         n = next((x for x in self.cfg["nodes"] if watch.node_name(x) == name), None)
         cur = self._current_node()
         if not n or self.busy or n is cur:   # while a task runs its own page stays
             if self.cur_screen != "monitor":
-                self._show("monitor")
+                self.show("monitor")
             if n and n is cur:
                 self.task(self._t_status, "Refreshing" if self.node else f"Connecting to {name}")
             return
@@ -1826,9 +1813,9 @@ class App(Screens, tk.Tk):
         ops.save_config(self.cfg)
         self.installed = None
         self.last_fstatus = None
-        self._set_conn(False)
+        self._show_conn(False)
         if self.cur_screen != "monitor":
-            self._show("monitor")
+            self.show("monitor")
         else:
             self._apply_role()
             self._fill_nodes()
