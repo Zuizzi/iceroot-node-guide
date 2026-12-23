@@ -1,0 +1,30 @@
+name: Windows speed check (temporary)
+on:
+  push:
+    branches: ["claude/project-thread-59ynzm"]
+permissions:
+  contents: read
+jobs:
+  speed:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m pip install -q -r tool/requirements.txt mss
+      - shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          git worktree add ../old 922727a
+          mkdir out | Out-Null
+          $env:TH="dark"; $env:PYTHONUTF8="1"; $env:OUT="$pwd\out"
+          $env:TAG="old"; $env:TOOL="$(Resolve-Path ../old/tool)"; python .ci-tmp/win.py
+          $env:TAG="new"; $env:TOOL="$pwd\tool"; python .ci-tmp/win.py
+          python -m unittest discover -s tool/tests -t tool
+      - if: always()
+        run: Remove-Item -Recurse -ErrorAction SilentlyContinue out/cfg-*
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: shots, path: out }
