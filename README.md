@@ -10,6 +10,7 @@ Run an IceRoot heartwood **testnet relay** and the **forger** of your validator,
 |---|---|
 | **Web guide** | https://zuizzi.github.io/iceroot-node-guide/ (enter your username and VPS IP once, then copy each command in order) |
 | **Windows tool** | https://zuizzi.github.io/iceroot-node-guide/tool/ ([installer](https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Setup.exe), Python included): **Set up a relay node** and **Set up a forger node** turn fresh VPSs into a verified relay and its forger (WireGuard link, wallet key files copied, first block with `--never-signed` handled); every deployed node gets its own page with status, alerts in the tray, verified upgrades and more. Everything runs on your own computer. |
+| **Live dashboard** | https://zuizzi.github.io/iceroot-node-guide/dashboard/ (Slotwatch: the current forging round, missed slots, finality and delegate tracking, straight from the public testnet API) |
 
 ## What the guide covers
 
@@ -34,6 +35,7 @@ block, and forger monitoring with the two-host upgrade order.
 |---|---|
 | `index.html` | The web guide (single self-contained page) |
 | `tool/` | Windows tool: source, [README](tool/README.md), [CHANGELOG](tool/CHANGELOG.md) and its web page (`tool/index.html`) |
+| `dashboard/` | Slotwatch, the live testnet dashboard. Static files, no build step. Add `?demo` to the address for a simulated network; API addresses are in `CONFIG` in `app.js` |
 | `.github/workflows/release-tool.yml` | When the tool's `VERSION` changes: builds the Windows program and installer on GitHub's Windows runner (self-tested), the portable zip and the Python zip, and publishes release `v<VERSION>` |
 
 ## Releasing a new tool version
