@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Slotwatch: live view of the IceRoot testnet</title>
+<meta name="description" content="Unofficial community dashboard for the IceRoot testnet: who is forging right now, every seat in the round, missed slots, finality and delegate tracking.">
+<meta property="og:title" content="Slotwatch">
+<meta property="og:description" content="Watch the IceRoot testnet forge, round by round. Unofficial community project.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#062536">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%239fd6ea' stroke-width='6' stroke-dasharray='9 2.5'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira:wdth,wght@75..125,400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>Slotwatch</h1>
+  <p class="what">IceRoot testnet, live. <span>Unofficial community view.</span></p>
+  <p id="conn" class="conn" data-state="wait" role="status"><i></i><span>Connecting</span></p>
+  <button id="wall" type="button" class="ghost">Full screen</button>
+</header>
+<p id="notice" class="notice" hidden></p>
+
+<main>
+  <section class="stage" id="stage" aria-label="Current round">
+    <div class="core" id="core">
+      <canvas id="cv" role="img" aria-label="Rings of forging slots. The outer ring is the current round; inner rings are earlier rounds. The delegate table below lists the same data."></canvas>
+      <div class="hub" id="hub">
+        <span class="hub-round" id="hubRound"></span>
+        <strong id="hubName">Loading</strong>
+        <span class="hub-sub" id="hubSub"></span>
+      </div>
+      <div class="tip" id="tip" hidden></div>
+    </div>
+
+    <div class="side">
+      <dl class="stats">
+        <div><dt>Block height</dt><dd id="sHeight">–</dd><dd class="n" id="sHeightN"></dd></div>
+        <div><dt>Final up to</dt><dd id="sFinal">–</dd><dd class="n" id="sFinalN"></dd></div>
+        <div><dt>This round</dt><dd id="sRound">–</dd><dd class="n" id="sRoundN"></dd></div>
+        <div><dt>Slots filled</dt><dd id="sRel">–</dd><dd class="n" id="sRelN"></dd></div>
+      </dl>
+
+      <section class="next" id="nextBox" aria-label="Next to forge">
+        <h2>Next to forge</h2>
+        <ol id="next"></ol>
+      </section>
+
+      <section class="flow">
+        <h2>Transactions per block</h2>
+        <div class="bars" id="bars"></div>
+        <p class="n" id="barsN"></p>
+      </section>
+
+      <section class="feed">
+        <h2>Network activity</h2>
+        <ol id="feed"></ol>
+      </section>
+    </div>
+
+    <ul class="legend" aria-label="Legend">
+      <li><i class="k forging"></i>Forging now</li>
+      <li><i class="k made"></i>Block made</li>
+      <li><i class="k final"></i>Final</li>
+      <li><i class="k missed"></i>Missed slot</li>
+      <li><i class="k todo"></i>Still to come</li>
+    </ul>
+  </section>
+
+  <section class="dele" id="delegates">
+    <div class="dele-h">
+      <h2>Delegates</h2>
+      <div class="tabs" id="tabs" role="group" aria-label="Filter delegates">
+        <button type="button" data-f="seated" aria-pressed="true">Seated</button>
+        <button type="button" data-f="waiting" aria-pressed="false">Waiting</button>
+        <button type="button" data-f="all" aria-pressed="false">All</button>
+        <button type="button" data-f="tracked" aria-pressed="false">Tracked</button>
+      </div>
+      <input id="q" type="search" placeholder="Find a name or address" aria-label="Find a delegate by name or address" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="tw">
+      <table>
+        <thead><tr><th><span class="vh">Track</span></th><th class="r">Rank</th><th>Delegate</th><th>This round</th><th id="thHist">Recent rounds</th><th class="r c-w">Vote weight</th><th class="r c-v">Voters</th><th class="c-x">Forger version</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="empty" class="empty" hidden></p>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlg" aria-labelledby="dName">
+  <form method="dialog"><button class="ghost" aria-label="Close">Close</button></form>
+  <div id="dBody"></div>
+</dialog>
+
+<footer>
+  <p>Unofficial community project by Zuizzi. Not affiliated with or endorsed by IceRoot or Mono Labs. Testnet tokens have no value.</p>
+  <p>Data comes straight from the public testnet API. Delegate names and declarations are written by their operators. <a href="../">Node setup guide</a> <a href="https://scan.iceroot.com/?net=testnet" rel="noopener">Official explorer</a> <a href="https://github.com/Zuizzi/iceroot-node-guide" rel="noopener">Source</a></p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>
