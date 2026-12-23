@@ -67,14 +67,22 @@ def act(name,f,pic=False):
     say(f'start {x} {y} {w} {h}'); spin(.05); t0=time.perf_counter(); f(); t1=time.perf_counter(); spin(.6)
     print(f"{TAG}/{ns_mode:6} {name:15} code {1000*(t1-t0):4.0f} ms | "+say(f'stop {t0} {name}'+(' '+os.path.join(OUT,f'{TAG}-{ns_mode}-{name}.jpg') if pic else '')),flush=True)
 spin(8); print(TAG,'snap error',a.feed.snap.get('error'),'size',a.winfo_width(),a.winfo_height(),flush=True)
-def tour(sfx,pic=False):
-    act('home-relay'+sfx,lambda:a.open_node(R['name']),pic); spin(.3)
-    act('relay-forger'+sfx,lambda:a.pick_node(Fo['name']),pic); spin(.3)
-    act('forger-home'+sfx,lambda:a.show('home'),pic); act('home-valid'+sfx,lambda:a.show('validator')); act('valid-home'+sfx,lambda:a.show('home'),pic)
+
+import re as _re
+def many(name,pre,f,k=7):
+    L=[];part=0;tm=[]
+    for _ in range(k):
+        pre(); spin(.35); x,y,w,h=a.winfo_rootx(),a.winfo_rooty(),a.winfo_width(),a.winfo_height()
+        say(f'start {x} {y} {w} {h}'); spin(.03); t0=time.perf_counter(); f(); spin(.18); r=say(f'stop {t0} {name}')
+        q=eval(_re.search(r'%\) (\[.*\]) ',r).group(1)); L+=[round(z[2],1) for z in q if z[2]>=.4]; tm.append(q[-1][0] if q else 0)
+    print(f'{TAG}/{ns_mode:5} {name:14} half-drawn pictures seen {len(L):2} in {k} | parts missing % {sorted(L)[::-1][:8]} | done after ms {sorted(tm)}',flush=True)
+home=lambda:a.show('home'); val=lambda:a.show('validator'); fo=lambda:a.open_node(Fo['name']); re_=lambda:a.open_node(R['name'])
+fo(); spin(1); re_(); spin(1)
 for ns_mode in MODES:
-    a.state('normal'); spin(.3); tour(''); tour('',True); act('theme',lambda:a.set_theme('light')); act('theme',lambda:a.set_theme('dark'),True)
-    a.state('zoomed'); spin(.6); tour('-MAX'); tour('-MAX')
-a.state('normal'); a.show('home'); spin(.3)
+    ns.SMOOTH=ns_mode
+    many('home>forger',home,fo); many('forger>relay',fo,re_); many('forger>home',fo,home); many('home>validator',home,val); many('validator>home',val,home)
+a.show('home'); spin(.3)
 act('setup-forger',lambda:a.open_setup('forger'),True); act('back',lambda:a.show('home'),True); act('conn',lambda:(a.open_node(R['name']),a._show_conn(True)),True); act('output',lambda:a._show_output(True),True)
 spin(1); ImageGrab.grab().resize((960,540)).save(os.path.join(OUT,TAG+'-end.jpg'),quality=60)
+a.geometry('1100x760'); spin(.5); a.show('home'); spin(1); ImageGrab.grab().resize((960,540)).save(os.path.join(OUT,TAG+'-end2.jpg'),quality=60)
 print(TAG,'errors',len(errs),flush=True); P.kill(); os._exit(0)

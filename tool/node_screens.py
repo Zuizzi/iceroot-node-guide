@@ -23,6 +23,7 @@ except Exception:  # noqa: BLE001
     Image = None
 
 RANGES = (("24 hours", 86400), ("7 days", 7 * 86400), ("30 days", 30 * 86400))
+SMOOTH = "b"
 CELL = {"made": ("made", "made"), "now": ("final", "final"), "missed": (None, "miss"), "late": (None, "slot"),
         "todo": (None, "todo")}
 
@@ -261,24 +262,33 @@ class Screens:
         return slots.view(s, time.time()) if s.get("address") == self.feed_addr else None
 
     def _smooth(self, change, *a):
-        """Run a change of the whole window. Windows paints every widget by itself, which shows; so the window keeps
-        its old picture until the new view is laid out, and is then painted in one go."""
-        if self.frozen or not ops.is_windows() or self.state() not in ("normal", "zoomed"):
+        if self.frozen or not ops.is_windows() or SMOOTH == "none" or self.state() not in ("normal", "zoomed"):
             change(*a)
             return
         import ctypes
+        import _tkinter
         user32 = ctypes.windll.user32
-        hwnd = user32.GetAncestor(self.winfo_id(), 2)    # GA_ROOT
+        self.update_idletasks()
+        hwnd = self.winfo_id()
         self.frozen = True
         user32.SendMessageW(hwnd, 0x0B, 0, 0)            # WM_SETREDRAW off
+        root = user32.GetAncestor(hwnd, 2)
+        st = user32.GetWindowLongW(root, -20)
         try:
             change(*a)
             self.update_idletasks()
         finally:
             self.frozen = False
+            if SMOOTH == "c":
+                user32.SetWindowLongW(root, -20, st | 0x02000000)
             user32.SendMessageW(hwnd, 0x0B, 1, 0)
-            user32.RedrawWindow(hwnd, None, None, 0x1 | 0x80 | 0x100 | 0x400)   # INVALIDATE ALLCHILDREN UPDATENOW FRAME
+            user32.RedrawWindow(hwnd, None, None, 0x1 | 0x80 | 0x100)
+            if SMOOTH in ("b", "c"):
+                while self.tk.dooneevent(_tkinter.WINDOW_EVENTS | _tkinter.DONT_WAIT):
+                    pass
             self.update_idletasks()
+            if SMOOTH == "c":
+                self.after(50, lambda: user32.SetWindowLongW(root, -20, st))
 
     def _tick(self):
         """Once a second: countdowns on the visible screen, and a restart that waits for its moment."""
