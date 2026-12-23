@@ -68,6 +68,14 @@ window.slotwatchDemo = CONFIG => {
       }
       case '/validator/reliability': { const m = 3 + hash(vals.indexOf(target)) % 60; return { ...stamp, windows: [{ days: 30, produced: 2300 - m, missed: m }] }; }
       case '/validator/declarations': return { ...stamp, declarations: [], ...(vals.indexOf(target) % 2 ? {} : { current: { operator: 'Example Operator', host: 'Example Hosting', country: 'HR' } }) };
+      case '/validator/snapshot': {
+        const p = page(vals, q);
+        return { ...stamp, next_offset: p.next_offset, validators: p.rows.map((v, i) => { const m = 3 + hash(i) % 110; return { ...who(v), production: { forged: 2300 - m, assigned: 2300 }, declarations: i % 2 ? undefined : { operator: 'Example Operator', host: ['Example Hosting', 'North Servers', 'Polar Cloud'][i % 3], country: ['HR', 'DE', 'FI', 'NO'][i % 4], complete: true } }; }) };
+      }
+      case '/finality/rounds': { const r = q.min_round; return { ...stamp, rounds: [{ round: r, change: hash(r) % 3 ? null : { entering: vals[N + hash(r) % 5].address, leaving: vals[N - 1 - hash(r) % 4].address } }] }; }
+      case '/search/votes': return { ...stamp, votes: Array.from({ length: 7 }, (_, i) => ({ timestamp: Date.now() - (i * i + 1) * 900000, voter: `tice1demo${hex(i + 900)}`, votes: Array(i === 4 ? 0 : 20 + i * 3).fill({}) })) };
+      case '/asset': { const e = 10n ** 18n; const made = BigInt(tip.height) * 2n; return { ...stamp, asset: { counters: { burned: String(11076n * e) }, supply: String((100000000n + made - 11076n) * e), root: { block_rewards: String(made * e), burned_fees: String(11009n * e), donations: String(made / 10n * e) } } }; }
+      case '/asset/list': return { ...stamp, total_count: 4, assets: ['Example Coin', 'Demo Points', 'Sample Token'].map((name, i) => ({ name, currency: { symbol: ['EXC', 'DEMO', 'SMPL'][i], decimals: 2 }, supply: String(10 ** (8 + i)), supply_policy: 'fixed' })) };
       default: throw new Error(`The simulation has no ${path}`);
     }
   };
