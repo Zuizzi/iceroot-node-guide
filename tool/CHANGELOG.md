@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.2
+
+- After a relay restart the tool waits until the relay answers and is synced, and says how long that took. Before, it
+  looked once after four seconds and could show a red "API does not answer" for a relay that was only starting.
+- A relay that started less than three minutes ago is shown as starting, and sends no "Relay not answering" alert.
+  One that crashed and was started again by the system still does.
+
 ## 2.2.1
 
 - Fixed a false "Forger refuses to sign": a relay that did not answer for a moment ("Connection refused", for example

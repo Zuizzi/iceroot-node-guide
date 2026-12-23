@@ -311,6 +311,8 @@ kv active "$(systemctl --user is-active $UNIT 2>/dev/null)"
 kv enabled "$(systemctl --user is-enabled $UNIT 2>/dev/null)"
 kv since "$(systemctl --user show -p ActiveEnterTimestamp --value $UNIT 2>/dev/null)"
 kv restarts "$(systemctl --user show -p NRestarts --value $UNIT 2>/dev/null)"
+M="$(systemctl --user show -p ActiveEnterTimestampMonotonic --value $UNIT 2>/dev/null)"
+kv up_s "$(awk -v m="${M:-0}" 'm > 0 {print int($1 - m / 1e6)}' /proc/uptime)"
 V="$(cat <&3)"
 kv version "$(printf '%s\n' "$V" | head -1)"
 kv release "$(printf '%s\n' "$V" | sed -n 's/^release: *//p' | head -1)"
@@ -344,6 +346,8 @@ RELAY_JOURNAL = ('echo "!! The relay did not stay up. Its last log lines:"; '
                  'journalctl --user -u $UNIT --since "-10 min" --no-pager -o cat | tail -n 40; '
                  'systemctl --user status $UNIT --no-pager | head -n 12')
 LOGS = "journalctl --user -u $UNIT -f -n 60 --no-pager -o cat"
+
+START_S = 180   # how long a relay without an API answer counts as starting
 
 RESTART = """set -e
 echo ">> Restarting relay"
@@ -512,6 +516,10 @@ def parse_status(out: str) -> dict:
     d["genesis_ok"] = (api.get("genesis_block_identifier") or {}).get("hash") == GENESIS if api else None
     d["chain_ok"] = (api.get("metadata") or {}).get("chain_id") == CHAIN_ID if api else None
     d["api_ok"] = bool(api)
+    # the API opens some seconds after the start. A relay that systemd had to restart by itself is no normal start.
+    up = d.get("up_s") or ""
+    d["starting"] = (d.get("active") == "active" and not api and up.isdigit() and int(up) < START_S
+                     and d.get("restarts") in ("0", "", None))
     return d
 
 

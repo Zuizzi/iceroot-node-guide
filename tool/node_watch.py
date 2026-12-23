@@ -229,7 +229,7 @@ def problems(d, st, settings):
     st["fails"] = 0
     if d.get("active") != "active":
         out["down"] = f"The relay service is {d.get('active') or 'not running'}."
-    elif not d.get("api_ok"):
+    elif not d.get("api_ok") and not d.get("starting"):
         out["api"] = "The relay runs but its API does not answer."
     if d.get("genesis_ok") is False or d.get("chain_ok") is False:
         out["chain"] = "The node reports a different genesis hash or chain ID."

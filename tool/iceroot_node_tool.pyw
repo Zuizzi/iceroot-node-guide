@@ -33,7 +33,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.2.1"
+VERSION = "2.2.2"
 
 
 def _tray_icon_class():
@@ -542,7 +542,7 @@ class App(Screens, tk.Tk):
             if d.get("genesis_ok") is False or d.get("chain_ok") is False:
                 bits.append("WRONG CHAIN")
         else:
-            bits.append("API not answering")
+            bits.append("starting, API not open yet" if d.get("starting") else "API not answering")
         if d.get("peers"):
             bits.append(d["peers"] + " responsive")
         return "   " + " | ".join(bits)
