@@ -21,6 +21,9 @@ import node_watch as watch  # noqa: E402
 import node_update as upd  # noqa: E402
 import node_forger as forger  # noqa: E402
 import node_draft as draft  # noqa: E402
+import node_slots as slots  # noqa: E402
+from node_screens import Screens  # noqa: E402
+from node_theme import C, FONT, MONO, use_theme  # noqa: E402
 
 try:  # tray icon and notifications (Windows); the tool works without them
     import pystray
@@ -28,7 +31,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.0.8"
+VERSION = "2.1.0"
 
 
 def _tray_icon_class():
@@ -45,50 +48,9 @@ def _tray_icon_class():
 
     return TrayIcon
 TOOL_REPO = "Zuizzi/iceroot-node-guide"
-THEMES = {
-    "light": {  # Axiom style, lighter and bluer
-        "bg": "#eef4fb", "panel": "#ffffff", "ink": "#1a2436", "mute": "#6b7a90", "rule": "#d5dfec",
-        "border": "#c4d1e3", "accent": "#2d6cdf", "accent_h": "#255fc4", "onaccent": "#ffffff",
-        "hover": "#f1f6fd", "press": "#e1eaf7", "dis_bg": "#eef2f7", "dis_fg": "#a3afc0",
-        "brick": "#c62828", "danger_h": "#fdecec", "ok": "#1a7f37", "warn": "#b54708", "field": "#ffffff",
-        "faint": "#b6c3d4", "grid": "#e8eef6", "strip": "#e9eff7", "net": "#9ec0f2", "net_l": "#4f86df",
-        "term": "#0f1d33", "termink": "#e3ebf7", "t_ok": "#7fd6a0", "t_bad": "#ff8f80", "t_warn": "#f3c46d",
-        "t_me": "#9fc1ff", "t_dim": "#8796ad"},
-    "dark": {
-        "bg": "#0e1522", "panel": "#162032", "ink": "#e4ebf5", "mute": "#93a3b8", "rule": "#25324a",
-        "border": "#33435d", "accent": "#4b8bff", "accent_h": "#3a78ea", "onaccent": "#ffffff",
-        "hover": "#1d2a40", "press": "#22324c", "dis_bg": "#141d2c", "dis_fg": "#5d6b80",
-        "brick": "#ff6b5e", "danger_h": "#2a1c22", "ok": "#4fc58b", "warn": "#f0b357", "field": "#0f1828",
-        "faint": "#4a5a72", "grid": "#1f2b3e", "strip": "#1c2738", "net": "#3d6fc4", "net_l": "#6f9cf0",
-        "term": "#0a101b", "termink": "#d7e1ee", "t_ok": "#7fd6a0", "t_bad": "#ff8f80", "t_warn": "#f3c46d",
-        "t_me": "#9fc1ff", "t_dim": "#8796ad"},
-}
-C = dict(THEMES["light"])
+class App(Screens, tk.Tk):
+    VERSION = VERSION
 
-
-def system_theme():
-    """'dark' when Windows apps use the dark theme, else 'light'."""
-    if not ops.is_windows():
-        return "light"
-    try:
-        import winreg
-        k = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                           r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
-        return "light" if winreg.QueryValueEx(k, "AppsUseLightTheme")[0] else "dark"
-    except OSError:
-        return "light"
-
-
-def use_theme(choice):
-    name = system_theme() if choice not in ("light", "dark") else choice
-    C.clear()
-    C.update(THEMES[name])
-    return name
-FONT = ("Segoe UI", 10) if ops.is_windows() else ("DejaVu Sans", 10)
-MONO = ("Consolas", 10) if ops.is_windows() else ("DejaVu Sans Mono", 9)
-
-
-class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("IceRoot Node Tool")
@@ -100,7 +62,8 @@ class App(tk.Tk):
                 pass
         self.configure(bg=C["bg"])
         self.minsize(1000, 680)
-        self.geometry("1180x740")
+        self.geometry(f"{min(self.px(1240), self.winfo_screenwidth() - 40)}x"
+                      f"{min(self.px(880), self.winfo_screenheight() - 90)}")
         self.cfg = watch.migrate(ops.load_config())
         self.cfg.setdefault("theme", "system")
         ops.save_config(self.cfg)
@@ -123,6 +86,12 @@ class App(tk.Tk):
         self.tray = None
         self.tray_told = False
         self.node_problems = {}
+        self.node_last = {}    # node name -> (time, parsed status or None) of the last answer
+        self.last_fstatus = None
+        self.mini = None
+        self.pending = None    # a restart or upgrade that waits for a moment without a slot
+        self.feed_on, self.feed_addr, self.feed_key = False, "", None
+        self.feed = slots.Feed(lambda: self.feed_addr, lambda: self.feed_on, lambda: self.ui(self._feed_changed))
         self.last_status = None
         self.step_states = {}
         self.cur_screen = "home"
@@ -135,6 +104,8 @@ class App(tk.Tk):
                                      lambda name, d, pr: self.ui(self._watch_status, name, d, pr),
                                      on_validator=lambda name, cur, n: self.ui(self._v_watch_result, cur, n))
         self.watcher.start()
+        self.feed.start()
+        self.watcher.look_once()
         self._sync_tray()
         self._watch_draft()
         self.after(700, self._offer_resume)
@@ -145,6 +116,7 @@ class App(tk.Tk):
             self.show("home")
         self._last_upd_check = 0.0
         self._auto_update_check()
+        self._tick()
 
     # ------------------------------------------------------------ themes and layout
     def _build_all(self):
@@ -157,7 +129,7 @@ class App(tk.Tk):
         foot.pack(side="bottom", fill="x")
         ttk.Label(foot, text=f"v{VERSION}  |  Unofficial community tool by Zuizzi, not affiliated with or "
                   f"endorsed by IceRoot", foreground=C["mute"], font=(FONT[0], 8)).pack(side="left")
-        lab = tk.Label(foot, text="What's new", bg=C["bg"], fg=C["accent"], cursor="hand2",
+        lab = tk.Label(foot, text="What's new", bg=C["bg"], fg=C["link"], cursor="hand2",
                        font=(FONT[0], 8, "underline"))
         lab.pack(side="left", padx=(12, 0))
         lab.bind("<Button-1>", lambda _e: self.whats_new())
@@ -169,14 +141,14 @@ class App(tk.Tk):
         for label in ("Dark", "Light", "System"):
             key = label.lower()
             on = self.cfg.get("theme", "system") == key
-            lab = tk.Label(foot, text=label, bg=C["bg"], fg=C["accent"] if on else C["mute"], cursor="hand2",
+            lab = tk.Label(foot, text=label, bg=C["bg"], fg=C["link"] if on else C["mute"], cursor="hand2",
                            font=(FONT[0], 8, "bold" if on else "normal"))
             lab.pack(side="right", padx=(6, 0))
             self.theme_labels[key] = lab
             lab.bind("<Button-1>", lambda _e, k=key: self.set_theme(k))
         ttk.Label(foot, text="Theme:", foreground=C["mute"], font=(FONT[0], 8)).pack(side="right", padx=(18, 0))
         for label, url in (("docs.iceroot.com", "https://docs.iceroot.com/"), ("iceroot.com", "https://iceroot.com/")):
-            lab = tk.Label(foot, text=label, bg=C["bg"], fg=C["accent"], cursor="hand2", font=(FONT[0], 8, "underline"))
+            lab = tk.Label(foot, text=label, bg=C["bg"], fg=C["link"], cursor="hand2", font=(FONT[0], 8, "underline"))
             lab.pack(side="right", padx=(10, 0))
             lab.bind("<Button-1>", lambda _e, u=url: webbrowser.open(u))
         self.screens = {n: ttk.Frame(self) for n in ("home", "monitor", "setup", "validator")}
@@ -212,14 +184,12 @@ class App(tk.Tk):
         self._recolor(self, rev)
         for key, lab in self.theme_labels.items():
             on = self.cfg["theme"] == key
-            lab.config(fg=C["accent"] if on else C["mute"], font=(FONT[0], 8, "bold" if on else "normal"))
-        for w in self.winfo_children():
-            if isinstance(w, HistoryWindow):
-                w.draw()
+            lab.config(fg=C["link"] if on else C["mute"], font=(FONT[0], 8, "bold" if on else "normal"))
+        self._redraw()
         self._title_bar()
         self._update_tray_icon()
 
-    COLOR_OPTS = ("background", "foreground", "bg", "fg", "highlightbackground", "highlightcolor",
+    COLOR_OPTS = ("background", "foreground", "highlightbackground", "highlightcolor",
                   "insertbackground", "selectbackground", "selectforeground", "activebackground",
                   "activeforeground", "disabledforeground", "troughcolor")
 
@@ -238,6 +208,8 @@ class App(tk.Tk):
                     w.configure(**{opt: nv})
                 except tk.TclError:
                     pass
+        if isinstance(w, tk.Menu):
+            return
         if isinstance(w, tk.Canvas):
             for item in w.find_all():
                 for opt in ("fill", "outline"):
@@ -302,8 +274,8 @@ class App(tk.Tk):
         s.configure("Val.TLabel", background=C["panel"], font=(FONT[0], 11, "bold"))
         s.configure("H.TLabel", background=C["panel"], font=(FONT[0], 10, "bold"))
         s.configure("Title.TLabel", font=(FONT[0], 17, "bold"))
-        s.configure("TButton", padding=(10, 4), background=C["panel"], foreground=C["ink"],
-                    bordercolor=C["border"], lightcolor=C["panel"], darkcolor=C["panel"], relief="solid",
+        s.configure("TButton", padding=(self.px(10), self.px(4)), background=C["bg"], foreground=C["ink"],
+                    bordercolor=C["border"], lightcolor=C["bg"], darkcolor=C["bg"], relief="solid",
                     borderwidth=1, focuscolor=C["accent"])
         s.map("TButton", background=[("disabled", C["dis_bg"]), ("pressed", C["press"]), ("active", C["hover"])],
               foreground=[("disabled", C["dis_fg"])], bordercolor=[("active", C["accent"])])
@@ -324,6 +296,7 @@ class App(tk.Tk):
                     bordercolor=C["border"], arrowcolor=C["ink"], lightcolor=C["field"], darkcolor=C["field"])
         s.map("TCombobox", fieldbackground=[("readonly", C["field"])], foreground=[("readonly", C["ink"])],
               selectbackground=[("readonly", C["field"])], selectforeground=[("readonly", C["ink"])])
+        self.option_add("*Text.highlightThickness", 0)
         self.option_add("*TCombobox*Listbox.background", C["field"])
         self.option_add("*TCombobox*Listbox.foreground", C["ink"])
         self.option_add("*TCombobox*Listbox.selectBackground", C["accent"])
@@ -337,194 +310,14 @@ class App(tk.Tk):
             s.configure(sb, background=C["border"], troughcolor=C["panel"], bordercolor=C["panel"],
                         arrowcolor=C["mute"], lightcolor=C["border"], darkcolor=C["border"], gripcount=0)
             s.map(sb, background=[("active", C["faint"])])
+        s.configure("On.TButton", background=C["ink"], foreground=C["bg"], bordercolor=C["ink"], lightcolor=C["ink"],
+                    darkcolor=C["ink"], font=(FONT[0], 10, "bold"))
+        s.map("On.TButton", background=[("active", C["ink"])], foreground=[("active", C["bg"])])
         s.configure("Back.TButton", padding=(8, 2), font=(FONT[0], 9))
         s.configure("Big.TLabel", font=(FONT[0], 24, "bold"))
         s.configure("TileT.TLabel", background=C["panel"], font=(FONT[0], 15, "bold"))
         s.configure("TileD.TLabel", background=C["panel"], foreground=C["mute"], font=(FONT[0], 10))
         s.configure("Hint.TLabel", background=C["panel"], foreground=C["mute"], font=(FONT[0], 8))
-
-    def _build(self, M):
-        top = ttk.Frame(M, padding=(16, 12, 16, 6))
-        top.pack(fill="x")
-        ttk.Button(top, text="< Start", style="Back.TButton", command=lambda: self.show("home")).pack(
-            side="left", padx=(0, 12), pady=(4, 0))
-        self.l_mtitle = ttk.Label(top, text="Relay node", style="Title.TLabel")
-        self.l_mtitle.pack(side="left")
-        self.l_msub = ttk.Label(top, text="heartwood testnet relay", foreground=C["mute"])
-        self.l_msub.pack(side="left", padx=10, pady=(6, 0))
-        self.b_history = ttk.Button(top, text="History", command=self.open_history)
-        self.b_history.pack(side="right", pady=(4, 0))
-        ttk.Button(top, text="Alerts and tray...", command=self.open_alerts).pack(side="right", padx=6, pady=(4, 0))
-
-        # connection
-        con = ttk.Frame(M, style="Panel.TFrame", padding=12)
-        con.pack(fill="x", padx=16)
-        self.v_host = tk.StringVar(value=self.cfg.get("host", ""))
-        self.v_port = tk.StringVar(value=str(self.cfg.get("port", 22)))
-        self.v_user = tk.StringVar(value=self.cfg.get("user", ""))
-        self.v_role = tk.StringVar(value="Relay")
-        for i, (lab, var, w) in enumerate((("VPS IP / host", self.v_host, 20), ("Port", self.v_port, 6),
-                                           ("Username", self.v_user, 14))):
-            ttk.Label(con, text=lab, style="Mute.TLabel").grid(row=0, column=i, sticky="w", padx=(0, 10))
-            ttk.Entry(con, textvariable=var, width=w).grid(row=1, column=i, sticky="w", padx=(0, 10))
-        ttk.Label(con, text="Role", style="Mute.TLabel").grid(row=0, column=3, sticky="w", padx=(0, 10))
-        cbr = ttk.Combobox(con, textvariable=self.v_role, values=("Relay", "Forger"), state="readonly", width=8)
-        cbr.grid(row=1, column=3, sticky="w", padx=(0, 10))
-        cbr.bind("<<ComboboxSelected>>", lambda _e: self._apply_role())
-        bf = ttk.Frame(con, style="Panel.TFrame")
-        bf.grid(row=1, column=4, sticky="w", padx=(6, 0))
-        self.b_keysetup = ttk.Button(bf, text="Set up key login", command=self.setup_key)
-        self.b_connect = ttk.Button(bf, text="Connect", style="Accent.TButton",
-                                    command=lambda: self.task(self._t_status, "Connecting"))
-        self.b_term = ttk.Button(bf, text="Open SSH terminal", command=self.open_terminal)
-        for b in (self.b_keysetup, self.b_connect, self.b_term):
-            b.pack(side="left", padx=(0, 6))
-        nf = ttk.Frame(con, style="Panel.TFrame")
-        nf.grid(row=2, column=0, columnspan=5, sticky="w", pady=(10, 0))
-        ttk.Label(nf, text="Saved nodes", style="Mute.TLabel").pack(side="left", padx=(0, 6))
-        self.v_node = tk.StringVar()
-        self.cb_nodes = ttk.Combobox(nf, textvariable=self.v_node, state="readonly", width=30)
-        self.cb_nodes.pack(side="left")
-        self.cb_nodes.bind("<<ComboboxSelected>>", lambda _e: self.pick_node(self.v_node.get()))
-        ttk.Button(nf, text="Save node", style="Back.TButton", command=self.save_node).pack(side="left", padx=(6, 0))
-        ttk.Button(nf, text="Remove", style="Back.TButton", command=self.remove_node).pack(side="left", padx=(6, 0))
-        self.v_watch = tk.BooleanVar(value=True)
-        ttk.Checkbutton(nf, text="Watch with alerts", variable=self.v_watch,
-                        command=self.toggle_watch).pack(side="left", padx=(12, 0))
-        self.l_key = ttk.Label(nf, text="", style="Mute.TLabel")
-        self.l_key.pack(side="left", padx=(16, 0))
-        self._key_label()
-        self._fill_nodes()
-
-        # status strip
-        self.strips = {}
-        self.stat, self.fstat = {}, {}
-        self.strip_slot = ttk.Frame(M)
-        self.strip_slot.pack(fill="x", padx=16, pady=(8, 0))
-        for role, target, items in (
-                ("relay", self.stat, (("relay", "Relay"), ("sync", "Sync"), ("peers", "Peers"),
-                                      ("version", "Version"), ("latest", "Latest release"),
-                                      ("server", "Server"), ("alerts", "Alerts"))),
-                ("forger", self.fstat, (("forger", "Forger"), ("signing", "Signing record"), ("link", "Relay link"),
-                                        ("validator", "Validator"), ("version", "Version"),
-                                        ("server", "Server"), ("alerts", "Alerts")))):
-            st = ttk.Frame(self.strip_slot, style="Panel.TFrame", padding=(12, 8))
-            self.strips[role] = st
-            for i, (k, lab) in enumerate(items):
-                f = ttk.Frame(st, style="Panel.TFrame")
-                f.grid(row=0, column=i, sticky="nw", padx=(0, 14))
-                st.columnconfigure(i, weight=1)
-                ttk.Label(f, text=lab, style="Mute.TLabel").pack(anchor="w")
-                v = ttk.Label(f, text="-", style="Val.TLabel")
-                v.pack(anchor="w")
-                sub = ttk.Label(f, text="", style="Mute.TLabel", wraplength=150 if k != "signing" else 210)
-                sub.pack(anchor="w")
-                target[k] = (v, sub)
-        self.strips["relay"].pack(fill="x")
-
-        # body: actions + output
-        body = ttk.Frame(M, padding=(16, 8, 16, 0))
-        body.pack(fill="both", expand=True)
-        self.left_slot = ttk.Frame(body)
-        self.left_slot.pack(side="left", fill="y")
-        left = ttk.Frame(body, style="Panel.TFrame", padding=(12, 6, 12, 12))
-        self.lefts = {"relay": left}
-        left.pack(in_=self.left_slot, fill="y", expand=True)
-        self.actions = []
-        cols = {}
-
-        def group(title, col, row):
-            f = ttk.Frame(left, style="Panel.TFrame")
-            f.grid(row=row, column=col, sticky="nw", padx=(0 if col == 0 else 12, 0))
-            ttk.Label(f, text=title, style="H.TLabel").pack(anchor="w", pady=(8, 3))
-            cols["cur"] = f
-            return f
-
-        def btn(text, cmd, style="TButton"):
-            b = ttk.Button(cols["cur"], text=text, command=cmd, style=style, width=22)
-            b.pack(anchor="w", pady=2)
-            self.actions.append(b)
-            return b
-
-        group("Node", 0, 0)
-        btn("Refresh status", lambda: self.task(self._t_status, "Refreshing"))
-        btn("Health check", lambda: self.task(self._t_script, "Health check", ops.HEALTH))
-        self.b_logs = btn("Live logs", self.toggle_logs)
-        btn("Restart relay", self.restart)
-        g = group("Upgrade", 1, 0)
-        btn("Check for upgrade", lambda: self.task(self._t_check_upgrade, "Checking GitHub"))
-        self.b_upgrade = btn("Upgrade", self.upgrade, "Accent.TButton")
-        self.v_backup = tk.BooleanVar(value=bool(self.cfg.get("backup_db")))
-        ttk.Checkbutton(g, text="Back up database first", variable=self.v_backup).pack(anchor="w", pady=(2, 0))
-        self.b_notes = ttk.Button(g, text="Release notes", width=22, command=self.open_notes)
-        self.b_notes.pack(anchor="w", pady=2)
-        group("Server", 0, 1)
-        btn("Update Ubuntu", self.update_ubuntu)
-        btn("Reboot server", self.reboot)
-        btn("Install health check", self.install_health)
-        group("Backup", 1, 1)
-        btn("Download node key...", lambda: self.download("node.key"))
-        btn("Download passphrase...", lambda: self.download("pass"))
-        g = group("Danger zone", 0, 2)
-        btn("Reset database...", self.reset_db, "Danger.TButton")
-        ttk.Label(g, text="Deletes the chain data;\nthe node key is kept.", style="Mute.TLabel").pack(anchor="w")
-        group("Passwords", 1, 2)
-        btn("Change user password...", self.change_user_password)
-        btn("Change key passphrase...", self.change_key_passphrase)
-        self.relay_actions = self.actions
-
-        # forger actions
-        left = ttk.Frame(body, style="Panel.TFrame", padding=(12, 6, 12, 12))
-        self.lefts["forger"] = left
-        self.actions = []
-        group("Forger", 0, 0)
-        btn("Refresh status", lambda: self.task(self._t_status, "Refreshing"))
-        self.b_flogs = btn("Live logs", self.toggle_logs)
-        btn("Restart forger", self.f_restart)
-        btn("Doctor (signing record)", self.f_doctor)
-        g = group("Blocks", 1, 0)
-        self.b_ffix = btn("Fix first start...", self.f_fix_first)
-        self.b_fdrop = btn("Remove --never-signed", self.f_drop, "Accent.TButton")
-        self.v_autodrop = tk.BooleanVar(value=bool(self.cfg["alerts"].get("auto_drop", True)))
-        ttk.Checkbutton(g, text="Remove it automatically", variable=self.v_autodrop,
-                        command=self._f_autodrop).pack(anchor="w", pady=(2, 0))
-        btn("Blocks (7 days)", self.f_blocks)
-        g = group("Upgrade", 0, 1)
-        btn("Check for upgrade", lambda: self.task(self._t_check_upgrade, "Checking GitHub"))
-        self.b_fupgrade = btn("Upgrade relay + forger", self.f_upgrade, "Accent.TButton")
-        ttk.Label(g, text="Documented order: forger stops,\nrelay updates and syncs,\nforger updates and starts.",
-                  style="Mute.TLabel").pack(anchor="w")
-        group("Server", 1, 1)
-        btn("Update Ubuntu", self.update_ubuntu)
-        btn("Reboot server", self.reboot)
-        btn("Open relay page", self.f_open_relay)
-        group("Passwords", 0, 2)
-        btn("Change user password...", self.change_user_password)
-        btn("Change key passphrase...", self.change_key_passphrase)
-        self.forger_actions = self.actions
-        self.actions = self.relay_actions
-
-        right = ttk.Frame(body)
-        right.pack(side="left", fill="both", expand=True, padx=(10, 0))
-        head = ttk.Frame(right)
-        head.pack(fill="x")
-        self.l_task = ttk.Label(head, text="Ready", foreground=C["mute"])
-        self.l_task.pack(side="left")
-        ttk.Button(head, text="Clear", command=lambda: self.out.delete("1.0", "end")).pack(side="right")
-        ttk.Button(head, text="Copy output", command=self.copy_out).pack(side="right", padx=6)
-        self.out = tk.Text(right, bg=C["term"], fg=C["termink"], insertbackground=C["termink"],
-                           font=MONO, relief="flat", wrap="word", padx=10, pady=8)
-        sb = ttk.Scrollbar(right, command=self.out.yview)
-        self.out.configure(yscrollcommand=sb.set)
-        sb.pack(side="right", fill="y", pady=(6, 0))
-        self.out.pack(fill="both", expand=True, pady=(6, 0))
-        for tag, col in (("ok", C["t_ok"]), ("bad", C["t_bad"]), ("warn", C["t_warn"]),
-                         ("me", C["t_me"]), ("dim", C["t_dim"])):
-            self.out.tag_configure(tag, foreground=col)
-        self._refresh_buttons()
-        if not getattr(self, "_hinted", False):
-            self._hinted = True
-            self.log("Fill in the VPS address and username, then Set up key login (once) and Connect.", "dim")
 
     # ------------------------------------------------------------ helpers
     def _key_label(self):
@@ -544,6 +337,9 @@ class App(tk.Tk):
         if int(self.out.index("end-1c").split(".")[0]) > 5000:
             self.out.delete("1.0", "1000.0")
         self.out.see("end")
+        line = text.strip()
+        if line:
+            self.l_lastline.config(text=line[:160], fg=C["brick"] if tag == "bad" else C["mute"])
 
     def _pump(self):
         try:
@@ -577,53 +373,6 @@ class App(tk.Tk):
     def role(self):
         return "forger" if self.v_role.get() == "Forger" else "relay"
 
-    def _apply_role(self):
-        """Show the status strip and the actions of the current node's role."""
-        role = self.role()
-        for r in ("relay", "forger"):
-            if r != role:
-                self.strips[r].pack_forget()
-                self.lefts[r].pack_forget()
-        self.strips[role].pack(fill="x")
-        self.lefts[role].pack(in_=self.left_slot, fill="y", expand=True)
-        self.actions = self.forger_actions if role == "forger" else self.relay_actions
-        self.b_logs_cur = self.b_flogs if role == "forger" else self.b_logs
-        n = self._current_node()
-        title = ("Forger node" if role == "forger" else "Relay node") + (f": {watch.node_name(n)}" if n else "")
-        self.l_mtitle.config(text=title)
-        self.l_msub.config(text="consensus key, signs blocks through its relay" if role == "forger"
-                           else "heartwood testnet relay")
-        if role == "forger":
-            self.b_history.pack_forget()
-        elif not self.b_history.winfo_ismapped():
-            self.b_history.pack(side="right", pady=(4, 0))
-        self._refresh_buttons()
-
-    def _refresh_buttons(self):
-        connected = self.node is not None and self.node.alive()
-        for b in self.relay_actions + self.forger_actions:
-            b.state(["!disabled"] if connected and not self.busy else ["disabled"])
-        if self.stop_logs is not None:
-            getattr(self, "b_logs_cur", self.b_logs).state(["!disabled"])
-        fs = getattr(self, "last_fstatus", None)
-        st = forger.signing_state(fs)[0] if fs else None
-        if not (connected and not self.busy and st == "drop"):
-            self.b_fdrop.state(["disabled"])
-        if not (connected and not self.busy and st in ("missing", None)):
-            self.b_ffix.state(["disabled"])
-        can_fup = (connected and not self.busy and self.latest and self.installed
-                   and ops.is_newer(self.latest["version"], self.installed))
-        self.b_fupgrade.state(["!disabled"] if can_fup else ["disabled"])
-        self.b_fupgrade.config(text=f"Upgrade both to {self.latest['tag']}" if can_fup else "Upgrade relay + forger")
-        can_up = (connected and not self.busy and self.latest and self.installed
-                  and ops.is_newer(self.latest["version"], self.installed))
-        self.b_upgrade.state(["!disabled"] if can_up else ["disabled"])
-        self.b_upgrade.config(text=f"Upgrade to {self.latest['tag']}" if can_up else "Upgrade")
-        self.b_notes.state(["!disabled"] if self.latest else ["disabled"])
-        for b in (self.b_keysetup, self.b_connect):
-            b.state(["disabled"] if self.busy else ["!disabled"])
-        self.b_term.state(["!disabled"] if Path(self.cfg["key"]).exists() else ["disabled"])
-
     def task(self, fn, label, *a):
         if self.busy:
             return
@@ -633,6 +382,8 @@ class App(tk.Tk):
             messagebox.showwarning("IceRoot Node Tool", str(e), parent=self)
             return
         self.busy = True
+        if fn not in (self._t_status, self._t_check_upgrade):
+            self._show_output(True)
         self.l_task.config(text=label + "...")
         self._refresh_buttons()
         self.log(f"\n== {label}  {time.strftime('%H:%M:%S')}", "dim")
@@ -685,6 +436,11 @@ class App(tk.Tk):
         if self.role() == "forger":
             d = forger.parse_forger_status(n.run(forger.FORGER_STATUS)[1])
             self.installed = ops.installed_version(d)
+            host, port, user = fields
+            try:
+                watch.record({"host": host, "port": port, "user": user}, d)
+            except OSError:
+                pass
             self.ui(self._show_fstatus, d)
             st, text = forger.signing_state(d)
             self.log(f"   forger {d.get('active') or 'unknown'} | relay link {d.get('link') or '?'} | "
@@ -716,76 +472,6 @@ class App(tk.Tk):
             bits.append(d["peers"] + " responsive")
         return "   " + " | ".join(bits)
 
-    def _show_status(self, d):
-        self.last_status = d
-        act = d.get("active") or "unknown"
-        v, s = self.stat["relay"]
-        v.config(text=act.capitalize(), foreground=C["ok"] if act == "active" else C["brick"])
-        since = (d.get("since") or "").split()
-        s.config(text=("since " + " ".join(since[1:3]) if len(since) >= 3 else "") +
-                 (f", {d['restarts']} restarts" if d.get("restarts") not in (None, "", "0") else ""))
-        v, s = self.stat["sync"]
-        if not d.get("api_ok"):
-            v.config(text="No API", foreground=C["brick"]); s.config(text="node not answering")
-        elif d.get("genesis_ok") is False or d.get("chain_ok") is False:
-            v.config(text="Wrong chain", foreground=C["brick"]); s.config(text="check genesis / chain id")
-        else:
-            v.config(text="Synced" if d.get("synced") else "Syncing",
-                     foreground=C["ok"] if d.get("synced") else C["warn"])
-            nh = f" / network {d['netheight']}" if d.get("netheight") else ""
-            s.config(text=f"height {d.get('height')}{nh}")
-        v, s = self.stat["peers"]
-        p = d.get("peers") or ""
-        v.config(text=p.split(" of ")[0] + (" / " + p.split(" of ")[1].split()[0] if " of " in p else "")
-                 if p else "-", foreground=C["ink"])
-        s.config(text="responsive" if p else "no recent peer check")
-        v, s = self.stat["version"]
-        v.config(text=self.installed or "?", foreground=C["ink"])
-        s.config(text="")
-        v, s = self.stat["server"]
-        warn = d.get("reboot") == "yes" or (d.get("disk") or "0").isdigit() and int(d.get("disk") or 0) >= 85
-        v.config(text="Reboot needed" if d.get("reboot") == "yes" else f"Disk {d.get('disk')}%",
-                 foreground=C["warn"] if warn else C["ink"])
-        s.config(text=f"RAM {d.get('mem', '').replace(' of ', ' / ')}")
-        self._show_latest()
-        self._show_alert_stat()
-
-    def _show_fstatus(self, d):
-        self.last_fstatus = d
-        act = d.get("active") or "unknown"
-        v, s = self.fstat["forger"]
-        v.config(text=act.capitalize(), foreground=C["ok"] if act == "active" else C["brick"])
-        since = (d.get("since") or "").split()
-        s.config(text=("since " + " ".join(since[1:3]) if len(since) >= 3 else "") +
-                 (f", {d['restarts']} restarts" if d.get("restarts") not in (None, "", "0") else ""))
-        st, text = forger.signing_state(d)
-        v, s = self.fstat["signing"]
-        label, col = {"ok": ("Present", C["ok"]), "first": ("Waiting 1st block", C["warn"]),
-                      "drop": ("Written", C["warn"]), "missing": ("No record", C["brick"])}[st]
-        v.config(text=label, foreground=col)
-        age = d.get("record_age")
-        s.config(text=text + (f" Last write {age // 60} min ago." if age is not None else ""))
-        v, s = self.fstat["link"]
-        lk = d.get("link") or "?"
-        v.config(text=lk.capitalize(), foreground=C["ok"] if lk == "up" else C["brick"])
-        s.config(text=(d.get("relays") or "").strip("[]").replace('"', ""))
-        v, s = self.fstat["validator"]
-        addr = d.get("validator") or ""
-        v.config(text=(addr[:10] + "..." + addr[-4:]) if addr else "-", foreground=C["ink"])
-        s.config(text=(f"{d.get('forged')} blocks in 24 h" if d.get("forged") else "no block in the log for 24 h")
-                 + (f"\nlast refusal: {d['refuse'][:90]}" if d.get("refuse") else ""))
-        v, s = self.fstat["version"]
-        v.config(text=self.installed or "?", foreground=C["ink"])
-        s.config(text=(f"latest {self.latest['version']}" if self.latest else ""))
-        v, s = self.fstat["server"]
-        warn = d.get("reboot") == "yes" or (d.get("disk") or "0").isdigit() and int(d.get("disk") or 0) >= 85
-        v.config(text="Reboot needed" if d.get("reboot") == "yes" else f"Disk {d.get('disk')}%",
-                 foreground=C["warn"] if warn else C["ink"])
-        s.config(text=f"RAM {d.get('mem', '').replace(' of ', ' / ')}" +
-                 ("" if d.get("ntp") == "yes" else "\nclock not synchronized"))
-        self._show_alert_stat()
-        self._refresh_buttons()
-
     def _f_autodrop(self):
         self.cfg["alerts"]["auto_drop"] = self.v_autodrop.get()
         ops.save_config(self.cfg)
@@ -803,9 +489,11 @@ class App(tk.Tk):
         return rel
 
     def f_restart(self):
-        if messagebox.askyesno("Restart forger", "Restart the forger now?\n\nDo it right after one of your "
-                               "blocks, well before the next slot.", parent=self):
-            self.task(self._t_script, "Restarting forger", forger.FORGER_RESTART)
+        ok = slots.safe(self._slot_view(), slots.RESTART_NEEDS)
+        if messagebox.askyesno("Restart forger", "Restart the forger now?" + (
+                "" if ok else "\n\nThis could miss your slot. The tool can wait for a safe moment instead: "
+                "the button beside this one."), icon="question" if ok else "warning", parent=self):
+            self.task(self._t_restart, "Restarting forger", forger.FORGER_RESTART, "forger")
 
     def f_doctor(self):
         addr = (getattr(self, "last_fstatus", None) or {}).get("validator") or ""
@@ -905,7 +593,20 @@ class App(tk.Tk):
                 "4. heartwood update --no-restart on the forger\n5. start the forger\n\n"
                 "Read the release notes first.", parent=self):
             return
-        self.task(lambda f: self._t_pair_upgrade(f, fn, rn, rel["tag"]), f"Upgrading relay + forger to {rel['tag']}")
+
+        def run():
+            self.task(lambda f: self._t_pair_upgrade(f, fn, rn, rel["tag"]), f"Upgrading relay + forger to {rel['tag']}")
+        if not slots.safe(self._slot_view(), slots.UPGRADE_NEEDS):
+            pick = messagebox.askyesnocancel(
+                "Wait for a safe moment?", "Your slot could come while the forger is stopped.\n\n"
+                "Yes: the tool waits until at least 4 minutes are free, then upgrades. Keep it open.\n"
+                "No: upgrade now.", parent=self)
+            if pick is None:
+                return
+            if pick:
+                self._wait_for_slot("Upgrade of both nodes", slots.UPGRADE_NEEDS, run)
+                return
+        run()
 
     def _t_pair_upgrade(self, fields, fn, rn, tag):
         if not re.fullmatch(r"v?[0-9A-Za-z.\-]+", tag):
@@ -942,7 +643,9 @@ class App(tk.Tk):
             self.log("!! The forger update failed; it stays stopped. Check the output above.", "bad")
             return
         self.log(">> 5/5 Starting the forger", "me")
-        fnode.run(forger.FORGER_START, on_line=self.log)
+        rc, _ = fnode.run(forger.FORGER_START, on_line=self.log)
+        self._event(watch.node_name(fn), "ok" if rc == 0 else "bad",
+                    f"Relay and forger upgraded to {tag}" if rc == 0 else f"Upgraded to {tag}, but the forger did not start")
         self._t_status(fields)
 
     # ------------------------------------------------------------ passwords
@@ -1068,17 +771,6 @@ class App(tk.Tk):
         d.grab_set()
         self.wait_window(d)
         return res["v"]
-
-    def _show_latest(self):
-        v, s = self.stat["latest"]
-        if not self.latest:
-            v.config(text="-", foreground=C["ink"]); s.config(text="Check for upgrade")
-            return
-        newer = self.installed and ops.is_newer(self.latest["version"], self.installed)
-        v.config(text=self.latest["version"], foreground=C["brick"] if newer else C["ok"])
-        s.config(text=("upgrade available" if newer else "up to date") +
-                 (f"\n{self.latest['published']}" if self.latest.get("published") else ""))
-        self._refresh_buttons()
 
     def _t_script(self, fields, script, label=None):
         n = self._ensure_node(fields)
@@ -1207,7 +899,7 @@ class App(tk.Tk):
     def restart(self):
         if messagebox.askyesno("Restart relay", "Restart the relay service now?\n"
                                "It is offline for a few seconds.", parent=self):
-            self.task(self._t_script, "Restarting relay", ops.RESTART)
+            self.task(self._t_restart, "Restarting relay", ops.RESTART, "relay")
 
     def _linked_forger(self):
         n = self._current_node()
@@ -1246,7 +938,9 @@ class App(tk.Tk):
         script = ops.upgrade_script(rel["tag"], bk)
 
         def t(fields):
-            self._t_script(fields, script)
+            if self._t_script(fields, script) == 0:
+                n = self._current_node()
+                self._event(watch.node_name(n) if n else fields[0], "ok", f"Relay upgraded to {rel['tag']}")
             self._t_status(fields)
         self.task(t, f"Upgrading to {rel['tag']}")
 
@@ -1339,164 +1033,6 @@ class App(tk.Tk):
         d.bind("<Escape>", lambda _e: d.destroy())
         e.focus_set()
         d.grab_set()
-
-    # ------------------------------------------------------------ home screen
-    def _build_home(self, H):
-        wrap = ttk.Frame(H, padding=(40, 34, 40, 10))
-        wrap.pack(fill="both", expand=True)
-        ttk.Label(wrap, text="IceRoot Node Tool", style="Big.TLabel").pack(anchor="w")
-        ttk.Label(wrap, text="Set up and look after a heartwood testnet relay and forger, each on its own VPS.",
-                  foreground=C["mute"], font=(FONT[0], 11)).pack(anchor="w", pady=(2, 18))
-        row = ttk.Frame(wrap)
-        row.pack(fill="x")
-        for i in range(3):
-            row.columnconfigure(i, weight=1, uniform="t")
-        self._tile(row, 0, "setup", "Set up a relay node",
-                   "Fresh Ubuntu 24.04 VPS to a running, verified relay: updates, user, firewall, "
-                   "signed download, node key, service and health check. About 10 minutes.",
-                   "Set up relay", lambda: self.open_setup("relay"))
-        self._tile(row, 1, "forger", "Set up a forger node",
-                   "A second VPS that holds the consensus key: private link to your relay, wallet key files "
-                   "copied for you, first block with --never-signed handled. Needs a relay first.",
-                   "Set up forger", lambda: self.open_setup("forger"))
-        self._tile(row, 2, "validator", "Validator (optional)",
-                   "Sync proof, the Discord application, seat, rank and attestation of your validator, "
-                   "and next steps from relay to mainnet.",
-                   "Open validator", lambda: self.show("validator"))
-        dh = ttk.Frame(wrap)
-        dh.pack(fill="x", pady=(22, 6))
-        ttk.Label(dh, text="Deployed", font=(FONT[0], 14, "bold")).pack(side="left")
-        ttk.Label(dh, text="  your nodes; open one to manage it", foreground=C["mute"]).pack(side="left", pady=(4, 0))
-        lab = tk.Label(dh, text="+ Add an existing node", bg=C["bg"], fg=C["accent"], cursor="hand2",
-                       font=(FONT[0], 10, "underline"))
-        lab.pack(side="right")
-        lab.bind("<Button-1>", lambda _e: self.open_node(None))
-        self.deployed = ttk.Frame(wrap)
-        self.deployed.pack(fill="x")
-        self._render_deployed()
-        self.l_last = ttk.Label(wrap, text="", foreground=C["mute"])
-        self.l_last.pack(anchor="w", pady=(14, 0))
-
-        uf = ttk.Frame(wrap)
-        uf.pack(anchor="w", pady=(8, 0))
-        self.l_update = ttk.Label(uf, text=f"IceRoot Node Tool {VERSION}", foreground=C["mute"])
-        self.l_update.pack(side="left")
-        self.b_update = ttk.Button(uf, text="Update now", style="Accent.TButton", command=self.update_tool)
-        self.l_badge = tk.Label(uf, text=" NEW ", bg=C["brick"], fg="#fffffe", font=(FONT[0], 8, "bold"))
-        self.l_check = tk.Label(uf, text="Check for updates", bg=C["bg"], fg=C["accent"], cursor="hand2",
-                                font=(FONT[0], 9, "underline"))
-        self.l_check.pack(side="left", padx=(14, 0))
-        self.l_check.bind("<Button-1>", lambda _e: self._start_update_check(True))
-        self.tool_rel = None
-        if "--updated" in sys.argv:
-            self.l_update.config(text=f"Updated to IceRoot Node Tool {VERSION}.", foreground=C["ok"])
-            if not getattr(self, "_shown_whats_new", False):
-                self._shown_whats_new = True
-                self.after(600, self.whats_new)
-        links = ttk.Frame(wrap)
-        links.pack(side="bottom", anchor="w", pady=(0, 4))
-        for text, url in (("IceRoot website", "https://iceroot.com/"),
-                          ("IceRoot documentation", "https://docs.iceroot.com/"),
-                          ("Official testnet node guide", "https://docs.iceroot.com/network/run-a-testnet-node/"),
-                          ("Web guide", "https://zuizzi.github.io/iceroot-node-guide/"),
-                          ("Tool page and updates", "https://zuizzi.github.io/iceroot-node-guide/tool/")):
-            lab = tk.Label(links, text=text, bg=C["bg"], fg=C["accent"], cursor="hand2",
-                           font=(FONT[0], 10, "underline"))
-            lab.pack(side="left", padx=(0, 18))
-            lab.bind("<Button-1>", lambda _e, u=url: webbrowser.open(u))
-
-    def _tile(self, parent, col, kind, title, text, button, cmd):
-        outer = tk.Frame(parent, bg=C["rule"], padx=1, pady=1, cursor="hand2")
-        outer.grid(row=0, column=col, sticky="nsew", padx=(0, 0) if col == 2 else (0, 16))
-        t = tk.Frame(outer, bg=C["panel"], padx=24, pady=22)
-        t.pack(fill="both", expand=True)
-        cv = tk.Canvas(t, width=56, height=56, bg=C["panel"], highlightthickness=0)
-        cv.pack(anchor="w")
-        if kind == "setup":
-            cv.create_oval(4, 4, 52, 52, outline=C["accent"], width=3)
-            cv.create_line(28, 16, 28, 40, fill=C["accent"], width=4)
-            cv.create_line(16, 28, 40, 28, fill=C["accent"], width=4)
-        elif kind == "forger":
-            cv.create_rectangle(10, 22, 46, 50, outline=C["accent"], width=3)
-            cv.create_arc(16, 4, 40, 36, start=0, extent=180, style="arc", outline=C["accent"], width=3)
-            cv.create_oval(24, 30, 32, 38, fill=C["ok"], outline="")
-        elif kind == "validator":
-            cv.create_polygon(28, 4, 50, 12, 50, 28, 28, 52, 6, 28, 6, 12, outline=C["accent"], fill="", width=3)
-            cv.create_line(17, 28, 25, 36, 39, 20, fill=C["ok"], width=4)
-        else:
-            cv.create_rectangle(4, 8, 52, 48, outline=C["accent"], width=3)
-            cv.create_line(10, 32, 19, 32, 24, 18, 31, 40, 36, 28, 46, 28, fill=C["ok"], width=3)
-        ttk.Label(t, text=title, style="TileT.TLabel").pack(anchor="w", pady=(14, 6))
-        ttk.Label(t, text=text, style="TileD.TLabel", wraplength=300, justify="left").pack(anchor="w")
-        b = ttk.Button(t, text=button, style="Accent.TButton", command=cmd)
-        b.pack(anchor="w", pady=(18, 0))
-
-        def enter(_e):
-            outer.config(bg=C["accent"])
-
-        def leave(_e):
-            outer.config(bg=C["rule"])
-        for w in (outer, t, cv):
-            w.bind("<Enter>", enter)
-            w.bind("<Leave>", leave)
-            w.bind("<Button-1>", lambda _e: cmd())
-
-    def _render_deployed(self):
-        """Cards for the saved nodes on the start screen: role, address, state; a click opens the node."""
-        box = getattr(self, "deployed", None)
-        if box is None or not box.winfo_exists():
-            return
-        for w in box.winfo_children():
-            w.destroy()
-        nodes = sorted(self.cfg["nodes"], key=lambda n: (watch.role(n) != "relay", watch.node_name(n)))
-        if not nodes:
-            ttk.Label(box, text="No nodes yet. Set up a relay first, then a forger that uses it.",
-                      foreground=C["mute"]).pack(anchor="w")
-            return
-        cols = 4
-        for i in range(cols):
-            box.columnconfigure(i, weight=1, uniform="d")
-        for i, n in enumerate(nodes[:12]):
-            name, role = watch.node_name(n), watch.role(n)
-            pr = self.node_problems.get(name)
-            st = self.watcher.state.get(name, {}) if getattr(self, "watcher", None) else {}
-            if pr:
-                dot, line = C["brick"], watch.TITLES.get(next(iter(pr)), "Problem")
-            elif pr is None:
-                dot, line = C["faint"], "not checked yet" if self.cfg["alerts"].get("enabled") and n.get("watch") \
-                    else "alerts off: open to check"
-            else:
-                dot, line = C["ok"], "all good"
-            if role == "forger" and st.get("last") and not (pr and "record" in pr):
-                line += " | " + {"ok": "record OK", "first": "waiting for 1st block", "drop": "1st block signed",
-                                 "missing": "no signing record"}[forger.signing_state(st["last"])[0]]
-            outer = tk.Frame(box, bg=C["rule"], padx=1, pady=1, cursor="hand2")
-            outer.grid(row=i // cols, column=i % cols, sticky="nsew", padx=(0, 10), pady=(0, 10))
-            card = tk.Frame(outer, bg=C["panel"], padx=14, pady=10)
-            card.pack(fill="both", expand=True)
-            top = tk.Frame(card, bg=C["panel"])
-            top.pack(fill="x")
-            tk.Label(top, text=" FORGER " if role == "forger" else " RELAY ", bg=C["accent"] if role == "relay"
-                     else C["ok"], fg=C["onaccent"], font=(FONT[0], 7, "bold")).pack(side="left")
-            cv = tk.Canvas(top, width=12, height=12, bg=C["panel"], highlightthickness=0)
-            cv.create_oval(2, 2, 11, 11, fill=dot, outline="")
-            cv.pack(side="right")
-            tk.Label(card, text=name, bg=C["panel"], fg=C["ink"], font=(FONT[0], 10, "bold"),
-                     anchor="w").pack(fill="x", pady=(6, 0))
-            sub = f"uses {n['relay']}" if role == "forger" and n.get("relay") else f"{n['host']}:{n['port']}"
-            tk.Label(card, text=sub, bg=C["panel"], fg=C["mute"], font=(FONT[0], 8), anchor="w").pack(fill="x")
-            tk.Label(card, text=line, bg=C["panel"], fg=C["brick"] if pr else C["mute"], font=(FONT[0], 8),
-                     anchor="w", wraplength=220, justify="left").pack(fill="x")
-
-            def enter(_e, o=outer):
-                o.config(bg=C["accent"])
-
-            def leave(_e, o=outer):
-                o.config(bg=C["rule"])
-            for w in [outer, card, top, cv] + list(card.winfo_children()) + list(top.winfo_children()):
-                w.bind("<Enter>", enter)
-                w.bind("<Leave>", leave)
-                w.bind("<Button-1>", lambda _e, nm=name: self.open_node(nm))
 
     UPDATE_EVERY = 3 * 3600  # seconds between automatic checks while the tool runs
 
@@ -2175,6 +1711,7 @@ class App(tk.Tk):
             self.cfg["current"] = ""
             self._fill_nodes()
             self._apply_role()
+            self._show_conn(True)
             self.log("Fill in the address, port, username and role of the existing node, then Set up key "
                      "login (once), Connect and Save node.", "dim")
 
@@ -2214,8 +1751,7 @@ class App(tk.Tk):
         ops.save_config(self.cfg)
         self.installed = None
         self.last_fstatus = None
-        for v, sub in list(self.stat.values()) + list(self.fstat.values()):
-            v.config(text="-", foreground=C["ink"]); sub.config(text="")
+        self._show_conn(False)
         self._apply_role()
         self._fill_nodes()
         self._show_alert_stat()
@@ -2260,6 +1796,7 @@ class App(tk.Tk):
     # ------------------------------------------------------------ alerts, tray
     def _notify(self, node, level, title, text):
         """Called by the watcher thread."""
+        self._event(node, level, title, text)
         msg = f"{node}: {text}" if text else node
         self.log(f"{'!!' if level == 'bad' else '>>'} [alert] {title} - {msg}",
                  "bad" if level == "bad" else "ok" if level == "ok" else "warn")
@@ -2272,6 +1809,11 @@ class App(tk.Tk):
 
     def _watch_status(self, name, d, pr):
         self.node_problems[name] = pr
+        n = next((x for x in self.cfg["nodes"] if watch.node_name(x) == name), None)
+        if n and d and watch.role(n) == "forger" and d.get("validator") and n.get("address") != d["validator"]:
+            n["address"] = d["validator"]
+            ops.save_config(self.cfg)
+        self.node_last[name] = (time.time(), d)
         n = self._current_node()
         if n and watch.node_name(n) == name and d is not None and not self.busy:
             self.installed = ops.installed_version(d) or self.installed
@@ -2282,25 +1824,6 @@ class App(tk.Tk):
         self._render_deployed()
         self._show_alert_stat()
         self._update_tray_icon()
-
-    def _show_alert_stat(self):
-        v, sub = (self.fstat if self.role() == "forger" else self.stat)["alerts"]
-        al = self.cfg["alerts"]
-        n = self._current_node()
-        if not al.get("enabled"):
-            v.config(text="Off", foreground=C["mute"]); sub.config(text="Alerts and tray...")
-            return
-        if not (n and n.get("watch")):
-            v.config(text="Not watched", foreground=C["mute"]); sub.config(text="tick Watch with alerts")
-            return
-        pr = self.node_problems.get(watch.node_name(n))
-        if pr is None:
-            v.config(text="On", foreground=C["ok"]); sub.config(text=f"every {al['interval']} min")
-        elif pr:
-            v.config(text=f"{len(pr)} problem" + ("s" if len(pr) > 1 else ""), foreground=C["brick"])
-            sub.config(text="; ".join(watch.TITLES.get(k, k) for k in pr))
-        else:
-            v.config(text="All good", foreground=C["ok"]); sub.config(text=f"checked every {al['interval']} min")
 
     def _tray_image(self, bad=False):
         img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
@@ -2320,6 +1843,7 @@ class App(tk.Tk):
                   lambda *_: self.ui(self._tray_update), visible=lambda _i: bool(self.tool_rel)),
                 pystray.Menu.SEPARATOR,
                 M("Open IceRoot Node Tool", lambda *_: self.ui(self._show_window), default=True),
+                M("Mini window", lambda *_: self.ui(self.toggle_mini)),
                 M("Check nodes now", lambda *_: self.watcher.check_now()),
                 M("Check for updates", lambda *_: self.ui(self._tray_check_update)),
                 pystray.Menu.SEPARATOR,
@@ -2486,18 +2010,6 @@ class App(tk.Tk):
         d.bind("<Escape>", lambda _e: d.destroy())
         d.grab_set()
 
-    # ------------------------------------------------------------ history chart
-    def open_history(self):
-        n = self._current_node()
-        if not n:
-            try:
-                host, port, user = self._conn_fields()
-            except ValueError as e:
-                messagebox.showwarning("History", str(e), parent=self)
-                return
-            n = {"host": host, "port": port, "user": user}
-        HistoryWindow(self, n)
-
     def _quit(self):
         if self.tray is not None and self.cfg["alerts"].get("tray") and self.cfg["alerts"].get("enabled") \
                 and not self.setup_running:
@@ -2509,6 +2021,9 @@ class App(tk.Tk):
                                      "IceRoot Node Tool")
                 except Exception:  # noqa: BLE001
                     pass
+            return
+        if self.mini and not self.setup_running:
+            self.withdraw()  # the mini window stays; closing it brings this window back
             return
         self._quit_all()
 
@@ -2605,7 +2120,7 @@ class App(tk.Tk):
                                          ("Hardening", "https://docs.iceroot.com/validators/hardening/"),
                                          ("Portal", "https://validators.iceroot.com/my-validator"),
                                          ("Explorer", None))):
-            lab = tk.Label(links, text=text, bg=C["panel"], fg=C["accent"], cursor="hand2",
+            lab = tk.Label(links, text=text, bg=C["panel"], fg=C["link"], cursor="hand2",
                            font=(FONT[0], 9, "underline"))
             lab.grid(row=i // 3, column=i % 3, sticky="w", padx=(0, 12))
             lab.bind("<Button-1>", lambda _e, u=url: webbrowser.open(u) if u else self._v_explorer())
@@ -3042,8 +2557,13 @@ class App(tk.Tk):
                 "Setup running", "Setup is still running. Close anyway?\nYou can run Start setup again later: "
                 "every step is safe to repeat and the node key is never overwritten.", parent=self):
             return
+        if self.pending and not messagebox.askyesno(
+                "Waiting", f"{self.pending['label']} is still waiting for a safe moment. Close anyway and drop it?",
+                parent=self):
+            return
         if self.setup_stop:
             self.setup_stop.set()
+        self.feed.stop()
         if self.stop_logs is not None:
             self.stop_logs.set()
         if self.node:
@@ -3057,125 +2577,10 @@ class App(tk.Tk):
         self.destroy()
 
 
-class HistoryWindow(tk.Toplevel):
-    """Chart of a node's recorded status checks: relay up/down, height, peers."""
-    RANGES = (("24 hours", 86400), ("7 days", 7 * 86400), ("30 days", 30 * 86400))
-
-    def __init__(self, app, node):
-        super().__init__(app)
-        self.node = node
-        self.title(f"History - {watch.node_name(node)}")
-        self.configure(bg=C["panel"])
-        self.geometry("900x560")
-        self.minsize(640, 440)
-        self.span = 86400
-        top = ttk.Frame(self, style="Panel.TFrame", padding=(14, 10))
-        top.pack(fill="x")
-        ttk.Label(top, text=watch.node_name(node), style="H.TLabel").pack(side="left")
-        self.btns = {}
-        for label, sec in reversed(self.RANGES):
-            b = ttk.Button(top, text=label, style="Back.TButton", command=lambda s=sec: self.set_span(s))
-            b.pack(side="right", padx=2)
-            self.btns[sec] = b
-        self.l_sum = ttk.Label(self, text="", style="Panel.TLabel", padding=(14, 0))
-        self.l_sum.pack(fill="x")
-        self.cv = tk.Canvas(self, bg=C["panel"], highlightthickness=0)
-        self.cv.pack(fill="both", expand=True, padx=8, pady=(4, 10))
-        self.cv.bind("<Configure>", lambda _e: self.draw())
-        self.bind("<Escape>", lambda _e: self.destroy())
-        self.set_span(86400)
-
-    def set_span(self, sec):
-        self.span = sec
-        for s, b in self.btns.items():
-            b.configure(style="Accent.TButton" if s == sec else "Back.TButton")
-        self.draw()
-
-    def draw(self):
-        cv = self.cv
-        cv.delete("all")
-        W, H = cv.winfo_width(), cv.winfo_height()
-        if W < 50:
-            return
-        now = time.time()
-        t0 = now - self.span
-        rows = watch.load(self.node, since=t0)
-        sm = watch.summary(rows)
-        if not rows:
-            self.l_sum.config(text="")
-            cv.create_text(W / 2, H / 2, fill=C["mute"], font=FONT, justify="center", text=(
-                "No history for this range yet.\n\nEvery status check is recorded: Refresh status, Connect, "
-                "and the background checks\n(Alerts and tray...) while the tool runs."))
-            return
-        hs = f"height {sm['height_from']} to {sm['height_to']}" if sm.get("height_to") is not None else ""
-        self.l_sum.config(text=f"Relay up {sm['uptime']:.1f}% of {sm['checks']} checks  |  {hs}  |  last check "
-                               f"{time.strftime('%d.%m. %H:%M', time.localtime(sm['last']))}")
-        L, R = 64, 16
-        pw = W - L - R
-
-        def X(ts):
-            return L + (ts - t0) / self.span * pw
-        # time axis labels
-        fmt = "%H:%M" if self.span <= 86400 else "%d.%m."
-        for i in range(7):
-            ts = t0 + i * self.span / 6
-            x = X(ts)
-            cv.create_line(x, 14, x, H - 26, fill=C["grid"])
-            cv.create_text(x, H - 14, text=time.strftime(fmt, time.localtime(ts)), fill=C["mute"],
-                           font=(FONT[0], 8))
-        # panel 1: relay strip
-        y1, y2 = 26, 52
-        cv.create_text(8, (y1 + y2) / 2, text="Relay", anchor="w", fill=C["ink"], font=(FONT[0], 9, "bold"))
-        cv.create_rectangle(L, y1, L + pw, y2, fill=C["strip"], outline="")
-        gap = max(600, self.span / 300)
-        for a, b in zip(rows, rows[1:] + [None]):
-            end = min(b["ts"], a["ts"] + gap) if b else min(now, a["ts"] + gap)
-            col = C["ok"] if a["active"] else C["brick"]
-            cv.create_rectangle(X(a["ts"]), y1, max(X(end), X(a["ts"]) + 1), y2, fill=col, outline="")
-
-        def line_panel(top, bot, title, series, colors, legend):
-            vals = [v for s in series for v in s if v is not None]
-            cv.create_text(8, top + 6, text=title, anchor="w", fill=C["ink"], font=(FONT[0], 9, "bold"))
-            cv.create_line(L, bot, L + pw, bot, fill=C["rule"])
-            if not vals:
-                cv.create_text(L + pw / 2, (top + bot) / 2, text="no data", fill=C["mute"], font=(FONT[0], 9))
-                return
-            lo, hi = min(vals), max(vals)
-            if hi == lo:
-                lo, hi = lo - 1, hi + 1
-
-            def Y(v):
-                return bot - (v - lo) / (hi - lo) * (bot - top - 18) - 4
-            for v in (lo, hi):
-                cv.create_text(L + 4, Y(v) - 8, text=str(int(v)), anchor="w", fill=C["mute"], font=(FONT[0], 8))
-            for s, col in zip(series, colors):
-                pts = []
-                for r, v in zip(rows, s):
-                    if v is None:
-                        if len(pts) >= 4:
-                            cv.create_line(*pts, fill=col, width=2)
-                        pts = []
-                        continue
-                    pts += [X(r["ts"]), Y(v)]
-                if len(pts) >= 4:
-                    cv.create_line(*pts, fill=col, width=2)
-                elif len(pts) == 2:
-                    cv.create_oval(pts[0] - 2, pts[1] - 2, pts[0] + 2, pts[1] + 2, fill=col, outline="")
-            x = L + pw
-            for name, col in reversed(legend):
-                cv.create_text(x, top + 6, text=name, anchor="e", fill=col, font=(FONT[0], 9))
-                x -= 9 * len(name) + 14
-        mid = 70 + (H - 26 - 70) * 0.55
-        line_panel(70, mid, "Height", [[r["netheight"] for r in rows], [r["height"] for r in rows]],
-                   [C["net"], C["ink"]], [("node", C["ink"]), ("network", C["net_l"])])
-        line_panel(mid + 16, H - 30, "Peers", [[r["peers_ok"] for r in rows]], [C["ok"]],
-                   [("responsive peers", C["ok"])])
-
-
 def selftest():
     """Used by the release build: exit 0 when the bundled program has everything it needs."""
     problems = []
-    for f in ("heartwood-health.sh", "icon.ico"):
+    for f in ("heartwood-health.sh", "icon.ico", "fonts/Saira-Regular.ttf", "fonts/Saira-Bold.ttf"):
         if not (ops.HERE / f).exists():
             problems.append("missing " + f)
     if pystray is None and ops.is_windows():
@@ -3186,6 +2591,8 @@ def selftest():
         assert k.public_key()
     except Exception as e:  # noqa: BLE001
         problems.append(f"crypto: {e}")
+    if ops.is_windows() and FONT[0] != "Saira":
+        problems.append("the bundled font did not load")
     if ops.is_windows():
         try:
             assert draft.unseal(draft.seal({"pw1": "selftest ž"})) == {"pw1": "selftest ž"}
@@ -3193,6 +2600,8 @@ def selftest():
             problems.append(f"dpapi: {e!r}")
     try:
         r = tk.Tk()
+        from PIL import ImageTk
+        ImageTk.PhotoImage(Image.new("RGB", (4, 4)), master=r)
         r.destroy()
     except Exception as e:  # noqa: BLE001
         problems.append(f"tk: {e}")

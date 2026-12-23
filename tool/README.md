@@ -4,13 +4,14 @@
 > Use at your own risk and check the official IceRoot documentation for changes.
 
 A Windows tool for an IceRoot heartwood **testnet relay** and its **forger**, each on its own VPS.
-The start screen has three tiles and a **Deployed** section:
+The start screen shows:
 
-- **Set up a relay node**: turns a fresh Ubuntu 24.04 VPS into a running, verified relay.
-- **Set up a forger node**: turns a second VPS into the forger of your validator, linked to a deployed relay.
-- **Validator (optional)**: sync proof, Discord application, seat, rank and attestation.
-- **Deployed**: one card per node (relay or forger) with its state. A card opens the node's own page.
-  **+ Add an existing node** adds a node set up by hand (pick its role).
+- the countdown to your validator's slot, on the running round of 53 slots
+- your relay and forger with their state; **Open relay** and **Open forger** lead to their pages
+- **What happened**: the latest alerts, restarts, upgrades and missed slots
+
+**Set up a node** starts the setup of a relay or a forger, or adds a node that already runs. **Validator** opens the
+sync proof, the Discord application, seat and rank.
 
 ## Set up a forger node
 
@@ -125,7 +126,7 @@ The validator account key always stays in the IceRoot Desktop Wallet; the tool n
 
 - **Saved nodes**: every node set up with the tool is saved. Pick one from the list to switch;
   **Save node** stores the current address, **Remove** forgets it (nothing changes on the server).
-- **Alerts and tray...**: turn on background checks (every 2 to 60 minutes) for nodes with
+- **Alerts**: turn on background checks (every 2 to 60 minutes) for nodes with
   **Watch with alerts** ticked. Windows notifications appear when the relay stops, the server cannot be
   reached, the chain is wrong, no peers respond, the relay falls behind the network, the disk is almost
   full or a new heartwood release is out, and again when the problem is gone. With **Keep running in
@@ -133,15 +134,30 @@ The validator account key always stays in the IceRoot Desktop Wallet; the tool n
   Right-click the tray icon for the version, **Update to X** when one is out, **Open**, **Check nodes now**,
   **Check for updates** and **Exit**.
   **Start with Windows** starts the tool in the tray at login.
-- **History**: every status check is recorded on your PC. The chart shows relay up/down, node and
-  network height and responsive peers for 24 hours, 7 days or 30 days.
+- **History**: every status check is recorded on your PC. The relay page shows the blocks behind the network and the
+  responsive peers for 24 hours, 7 days or 30 days, and the share of checks in which the relay was up.
+- **What happened**: the start screen lists the latest alerts, restarts, upgrades and missed slots.
 
-Checks only run while the tool runs on your PC. Nothing is sent anywhere except to your own server
-over SSH, and to GitHub to look for new releases.
+Checks only run while the tool runs on your PC. The tool talks to your own servers over SSH, to GitHub to look for
+new releases, and to the public testnet API (api-testnet.iceroot.com) for the slots. That API sees your PC's
+address and your validator address, which is public on the chain.
+
+## Slots: countdown and safe restarts
+
+A round is 53 slots of 8 seconds, one for each seated validator, in an order that changes every round.
+
+- The **start screen**, the **forger page** and the **Mini window** count down to your slot.
+- **Safe to restart** means that your slot cannot come for at least 2 minutes. The order of the next round is not
+  known in advance, so after your slot this is certain only until the round ends.
+- **Restart after my slot** (or **Restart when it is safe**) waits for such a moment and for your block to be on the
+  chain, then restarts. The upgrade of relay and forger can wait for 4 free minutes. An upgrade can take longer than
+  that, so it may still miss a slot. The tool has to stay open while it waits.
+- **Your slots, last 7 days** shows blocks made and slots missed per day.
 
 ## Monitor: first use
 
-After **Set up new IceRoot Node** the monitor is ready to use. For a node set up by hand:
+After a setup the node page is ready to use. For a node set up by hand, choose **Set up a node > Add a node that
+already runs**:
 
 1. Fill in **VPS IP / host**, **Port** (22) and **Username** (the user that runs the node).
 2. Press **Set up key login** and enter that user's password once.
@@ -157,20 +173,21 @@ After **Set up new IceRoot Node** the monitor is ready to use. For a node set up
 
 | Group | Button | What it does |
 |---|---|---|
-| Connection | Open SSH terminal | Opens Windows Terminal (or cmd) logged in with the tool's key |
-| Node | Refresh status | Relay state, sync height, peers, version, disk, RAM |
+| Page | SSH terminal | Opens Windows Terminal (or cmd) logged in with the tool's key |
+| | Refresh | Relay state, sync height, peers, version, disk, RAM |
 | | Health check | Runs `~/heartwood-health.sh` and shows the result |
 | | Live logs | Streams the relay log until you press it again |
-| | Restart relay | Restarts the service after confirmation |
+| | Restart after my slot / Restart when it is safe | Waits until your slot cannot come for at least 2 minutes, then restarts |
+| | Restart now | Restarts the service after confirmation |
 | Upgrade | Check for upgrade | Compares the installed release (from `heartwood version --verbose`) with the newest testnet release on GitHub |
-| | Upgrade to ... | Enabled only when a newer release exists (see below) |
-| | Release notes | Opens the release page in the browser |
-| Server | Update Ubuntu | `apt-get update` + `full-upgrade` with no prompts; keeps existing config files |
+| | Upgrade to ... | Takes the place of Check for upgrade when a newer release exists (see below) |
+| Server menu | Release notes | Opens the release page in the browser |
+| | Update Ubuntu | `apt-get update` + `full-upgrade` with no prompts; keeps existing config files |
 | | Reboot server | Reboots the VPS after confirmation |
 | | Install health check | Copies the health check script to the VPS and adds the `health` alias |
-| Backup | Download node key / passphrase | Saves each file separately to your PC |
-| Danger zone | Reset database | Stops the relay, deletes the chain database, starts again. Needs you to type RESET |
-| Passwords | Change user password | Changes the login and sudo password of the node user (at least 8 characters); asks for the current one |
+| | Download node key / passphrase | Saves each file separately to your PC |
+| Page | Reset database | Stops the relay, deletes the chain database, starts again. Needs you to type RESET |
+| Server menu | Change user password | Changes the login and sudo password of the node user (at least 8 characters); asks for the current one |
 | | Change key passphrase | Seals the validator key files under one new passphrase: the consensus key on the forger and the registered node key on the relay, and updates `~/heartwood-forger.pass` / `~/heartwood-node.pass`. Same keys, no restart; each file is reopened with the new passphrase before the old passphrase file is replaced. Also on the forger page |
 
 **Update Ubuntu** and **Reboot server** need sudo. The tool asks for the password each time,
@@ -211,6 +228,7 @@ Always read the release announcement first: if a release needs extra steps, do t
 | `%APPDATA%\IceRootNodeTool\config.json` | Address, port, username, key path (no passwords) |
 | `%APPDATA%\IceRootNodeTool\known_hosts` | Trusted server keys |
 | `%APPDATA%\IceRootNodeTool\history\` | Status history per node (CSV, last 31 days) |
+| `%APPDATA%\IceRootNodeTool\events.jsonl` | The list under What happened |
 | `%USERPROFILE%\.ssh\iceroot_node_ed25519` | The tool's private SSH key (keep it private) |
 
 The same key also works in Termius: import `iceroot_node_ed25519` as a key and attach it to the host.

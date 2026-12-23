@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.1.0
+
+- New look for the start screen, the relay page and the forger page, in the colours of the Slotwatch dashboard, with
+  the font Saira (bundled, not installed on your PC). Your nodes come first; setup is one button.
+- **Your slot**: the start screen and the forger page count down to your validator's slot and show the running round
+  of 53 slots: made, missed, forging now and still to come.
+- **Restart after my slot**: when a restart could miss your slot, the tool offers to wait. It restarts once your block
+  is on the chain and at least 2 minutes are free. **Upgrade relay + forger** can wait for 4 free minutes in the same
+  way. Keep the tool open until then.
+- **Your slots, last 7 days**: blocks made and slots missed per day, and your latest blocks.
+- **Can it sign?** on the forger page: relay, link, service, signing record and seat, with the fix beside a failed line.
+- **Mini window**: the countdown and the state of both nodes in a small window that stays on top.
+- **What happened** on the start screen lists alerts, restarts, upgrades and missed slots.
+- History is part of the relay page. The address fields are behind **Connection**, the output pane opens when it is
+  needed, and server, backup and password actions are in one menu.
+- When it opens, the tool reads every saved node once, also with Alerts off. It changes nothing on them.
+- The slot data comes from the public testnet API (api-testnet.iceroot.com), which is asked for your validator address.
+
 ## 2.0.8
 
 - Forger page: **Blocks (7 days)** counts the validator's forged blocks from the forger log, checks each against
