@@ -78,9 +78,15 @@ def many(name,pre,f,k=7):
     print(f'{TAG}/{ns_mode:5} {name:14} half-drawn pictures seen {len(L):2} in {k} | parts missing % {sorted(L)[::-1][:8]} | done after ms {sorted(tm)}',flush=True)
 home=lambda:a.show('home'); val=lambda:a.show('validator'); fo=lambda:a.open_node(Fo['name']); re_=lambda:a.open_node(R['name'])
 fo(); spin(1); re_(); spin(1)
-for ns_mode in MODES*2:
-    ns.SMOOTH=ns_mode
+for ns_mode in MODES:
+    if TAG=='new':
+        cu=a.curtain; ups=[]; o=type(cu).up
+        def up():
+            if ns_mode=='always': cu.slow=0
+            r=o(cu); ups.append(round(1000*cu.took) if r else None); return r
+        cu.up=up; cu.slow=9 if ns_mode=='off' else 0
     many('home>forger',home,fo); many('forger>relay',fo,re_); many('forger>home',fo,home); many('home>validator',home,val); many('validator>home',val,home)
+    if TAG=='new': print(TAG,ns_mode,'picture taken in ms',ups)
 a.show('home'); spin(.3)
 act('setup-forger',lambda:a.open_setup('forger'),True); act('back',lambda:a.show('home'),True); act('conn',lambda:(a.open_node(R['name']),a._show_conn(True)),True); act('output',lambda:a._show_output(True),True)
 spin(1); ImageGrab.grab().resize((960,540)).save(os.path.join(OUT,TAG+'-end.jpg'),quality=60)
