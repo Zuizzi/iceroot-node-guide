@@ -2,8 +2,8 @@
 
 ## 2.1.1
 
-- Faster and smoother: switching between screens, options and themes is painted in one go on Windows, without the
-  parts appearing one after the other.
+- Faster and smoother: a new screen is filled while it is hidden and shown when it is ready, without the parts appearing
+  one after the other. The same goes for the theme, the connection panel and the output pane.
 - The start screen updates only what changed. Its panels no longer blink with every check.
 - Connections stay open while the tool runs: going back to a node needs no new login, and its last values are shown at
   once. Buttons stay usable while a status is being read.
