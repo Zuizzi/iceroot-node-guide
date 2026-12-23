@@ -22,6 +22,7 @@ import node_update as upd  # noqa: E402
 import node_forger as forger  # noqa: E402
 import node_draft as draft  # noqa: E402
 import node_slots as slots  # noqa: E402
+from node_curtain import Curtain  # noqa: E402
 from node_screens import Screens  # noqa: E402
 from node_theme import C, FONT, MONO, use_theme  # noqa: E402
 
@@ -92,6 +93,7 @@ class App(Screens, tk.Tk):
         self.node_old = self._load_last()   # the same from before this start, shown until the first answer
         self.last_fstatus = None
         self.cards, self.cards_key, self.days_key, self.chart_key = [], None, None, None   # what is drawn now
+        self.curtain, self.curtain_up = Curtain(self), False
         self.mini = None
         self.pending = None    # a restart or upgrade that waits for a moment without a slot
         self.feed_on, self.feed_addr, self.feed_key = False, "", None
@@ -178,6 +180,9 @@ class App(Screens, tk.Tk):
             pass
 
     def set_theme(self, choice):
+        self._smooth(self._set_theme, choice)
+
+    def _set_theme(self, choice):
         """Switch theme in place: restyle and recolour every widget; nothing is rebuilt or disconnected."""
         old = dict(C)
         self.cfg["theme"] = choice
@@ -235,6 +240,9 @@ class App(Screens, tk.Tk):
             self._recolor(child, rev)
 
     def show(self, name):
+        self._smooth(self._show, name)
+
+    def _show(self, name):
         self.cur_screen = name
         if name == "home":
             self._render_deployed()
@@ -1756,6 +1764,9 @@ class App(Screens, tk.Tk):
 
     # ------------------------------------------------------------ saved nodes
     def open_node(self, name=None):
+        self._smooth(self._open_node, name)
+
+    def _open_node(self, name):
         """Open a deployed node's own page (or an empty page to add an existing node)."""
         if name:
             self.monitor_started = True   # the page is read right here, show() need not do it
@@ -1791,6 +1802,9 @@ class App(Screens, tk.Tk):
         return None
 
     def pick_node(self, name):
+        self._smooth(self._pick_node, name)
+
+    def _pick_node(self, name):
         n = next((x for x in self.cfg["nodes"] if watch.node_name(x) == name), None)
         cur = self._current_node()
         if not n or self.busy or n is cur:   # while a task runs its own page stays

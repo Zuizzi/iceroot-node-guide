@@ -78,7 +78,7 @@ def many(name,pre,f,k=7):
     print(f'{TAG}/{ns_mode:5} {name:14} half-drawn pictures seen {len(L):2} in {k} | parts missing % {sorted(L)[::-1][:8]} | done after ms {sorted(tm)}',flush=True)
 home=lambda:a.show('home'); val=lambda:a.show('validator'); fo=lambda:a.open_node(Fo['name']); re_=lambda:a.open_node(R['name'])
 fo(); spin(1); re_(); spin(1)
-for ns_mode in MODES:
+for ns_mode in MODES*2:
     ns.SMOOTH=ns_mode
     many('home>forger',home,fo); many('forger>relay',fo,re_); many('forger>home',fo,home); many('home>validator',home,val); many('validator>home',val,home)
 a.show('home'); spin(.3)

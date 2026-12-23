@@ -23,6 +23,7 @@ except Exception:  # noqa: BLE001
     Image = None
 
 RANGES = (("24 hours", 86400), ("7 days", 7 * 86400), ("30 days", 30 * 86400))
+SMOOTH = "30"
 CELL = {"made": ("made", "made"), "now": ("final", "final"), "missed": (None, "miss"), "late": (None, "slot"),
         "todo": (None, "todo")}
 
@@ -259,6 +260,30 @@ class Screens:
     def _slot_view(self):
         s = self.feed.snap
         return slots.view(s, time.time()) if s.get("address") == self.feed_addr else None
+
+    def _smooth(self, change, *a):
+        """Run a change of the whole window behind a picture of the old view."""
+        if SMOOTH == "none" or self.curtain_up or not self.curtain.up():
+            change(*a)
+            return
+        self.curtain_up = True
+        try:
+            change(*a)
+            self.update_idletasks()
+            if SMOOTH == "pump":
+                import _tkinter
+                while self.tk.dooneevent(_tkinter.WINDOW_EVENTS | _tkinter.DONT_WAIT):
+                    pass
+        finally:
+            if SMOOTH == "pump":
+                self._curtain_down()
+            else:
+                self.after(int(SMOOTH), self._curtain_down)
+
+    def _curtain_down(self):
+        self.update_idletasks()
+        self.curtain.down()
+        self.curtain_up = False
 
     def _tick(self):
         """Once a second: countdowns on the visible screen, and a restart that waits for its moment."""
@@ -690,6 +715,9 @@ class Screens:
             self.log("Fill in the VPS address and username, then Set up key login (once) and Connect.", "dim")
 
     def _show_conn(self, on):
+        self._smooth(self._set_conn, on)
+
+    def _set_conn(self, on):
         self.conn_open = on
         self.b_conn.config(text="Hide connection" if on else "Connection")
         if on:
@@ -698,8 +726,10 @@ class Screens:
             self.conn.pack_forget()
 
     def _show_output(self, on):
-        if on == self.drawer_open:
-            return
+        if on != self.drawer_open:
+            self._smooth(self._set_output, on)
+
+    def _set_output(self, on):
         self.drawer_open = on
         self.b_drawer.config(text="Hide output" if on else "Show output")
         if on:
