@@ -37,6 +37,7 @@ const S = {
   filter: 'seated',
   query: '',
   sort: 'rank',
+  sortDir: 1,           // 1 ascending, -1 descending
   watchHidden: false,   // keep following while the tab is in the background (alerts are on)
   reward: null,         // block reward by seated rank tier
   month: new Map(),     // address -> 30-day record from the indexer
@@ -773,25 +774,41 @@ function filledOf(addr) {
   const p = S.month.get(addr)?.production;
   return p?.assigned ? p.forged / p.assigned : null;
 }
+// Each column: the value it sorts by (null when there is none) and the direction of the first click.
 const SORT = {
-  rank: (a, b) => (a.ranking?.rank ?? 1e9) - (b.ranking?.rank ?? 1e9),
-  name: (a, b) => (a.name || '').localeCompare(b.name || ''),
-  month: (a, b) => (filledOf(b.address) ?? -1) - (filledOf(a.address) ?? -1),
-  voters: (a, b) => (b.ranking?.voters ?? 0) - (a.ranking?.voters ?? 0),
+  tracked: [v => S.tracked.has(v.address) ? 1 : 0, -1],
+  rank: [v => v.ranking?.rank ?? null, 1],
+  name: [v => v.name || '', 1],
+  place: [(v, order) => { const p = order.indexOf(v.address); return p < 0 ? null : p; }, 1],
+  recent: [v => { const h = histOf(v.address, CONFIG.rings - 1).filter(x => x[1] !== 'none'); return h.length ? h.filter(x => x[1] === 'missed').length : null; }, -1],
+  month: [v => filledOf(v.address), -1],
+  weight: [v => root(v.ranking?.vote_weight), -1],
+  voters: [v => v.ranking?.voters ?? 0, -1],
+  version: [v => v.attestation?.release || v.attestation?.software_version || null, -1],
 };
+const byValue = (a, b) => typeof a === 'string' ? a.localeCompare(b, 'en', { numeric: true }) : a - b;
+// Delegates without a value stay at the end in both directions; ties fall back to rank, then name.
+function sortDelegates(list, order) {
+  const value = SORT[S.sort][0];
+  const rows = list.map(v => ({ v, key: value(v, order), rank: v.ranking?.rank ?? 1e9 }));
+  rows.sort((a, b) => (a.key === null) - (b.key === null)
+    || (a.key === null ? 0 : byValue(a.key, b.key) * S.sortDir)
+    || a.rank - b.rank || byValue(a.v.name || '', b.v.name || ''));
+  return rows.map(r => r.v);
+}
 const percent = x => x === null ? '–' : `${(100 * x).toFixed(1)}%`;
 
 function drawTable(nowSlot) {
   const order = S.orders.get(roundOf(nowSlot)) || S.orders.get(roundOf(S.tip.slot)) || [];
   const base = firstSlotOf(S.orders.has(roundOf(nowSlot)) ? roundOf(nowSlot) : roundOf(S.tip.slot));
   const q = S.query.trim().toLowerCase();
-  const list = [...S.vals.values()].filter(v => {
+  const list = sortDelegates([...S.vals.values()].filter(v => {
     const seated = order.includes(v.address);
     if (S.filter === 'seated' && !seated) return false;
     if (S.filter === 'waiting' && (seated || v.status !== 'active')) return false;
     if (S.filter === 'tracked' && !S.tracked.has(v.address)) return false;
     return !q || (v.name || '').includes(q) || v.address.includes(q);
-  }).sort((a, b) => SORT[S.sort](a, b) || SORT.rank(a, b) || SORT.name(a, b));
+  }), order);
 
   const body = $('rows');
   const focus = document.activeElement?.dataset?.key;
@@ -956,10 +973,11 @@ $('tabs').addEventListener('click', e => {
   refresh();
 });
 document.querySelector('thead').addEventListener('click', e => {
-  const by = e.target.dataset.sort;
+  const by = e.target.closest('[data-sort]')?.dataset.sort;
   if (!by) return;
+  S.sortDir = by === S.sort ? -S.sortDir : SORT[by][1];
   S.sort = by;
-  for (const b of document.querySelectorAll('[data-sort]')) b.closest('th').setAttribute('aria-sort', b.dataset.sort === by ? (by === 'rank' || by === 'name' ? 'ascending' : 'descending') : 'none');
+  for (const b of document.querySelectorAll('[data-sort]')) b.closest('th').setAttribute('aria-sort', b.dataset.sort !== by ? 'none' : S.sortDir > 0 ? 'ascending' : 'descending');
   refresh();
 });
 $('q').addEventListener('input', e => {
@@ -969,6 +987,7 @@ $('q').addEventListener('input', e => {
 });
 $('dlg').addEventListener('close', () => { opened = null; history.replaceState(null, '', `${location.search}#/${view}`); });
 $('dlg').addEventListener('click', e => { if (e.target === $('dlg')) $('dlg').close(); });
+$('home').addEventListener('click', () => scrollTo(0, 0));
 $('wall').addEventListener('click', () => $('stage').requestFullscreen?.());
 if (!document.fullscreenEnabled) $('wall').hidden = true;
 new ResizeObserver(resize).observe($('core'));
