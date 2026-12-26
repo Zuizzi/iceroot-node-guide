@@ -72,4 +72,13 @@ jobs:
       - name: temporary pictures
         if: always()
         run: |
-          for f in home relay terminal settings; do [ -f "$RUNNER_TEMP/pics/$f.png" ] || continue; convert "$RUNNER_TEMP/pics/$f.png" -resize 360x -quality 60 "$RUNNER_TEMP/$f.jpg"; echo "PIC $f $(base64 -w0 "$RUNNER_TEMP/$f.jpg")"; done
+          pip install -q pillow
+          python - "$RUNNER_TEMP/pics" <<'P'
+          import sys, base64, io, pathlib
+          from PIL import Image
+          for f in ("home", "relay", "terminal", "settings"):
+              p = pathlib.Path(sys.argv[1]) / (f + ".png")
+              if p.exists():
+                  i = Image.open(p).convert("RGB"); i = i.resize((360, i.height * 360 // i.width)); b = io.BytesIO(); i.save(b, "JPEG", quality=60)
+                  print("PIC", f, base64.b64encode(b.getvalue()).decode())
+          P
