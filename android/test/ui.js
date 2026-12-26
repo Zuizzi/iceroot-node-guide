@@ -113,5 +113,5 @@ let p;
   console.log('ok');
   await (b ?? phone).close();
 })().catch(async e => {
-  console.error(String(e).split("Call log")[0], e.stack.match(/ui.js:\d+/g), await p?.evaluate(() => document.querySelector('dialog[open]')?.textContent));
+  console.error(String(e).split("Call log")[0], e.stack?.match(/ui.js:\d+/g), await p?.evaluate(() => document.querySelector('dialog[open]')?.textContent).catch(String));
   process.exit(1); });

@@ -1,11 +1,11 @@
 #!/bin/bash
 # Runs the debug app on a connected emulator (android-34 google_apis, for adb root) against test/standin.sh.
 # Usage: test/device.sh APK USER KEY [PICTURES]. Needs node with playwright, and python with paramiko.
-set -euo pipefail
+set -Eeuo pipefail
 APK=$1; ACCOUNT=$2; KEY=$3; PICS=${4:-}
 cd "$(dirname "$0")/.."
 PKG=io.github.zuizzi.nodetool; T=$(mktemp -d)
-try() { for _ in $(seq "$1"); do "${@:2}" >/dev/null 2>&1 && return 0; sleep 1; done; echo "FAILED: ${*:2}"; "${@:2}" || true; adb logcat -d | grep -iE "nodetool|AndroidRuntime|python" | tail -60; return 1; }
+try() { for _ in $(seq "$1"); do "${@:2}" >/dev/null 2>&1 && return 0; sleep 1; done; echo "FAILED: ${*:2}"; "${@:2}" || true; return 1; }
 notes() { adb shell dumpsys notification --noredact | grep -E "pkg=$PKG|android.title=|android.text=" | grep -A2 "pkg=$PKG"; }
 says() { notes | grep -q "$1"; }
 service() { adb shell dumpsys activity services $PKG | grep -q "isForeground=true"; }
@@ -17,6 +17,8 @@ page() { node -e '
 const { _android } = require("playwright");
 (async () => { const [d] = await _android.devices(); const p = await (await d.webView({ pkg: "'$PKG'" })).page();
   console.log(JSON.stringify(await p.evaluate(process.argv[1]))); await d.close(); })().catch(e => { console.error(e); process.exit(1); });' "$1"; }
+
+trap 'echo "FAILED at line $LINENO"; adb shell pidof $PKG || echo "the app is not running"; adb logcat -d -b main,system,crash | grep -iE "$PKG|nodetool|AndroidRuntime|python|chromium|libc  |DEBUG  |killing" | tail -70' ERR
 
 adb root >/dev/null; adb wait-for-device
 adb uninstall $PKG >/dev/null 2>&1 || true

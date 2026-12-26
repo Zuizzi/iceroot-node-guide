@@ -30,6 +30,8 @@ jobs:
         with:
           python-version: "3.12"
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
       - name: Tests of the node code
         run: |
           pip install -q -r tool/requirements.txt
