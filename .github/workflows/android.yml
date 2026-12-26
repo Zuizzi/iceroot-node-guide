@@ -15,6 +15,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  signing:
+    # Says before a merge whether the release can be signed. A fork's pull request gets no secrets.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: The release's signing key opens
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          [ -n "$KEYSTORE" ] || { echo "::error::The secret ANDROID_KEYSTORE_BASE64 is missing (android/README.md)"; exit 1; }
+          [ -n "$PASSWORD" ] || { echo "::error::The secret ANDROID_KEYSTORE_PASSWORD is missing (android/README.md)"; exit 1; }
+          base64 -d <<< "$KEYSTORE" > key.jks
+          keytool -list -keystore key.jks -storepass:env PASSWORD -alias nodetool
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 45

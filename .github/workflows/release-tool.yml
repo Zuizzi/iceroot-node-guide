@@ -4,7 +4,7 @@ name: Release IceRoot Node Tool
 #   IceRoot-Node-Tool-Setup.exe     Windows installer (Python included, no admin rights)
 #   IceRoot-Node-Tool-Portable.zip  the same program without installing
 #   IceRoot-Node-Tool.zip           Python source version with the start .bat
-#   IceRoot-Node-Tool.apk           Android app, when the repository has the signing secrets (android/README.md)
+#   IceRoot-Node-Tool.apk           Android app, signed with the key in the repository secrets (android/README.md)
 # Only when that version has no release yet. To release: bump VERSION in
 # tool/iceroot_node_tool.pyw and add a "## <VERSION>" section to tool/CHANGELOG.md.
 on:
@@ -94,33 +94,27 @@ jobs:
     needs: check
     if: needs.check.outputs.exists == '0'
     runs-on: ubuntu-latest
-    outputs:
-      signed: ${{ steps.key.outputs.signed }}
     steps:
       - uses: actions/checkout@v4
       - name: Signing key
-        id: key
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE" ]; then
-            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: this release has no Android app. See android/README.md."
-            echo "signed=0" >> "$GITHUB_OUTPUT"
-          else
-            base64 -d <<< "$KEYSTORE" > "$RUNNER_TEMP/release.jks"
-            echo "signed=1" >> "$GITHUB_OUTPUT"
+          if [ -z "$KEYSTORE" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Nothing was released: add the secrets ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD (android/README.md), then run this workflow again."
+            exit 1
           fi
+          base64 -d <<< "$KEYSTORE" > "$RUNNER_TEMP/release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias nodetool | grep -v Warning
       - uses: actions/setup-java@v4
-        if: steps.key.outputs.signed == '1'
         with:
           distribution: temurin
           java-version: "21"
       - uses: actions/setup-python@v5
-        if: steps.key.outputs.signed == '1'
         with:
           python-version: "3.12"
       - name: Build the Android app
-        if: steps.key.outputs.signed == '1'
         working-directory: android
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -130,7 +124,6 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/IceRoot-Node-Tool.apk"
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$RUNNER_TEMP/IceRoot-Node-Tool.apk"
       - uses: actions/upload-artifact@v4
-        if: steps.key.outputs.signed == '1'
         with:
           name: android
           path: ${{ runner.temp }}/IceRoot-Node-Tool.apk
@@ -149,7 +142,6 @@ jobs:
           name: windows
           path: dist
       - uses: actions/download-artifact@v4
-        if: needs.android.outputs.signed == '1'
         with:
           name: android
           path: dist
@@ -170,8 +162,8 @@ jobs:
           - `IceRoot-Node-Tool-Setup.exe`: installer for Windows 10/11, Python included, no administrator rights needed.
           - `IceRoot-Node-Tool-Portable.zip`: the same program without installing; unzip and run `IceRoot Node Tool.exe`.
           - `IceRoot-Node-Tool.zip`: Python version; needs Python 3.10+, run `Start IceRoot Node Tool.bat`.
+          - `IceRoot-Node-Tool.apk`: app for Android 8 and later.
           EOF
-          [ ! -f dist/IceRoot-Node-Tool.apk ] || echo '- `IceRoot-Node-Tool.apk`: app for Android 8 and later.' >> notes.md
           sed -i 's/^          //' notes.md
           (cd dist && sha256sum IceRoot-Node-Tool* > SHA256SUMS.txt)
           cat dist/SHA256SUMS.txt

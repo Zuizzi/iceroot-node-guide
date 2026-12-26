@@ -57,7 +57,7 @@ cd android
 
 `release-tool.yml` builds the signed `IceRoot-Node-Tool.apk` with two repository secrets
 ([Settings > Secrets and variables > Actions](https://github.com/Zuizzi/iceroot-node-guide/settings/secrets/actions)).
-Without them it publishes the release without the app.
+Without them it stops and releases nothing.
 
 | Secret | Value |
 |---|---|
