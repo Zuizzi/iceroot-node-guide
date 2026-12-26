@@ -1,0 +1,41 @@
+name: Windows tool (test build)
+
+# Builds and self-tests the portable Windows program for every pull request that changes the tool. Nothing is published:
+# the program is an artifact of the run, for trying it before a release. Releases come from release-tool.yml.
+on:
+  pull_request:
+    paths: ["tool/**", ".github/workflows/windows.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packages
+        run: python -m pip install -r tool/requirements.txt pyinstaller
+      - name: Build the program
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --windowed --name "IceRoot Node Tool" `
+            --icon tool/icon.ico --add-data "tool/heartwood-health.sh;." --add-data "tool/icon.ico;." --add-data "tool/CHANGELOG.md;." --add-data "tool/fonts;fonts" `
+            --collect-submodules pystray --distpath dist --workpath build tool/iceroot_node_tool.pyw
+      - name: Self-test the program
+        shell: pwsh
+        run: |
+          $env:APPDATA = "$env:RUNNER_TEMP\selftest"
+          New-Item -ItemType Directory -Force $env:APPDATA | Out-Null
+          $p = Start-Process -FilePath "dist\IceRoot Node Tool\IceRoot Node Tool.exe" -ArgumentList "--selftest" -Wait -PassThru
+          Get-Content "$env:APPDATA\IceRootNodeTool\selftest.txt"
+          if ($p.ExitCode -ne 0) { throw "self-test failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IceRoot-Node-Tool-Portable-test
+          path: dist
+          if-no-files-found: error
+          retention-days: 14
