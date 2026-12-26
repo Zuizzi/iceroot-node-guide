@@ -1,0 +1,6 @@
+#!/bin/bash
+# Only the node's own API is made up; everything else goes to the real curl.
+[[ $* = *127.0.0.1:17669* ]] || exec "$(PATH=${PATH#*:} command -v curl)" "$@"
+[ -f "$HOME/.standin/relay-off" ] && exit 7
+V=$(cat "$HOME/.standin/version-9" 2>/dev/null || echo 0.2.0-testnet.1)
+echo '{"current_block_identifier":{"index":41250},"genesis_block_identifier":{"hash":"355df584875be7a1f2d5c581afc3e6cb161e70fc9ea114922336139c16a9f454"},"sync_status":{"current_index":41250,"target_index":41250,"stage":"synced","synced":true},"metadata":{"chain_id":17668,"release":"v'$V'","software_version":"'$V'"}}'

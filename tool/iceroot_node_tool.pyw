@@ -16,6 +16,7 @@ from tkinter import filedialog, messagebox, ttk
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import node_ops as ops  # noqa: E402
+import node_ssh as ssh  # noqa: E402
 import node_setup as setup  # noqa: E402
 import node_watch as watch  # noqa: E402
 import node_update as upd  # noqa: E402
@@ -23,7 +24,10 @@ import node_forger as forger  # noqa: E402
 import node_draft as draft  # noqa: E402
 import node_rewards as rewards  # noqa: E402
 import node_slots as slots  # noqa: E402
+import node_sync as sync  # noqa: E402
+import node_validator as valid  # noqa: E402
 from node_curtain import Curtain  # noqa: E402
+from node_flows import Flows  # noqa: E402
 from node_screens import Screens  # noqa: E402
 from node_theme import C, FONT, MONO, use_theme  # noqa: E402
 
@@ -33,7 +37,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.2.4"
+VERSION = "2.3.0"
 
 
 def _tray_icon_class():
@@ -50,7 +54,7 @@ def _tray_icon_class():
 
     return TrayIcon
 TOOL_REPO = "Zuizzi/iceroot-node-guide"
-class App(Screens, tk.Tk):
+class App(Screens, Flows, tk.Tk):
     VERSION = VERSION
 
     def __init__(self):
@@ -412,11 +416,6 @@ class App(Screens, tk.Tk):
         """The connection of the open page, or None. For the window's thread; tasks use _ensure_node."""
         return self.pool.get(self._fields())
 
-    def _drop(self, fields):
-        n = self.pool.pop(fields, None)
-        if n:
-            n.close()
-
     def task(self, fn, label, *a):
         if self.busy:
             return
@@ -476,55 +475,7 @@ class App(Screens, tk.Tk):
             ops.trust_host(e.hostname, e.key)
             self.after(50, lambda: self.task(fn, label, *a) if self._fields() == fields else None)
 
-    def _ensure_node(self, fields):
-        host, port, user = fields
-        with self.pool_locks.setdefault(fields, threading.Lock()):
-            n = self.pool.get(fields)
-            if not (n and n.alive()):
-                key = (self._saved(fields) or {}).get("key") or self.cfg["key"]
-                if not Path(key).exists():
-                    raise RuntimeError("No SSH key yet. Use Set up key login first.")
-                self._drop(fields)
-                n = self.pool[fields] = ops.Node(host, port, user, key).connect()
-                self.log(f">> Connected to {user}@{host}:{port} with key", "ok")
-            return n
-
-    def _ask_node(self, fields, script):
-        """Answer of a short script. An open connection can be dead without knowing it (the PC slept): once more then."""
-        old = self.pool.get(fields)
-        n = self._ensure_node(fields)
-        try:
-            return n.run(script, timeout=12 if n is old else 40)[1]
-        except Exception:  # noqa: BLE001
-            self._drop(fields)
-            if n is not old:
-                raise
-        return self._ensure_node(fields).run(script, timeout=40)[1]
-
     # ------------------------------------------------------------ tasks (worker threads)
-    def _t_status(self, fields, role=None):
-        """Read the node's status and show it. Returns it. role: for a node that is not saved yet."""
-        n = self._saved(fields)
-        role = watch.role(n) if n else role or self.role()
-        d = (forger.parse_forger_status(self._ask_node(fields, forger.FORGER_STATUS)) if role == "forger" else
-             ops.parse_status(self._ask_node(fields, ops.STATUS)))
-        host, port, user = fields
-        try:
-            watch.record({"host": host, "port": port, "user": user}, d)
-        except OSError:
-            pass
-        self.ui(self._got_status, fields, role, d)
-        if role == "forger":
-            st, text = forger.signing_state(d)
-            self.log(f"   forger {d.get('active') or 'unknown'} | relay link {d.get('link') or '?'} | "
-                     f"{d.get('records')} signing record(s){' | --never-signed on' if d.get('never_signed') == 'yes' else ''}")
-            self.log(("   " if st in ("ok", "first") else "!! ") + text, None if st in ("ok", "first") else "warn")
-            if d.get("refuse"):
-                self.log("!! last refusal in the log: " + d["refuse"], "bad")
-        else:
-            self.log(self._status_text(d))
-        return d
-
     def _got_status(self, fields, role, d):
         n = self._saved(fields)
         if n:
@@ -535,18 +486,6 @@ class App(Screens, tk.Tk):
         elif self.cur_screen == "home":
             self._render_deployed()
 
-    def _status_text(self, d):
-        bits = [f"relay {d.get('active') or 'unknown'}"]
-        if d.get("api_ok"):
-            bits.append(f"height {d.get('height')} {'synced' if d.get('synced') else 'syncing'}")
-            if d.get("genesis_ok") is False or d.get("chain_ok") is False:
-                bits.append("WRONG CHAIN")
-        else:
-            bits.append("starting, API not open yet" if d.get("starting") else "API not answering")
-        if d.get("peers"):
-            bits.append(d["peers"] + " responsive")
-        return "   " + " | ".join(bits)
-
     def _f_autodrop(self):
         self.cfg["alerts"]["auto_drop"] = self.v_autodrop.get()
         ops.save_config(self.cfg)
@@ -556,12 +495,6 @@ class App(Screens, tk.Tk):
         if not n or watch.role(n) != "forger":
             raise RuntimeError("Save this forger first (Save node) so the tool knows its relay.")
         return n
-
-    def _relay_of(self, n):
-        rel = next((x for x in self.cfg["nodes"] if watch.node_name(x) == n.get("relay")), None)
-        if not rel:
-            raise RuntimeError("This forger has no saved relay. Set the relay up (or save it) first.")
-        return rel
 
     def f_restart(self):
         ok = slots.safe(self._slot_view(), slots.RESTART_NEEDS)
@@ -611,39 +544,6 @@ class App(Screens, tk.Tk):
             rn = None
         self.task(lambda f: self._t_blocks(f, rn, addr), "Blocks of the last 7 days")
 
-    def _t_blocks(self, fields, rn, addr):
-        import json
-        n = self._ensure_node(fields)
-        ev = forger.parse_block_events(n.run(forger.block_events_script(7))[1])
-        heights = sorted({e["height"] for e in ev if e["kind"] == "forged"})[-60:]
-        onchain, rnd = {}, None
-        if rn:
-            try:
-                rnode = ops.Node(rn["host"], rn["port"], rn["user"], rn.get("key") or self.cfg["key"]).connect()
-                try:
-                    if heights:
-                        for ln in rnode.run(forger.block_hashes_script(heights), timeout=120)[1].splitlines():
-                            parts = ln.split(" ", 1)
-                            if len(parts) == 2 and parts[0].isdigit():
-                                onchain[int(parts[0])] = parts[1].strip()
-                    out = rnode.run(forger.ROUND_SCRIPT)[1].strip().splitlines()
-                    try:
-                        rnd = json.loads(out[-1]) if out else None
-                    except ValueError:
-                        rnd = None
-                finally:
-                    rnode.close()
-            except Exception as e:  # noqa: BLE001
-                self.log(f"!! Could not ask the relay: {e}", "warn")
-        else:
-            self.log("   No saved relay: forged blocks are not checked against the chain.", "warn")
-        if not ev:
-            self.log("   No forging events in the forger log for 7 days (a validator forges only when seated).")
-        for ln in forger.blocks_report(ev, onchain, rnd, addr):
-            self.log(ln, "bad" if "NOT on chain" in ln else None)
-        self.log("   Missed slots while the forger was down leave no log line; the round line shows "
-                 "whether you have a slot now.", "dim")
-
     def f_open_relay(self):
         try:
             rel = self._relay_of(self._forger_profile())
@@ -689,90 +589,8 @@ class App(Screens, tk.Tk):
                 return
         run()
 
-    @staticmethod
-    def _where(n):
-        return n["host"], int(n["port"]), n["user"]
-
-    def _t_pair_upgrade(self, rn, fns, tag, backup=False):
-        self._t_reported([rn, *fns], tag, lambda: self._pair_steps(rn, fns, tag, backup))
-
-    def _t_reported(self, nodes, tag, steps):
-        """Run the steps of an upgrade, then read every node again and say plainly what came out of it.
-        steps() returns None, or a sentence that says what went wrong."""
-        before = {}
-        for n in nodes:
-            before[watch.node_name(n)] = ops.installed_version(self._t_status(self._where(n)))
-        try:
-            why = steps()
-        except Exception as e:  # noqa: BLE001 - a lost connection, for example: the nodes are read again below
-            why = str(e) or e.__class__.__name__
-        want, good, lines = ops.parse_version(tag), True, []
-        for n in nodes:
-            name, role = watch.node_name(n), watch.role(n)
-            try:
-                d = self._t_status(self._where(n))
-            except Exception as e:  # noqa: BLE001
-                d = {}
-                self.log(f"!! {name}: {e}", "bad")
-            ok, text = ops.upgrade_result(d, before[name], want)
-            good = good and ok
-            lines.append(f"{role.capitalize()} {name}: {text}")
-            self._event(name, "ok" if ok else "bad", f"{role.capitalize()}: {text}")
-        good = good and not why
-        title = f"Upgrade to {tag} successful" if good else f"Upgrade to {tag} did not finish"
-        if why:
-            lines += ["", why, "The output on this page has the details."]
-        self.log(f"\n>> {title}", "ok" if good else "bad")
-        for ln in lines:
-            self.log("   " + ln, "ok" if good else "warn")
-        self.ui(lambda: (messagebox.showinfo if good else messagebox.showerror)(title, "\n".join(lines), parent=self))
-
-    def _pair_steps(self, rn, fns, tag, backup):
-        """The documented order. Returns None, or what went wrong."""
-        for n in [rn, *fns]:
-            if self._ensure_node(self._where(n)).run(ops.PASS_CHECK, on_line=self.log)[0] != 0:
-                return f"The passphrase file of {watch.node_name(n)} is missing. Nothing was changed."
-        self.log(">> 1/5 Stopping the forger", "me")
-        for n in fns:
-            self._ensure_node(self._where(n)).run(forger.FORGER_STOP, on_line=self.log)
-        self.log(f">> 2/5 Updating the relay {rn['host']}", "me")
-        if ops.run_detached(self._ensure_node(self._where(rn)), ops.upgrade_script(tag, backup), on_line=self.log) != 0:
-            if not self._relay_synced(rn, 30):
-                return ("The relay's upgrade failed and the relay is not synced. The forger stays stopped: fix the relay, "
-                        "then press Start on the forger's page.")
-            self.log(">> The relay runs, so the forger is started again", "me")
-            for n in fns:
-                self._ensure_node(self._where(n)).run(forger.FORGER_START, on_line=self.log)
-            return "The relay's upgrade failed. The relay is running, and the forger was started again without an upgrade."
-        self.log(">> 3/5 Waiting for the relay to sync", "me")
-        if not self._relay_synced(rn, 180):
-            return ("The relay was upgraded but is not synced yet, so the forger stays stopped. Once the relay is synced, "
-                    "press Upgrade again.")
-        failed = [watch.node_name(n) for n in fns if not self._t_forger_upgrade(n, tag)]
-        return f"The forger {', '.join(failed)} was not upgraded or did not start." if failed else None
-
-    def _relay_synced(self, rn, tries, pause=10):
-        for i in range(tries):
-            d = ops.parse_status(self._ensure_node(self._where(rn)).run(ops.STATUS)[1])
-            if d.get("synced"):
-                self.log(f"   relay synced at height {d.get('height')}", "ok")
-                return True
-            if d.get("active") == "failed":
-                return False
-            if i < tries - 1:
-                time.sleep(pause)
-        return False
-
-    def _t_forger_upgrade(self, n, tag):
-        node = self._ensure_node(self._where(n))
-        self.log(f">> 4/5 Updating the forger {n['host']}", "me")
-        done, _ = node.run(ops.BUILTIN_ASIDE + f"heartwood update --network testnet --to {tag} --yes --no-restart"
-                           " || { RC=$?; restore_aside; exit $RC; }", on_line=self.log)
-        if done != 0:
-            self.log("!! The forger update failed; it is started again on the release it had.", "bad")
-        self.log(">> 5/5 Starting the forger", "me")
-        started, _ = node.run(forger.FORGER_START, on_line=self.log)
-        return done == 0 and started == 0
+    def _say_result(self, good, title, text):
+        (messagebox.showinfo if good else messagebox.showerror)(title, text, parent=self)
 
     # ------------------------------------------------------------ passwords
     def change_user_password(self):
@@ -838,26 +656,7 @@ class App(Screens, tk.Tk):
             return
         self.task(lambda f: self._t_key_passphrase(f, fn, rn, new), "Changing the key passphrase")
 
-    def _t_key_passphrase(self, fields, fn, rn, new):
-        cur = self._current_node()
-        for role, prof in (("forger", fn), ("relay", rn)):
-            if not prof:
-                continue
-            self.log(f">> {role.capitalize()} {prof['host']}", "me")
-            same = cur is not None and watch.node_name(cur) == watch.node_name(prof)
-            node = self._ensure_node(fields) if same else \
-                ops.Node(prof["host"], prof["port"], prof["user"], prof.get("key") or self.cfg["key"]).connect()
-            try:
-                rc, _ = node.run(forger.key_passphrase_script(role, new), on_line=self.log)
-            finally:
-                if not same:
-                    node.close()
-            if rc != 0:
-                self.log(f"!! Stopped on the {role}; nothing was changed after this point.", "bad")
-                return
-        self.log(">> Key passphrase changed. Save the new passphrase in your password manager.", "ok")
-
-    def _ask_secrets(self, title, text, labels, minlen):
+    def _ask_secrets(self, title, text, labels, minlen, button="Change"):
         d = tk.Toplevel(self)
         d.title(title)
         d.configure(bg=C["panel"], padx=18, pady=14)
@@ -890,45 +689,13 @@ class App(Screens, tk.Tk):
         f = ttk.Frame(d, style="Panel.TFrame")
         f.pack(fill="x", pady=(8, 0))
         ttk.Button(f, text="Cancel", command=d.destroy).pack(side="right")
-        ttk.Button(f, text="Change", style="Accent.TButton", command=ok).pack(side="right", padx=6)
+        ttk.Button(f, text=button, style="Accent.TButton", command=ok).pack(side="right", padx=6)
         d.bind("<Return>", ok)
         d.bind("<Escape>", lambda _e: d.destroy())
         vs[0][1].focus_set()
         d.grab_set()
         self.wait_window(d)
         return res["v"]
-
-    def _t_script(self, fields, script, label=None):
-        n = self._ensure_node(fields)
-        rc, _ = n.run(script, on_line=self.log)
-        self.log(f">> finished (exit {rc})", "ok" if rc == 0 else "bad")
-        return rc
-
-    def _t_check_upgrade(self, fields):
-        have = self.installed or ops.installed_version(self._t_status(fields))
-        rel = ops.latest_release()
-        self.latest = rel
-        if not rel:
-            self.log("!! No testnet release with a Linux build found on GitHub.", "bad")
-        else:
-            rn, fns = self._linked()
-            for n in [rn, *fns] if fns else []:     # the other nodes of the pair are upgraded with this one
-                if self._where(n) == fields:
-                    continue
-                name = watch.node_name(n)
-                try:
-                    v = ops.installed_version(self._t_status(self._where(n)))
-                    self.log(f">> {name}: {v or 'unknown'}", "me")
-                    if v and (not have or ops.is_newer(have, v)):
-                        have = v
-                except Exception as e:  # noqa: BLE001
-                    self.log(f"!! {name}: {e}", "warn")
-            newer = have and ops.is_newer(rel["version"], have)
-            self.log(f">> Installed{" (oldest)" if fns else ""}: {have or 'unknown'}   Latest: {rel['tag']} "
-                     f"({rel['published']})", "me")
-            self.log(">> Upgrade available. Read the release notes, then press Upgrade." if newer
-                     else ">> You are on the latest release.", "warn" if newer else "ok")
-        self.ui(self._show_latest)
 
     def _t_logs(self, fields, stop):
         n = self._ensure_node(fields)
@@ -1038,27 +805,6 @@ class App(Screens, tk.Tk):
                                "It is offline for a few seconds.", parent=self):
             self.task(self._t_restart, "Restarting relay", ops.RESTART, "relay")
 
-    def _linked(self):
-        """(relay, its forgers) for the open node; (None, []) when it is not part of such a pair. Compared by the
-        relay's address, so a server that is saved twice still finds its forger."""
-        n = self._current_node()
-        try:
-            rn = self._relay_of(n) if n and watch.role(n) == "forger" else n
-        except RuntimeError:
-            rn = None
-        fns = []
-        for x in self.cfg["nodes"] if rn else ():
-            if watch.role(x) == "forger":
-                try:
-                    if self._relay_of(x)["host"] == rn["host"]:
-                        fns.append(x)
-                except RuntimeError:
-                    pass
-        return (self._relay_of(fns[0]), fns) if fns else (None, [])
-
-    def _linked_forger(self):
-        return next(iter(self._linked()[1]), None)
-
     def upgrade(self):
         rel = self.latest
         if not rel:
@@ -1128,15 +874,7 @@ class App(Screens, tk.Tk):
             self.task(t, "Rebooting")
 
     def install_health(self):
-        def t(fields):
-            n = self._ensure_node(fields)
-            home = n.run('printf %s "$HOME"', env_pre=False)[1].strip()
-            n.put_text(f"{home}/heartwood-health.sh", ops.health_script_text())
-            n.run("grep -q 'alias health=' ~/.bashrc || "
-                  "echo \"alias health='~/heartwood-health.sh'\" >> ~/.bashrc", env_pre=False)
-            self.log(">> Health check installed as ~/heartwood-health.sh (type 'health' in the terminal)", "ok")
-            self._t_script(fields, ops.HEALTH)
-        self.task(t, "Installing health check")
+        self.task(self._t_install_health, "Installing health check")
 
     def download(self, what):
         if what == "node.key":
@@ -1946,6 +1684,66 @@ class App(Screens, tk.Tk):
             ops.save_config(self.cfg)
             self._show_alert_stat()
 
+    # ------------------------------------------------------------ settings file (this tool <-> Android app)
+    def export_settings(self, with_keys):
+        got = self._ask_secrets(
+            "Export settings", "One file with your nodes, the validator page and the alert rules"
+            + (",\nand the SSH keys that open your servers" if with_keys else "") + ".\n\n"
+            "It is encrypted with the password you choose here. You need the password to import it.\n"
+            + ("Whoever has the file and the password can log in to your servers: delete the file\nafter the import.\n"
+               if with_keys else "") + f"\nAt least {sync.MIN_PASSWORD} characters. The tool does not store it.",
+            ["Password for the file", "Repeat the password"], sync.MIN_PASSWORD, "Export")
+        if not got:
+            return
+        local = filedialog.asksaveasfilename(parent=self, title="Save settings", initialfile=sync.file_name(),
+                                             defaultextension=".iceroot", filetypes=[("IceRoot settings", "*.iceroot")])
+        if not local:
+            return
+        try:
+            Path(local).write_bytes(sync.pack(sync.collect(self.cfg, f"the Windows tool {VERSION}", with_keys), got[0]))
+        except (OSError, sync.SyncError) as e:
+            messagebox.showerror("Export settings", str(e), parent=self)
+            return
+        messagebox.showinfo("Export settings", f"Saved {Path(local).name}.\n\nOpen it on the other device with "
+                            "Import settings and the same password.", parent=self)
+
+    def import_settings(self):
+        if self.busy or self.setup_running:
+            messagebox.showinfo("Import settings", "Wait until the running task has ended.", parent=self)
+            return
+        local = filedialog.askopenfilename(parent=self, title="Import settings", filetypes=[
+            ("IceRoot settings", "*.iceroot"), ("All files", "*.*")])
+        pw = local and self._ask_password("Import settings", f"Password of {Path(local).name}\n(the one chosen at the export)")
+        if not pw:
+            return
+        try:
+            with open(local, "rb") as f:
+                p = sync.read(f.read(sync.MAX_FILE + 1), pw)
+            if not messagebox.askyesno("Import settings", sync.preview(self.cfg, p) + "\n\nImport?", parent=self):
+                return
+            said = sync.apply(self.cfg, p)
+        except (OSError, sync.SyncError) as e:
+            messagebox.showerror("Import settings", str(e), parent=self)
+            return
+        ops.save_config(self.cfg)
+        vc = self.cfg["validator"]
+        self.v_nodeid = vc.get("node_id", "")
+        for k, var in list(self.vv.items()):
+            if vc.get(k):
+                var.set(vc[k])
+        for k, var in self.v_checks.items():
+            var.set(bool(vc["checks"].get(k)))
+        self.v_vwatch.set(bool(self.cfg["alerts"].get("validator")))
+        self.v_autodrop.set(bool(self.cfg["alerts"].get("auto_drop", True)))
+        self.v_backup.set(bool(self.cfg.get("backup_db")))
+        self._fill_nodes()
+        self._key_label()
+        self._v_watch_hint()
+        self._show_alert_stat()
+        self._render_deployed()
+        self.watcher.look_once()
+        messagebox.showinfo("Import settings", "\n".join(said), parent=self)
+
     # ------------------------------------------------------------ alerts, tray
     def _notify(self, node, level, title, text):
         """Called by the watcher thread."""
@@ -2179,20 +1977,6 @@ class App(Screens, tk.Tk):
         self._quit_all()
 
     # ------------------------------------------------------------ validator screen
-    V_STEPS = (("synced", "Relay synced and reachable (sync proof)"),
-               ("applied", "Applied on Discord with address and sync proof"),
-               ("funded", "Registration ROOT received (about 250)"),
-               ("registered", "Registered in the Desktop Wallet"),
-               ("forger", "Forger online (attestation shown)"),
-               ("proposal", "Proposal published on the validator portal"),
-               ("contrib", "Contributions logged on the portal"),
-               ("bound", "Mainnet address bound (when it opens)"))
-    V_VIEWS = ("Discord application", "Validator portal", "Forger setup commands", "Upgrade order", "Key rules",
-               "Key backups")
-    TESTNET_OPEN = 1797012000   # 11 Dec 2026 18:00 UTC, public testnet
-    MAINNET_PLAN = 1801785600   # 5 Feb 2027 00:00 UTC, planned mainnet launch
-    PORTAL_URL = "https://validators.iceroot.com/my-validator"
-
     def _build_validator(self, S):
         vc = self.cfg.setdefault("validator", {})
         vc.setdefault("checks", {})
@@ -2259,7 +2043,7 @@ class App(Screens, tk.Tk):
 
         ttk.Label(left, text="Next steps", style="H.TLabel").pack(anchor="w", pady=(14, 2))
         self.v_checks = {}
-        for key, text in self.V_STEPS:
+        for key, text in valid.STEPS:
             var = tk.BooleanVar(value=bool(vc["checks"].get(key)))
             ttk.Checkbutton(left, text=text, variable=var,
                             command=lambda k=key, v=var: self._v_check(k, v.get())).pack(anchor="w")
@@ -2281,8 +2065,8 @@ class App(Screens, tk.Tk):
         head = ttk.Frame(right)
         head.pack(fill="x")
         ttk.Label(head, text="Show").pack(side="left")
-        self.v_view = tk.StringVar(value=self.V_VIEWS[0])
-        cbv = ttk.Combobox(head, textvariable=self.v_view, values=self.V_VIEWS, state="readonly", width=24)
+        self.v_view = tk.StringVar(value=valid.VIEWS[0])
+        cbv = ttk.Combobox(head, textvariable=self.v_view, values=valid.VIEWS, state="readonly", width=24)
         cbv.pack(side="left", padx=6)
         cbv.bind("<<ComboboxSelected>>", lambda _e: self._v_render())
         self.b_vopen = ttk.Button(head, text="Open Discord", command=self._v_open)
@@ -2328,30 +2112,13 @@ class App(Screens, tk.Tk):
         """Countdown to the public testnet, then to the planned mainnet launch."""
         if not hasattr(self, "l_vclock") or not self.l_vclock.winfo_exists():
             return
-        now = time.time()
-
-        def span(sec):
-            d, rem = divmod(int(sec), 86400)
-            h, m = rem // 3600, rem % 3600 // 60
-            return f"{d} d {h} h" if d else f"{h} h {m} min"
-        if now < self.TESTNET_OPEN:
-            text = f"Public testnet opens in {span(self.TESTNET_OPEN - now)}  (11 Dec 18:00 UTC)"
-        elif now < self.MAINNET_PLAN:
-            text = f"Testnet live  |  mainnet planned for 5 Feb 2027, in {span(self.MAINNET_PLAN - now)}"
-        else:
-            text = "Mainnet launch date reached: check the IceRoot announcements"
+        text = valid.clock_text(time.time())
         self.l_vclock.config(text=text)
         self.after(30_000, self._v_clock)
 
     def _v_explorer(self):
         """Open the validator page (by name), the account page (by address) or the testnet explorer."""
-        name, addr = self.vv["name"].get().strip().lower(), self.vv["address"].get().strip()
-        if name:
-            url = f"https://scan.iceroot.com/validator/{name}?net=testnet"
-        elif addr:
-            url = f"https://scan.iceroot.com/account/{addr}?net=testnet"
-        else:
-            url = "https://scan.iceroot.com/?net=testnet"
+        url = valid.explorer(self.vv["name"].get(), self.vv["address"].get())
         webbrowser.open(url)
 
     def _v_watch_toggle(self):
@@ -2389,14 +2156,7 @@ class App(Screens, tk.Tk):
         self.l_vwatch.config(text=text)
 
     def _v_watch_result(self, cur, count):
-        t = time.strftime("%H:%M")
-        if not cur.get("registered"):
-            text = f"{t}: not registered yet ({count} validators on the network)."
-        elif cur.get("seated"):
-            att = "forger attesting" if watch.attesting(cur) else "no current attestation"
-            text = f"{t}: '{cur.get('name')}' seated, rank {cur.get('rank')} (round {cur.get('round')}), {att}."
-        else:
-            text = f"{t}: '{cur.get('name')}' registered, not seated (status {cur.get('status') or '-'})."
+        text = valid.watch_text(cur, count)
         self._v_watch_hint(text)
 
     def _vlog(self, text, tag=None):
@@ -2455,53 +2215,16 @@ class App(Screens, tk.Tk):
         self.l_vtask.config(text="Ready")
         self._refresh_buttons()
 
-    SYNC_PROOF_CMD = ("curl -fsS -X POST http://127.0.0.1:17669/api/network/status "
-                      "-H 'content-type: application/json' "
-                      "-d '{\"network_identifier\":{\"blockchain\":\"iceroot\",\"network\":\"testnet\"}}'")
-
     def v_sync_proof(self):
         def fn(n, node):
-            rc, out = node.run(self.SYNC_PROOF_CMD)
-            raw = out.strip().splitlines()[-1] if out.strip() else ""
-            try:
-                import json
-                d = json.loads(raw)
-            except ValueError:
-                self._vlog(f"!! The node API did not answer with JSON (exit {rc}): {out[-300:]}")
-                return
-            ss, meta = d.get("sync_status") or {}, d.get("metadata") or {}
-            checks = [
-                ("genesis hash matches", (d.get("genesis_block_identifier") or {}).get("hash") == ops.GENESIS),
-                ("chain id 17668", meta.get("chain_id") == ops.CHAIN_ID),
-                ("synced: true", ss.get("synced") is True),
-                (f"current_index {ss.get('current_index')} >= target_index {ss.get('target_index')}",
-                 isinstance(ss.get("current_index"), int) and isinstance(ss.get("target_index"), int)
-                 and ss["current_index"] >= ss["target_index"]),
-            ]
-            port = int(self.vv["p2p"].get() or 17668)
-            import socket
-            try:
-                socket.create_connection((n["host"], port), timeout=6).close()
-                reach = True
-            except OSError:
-                reach = False
-            checks.append((f"P2P port {port} reachable from this PC", reach))
-            rc2, nid = node.run("heartwood config node-key --network testnet --show-node-id "
-                                "--passphrase-file ~/heartwood-node.pass 2>/dev/null | tail -1")
-            nid = nid.strip()
-            for text, ok in checks:
-                self._vlog(("[ OK ] " if ok else "[FAIL] ") + text)
-            if re.fullmatch(r"[0-9a-f]{64}", nid):
-                self.v_nodeid = nid
-                self.cfg["validator"]["node_id"] = nid
-                self._vlog(f"   node ID {nid}", "dim")
-            self.v_proof = {"raw": raw, "time": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
-                            "version": meta.get("software_version") or "", "ok": all(c[1] for c in checks)}
-            if self.v_proof["ok"]:
-                self._vlog(">> Sync proof valid. The Discord application on the right is ready to copy.", "ok")
-                self.ui(self._v_auto, "synced")
-            else:
-                self._vlog("!! Not valid yet. Fix the failing lines (wait for sync, open the P2P port), then check again.")
+            proof, nid = valid.sync_proof(n, node, int(self.vv["p2p"].get() or 17668), self._vlog, "this PC")
+            if nid:
+                self.v_nodeid = self.cfg["validator"]["node_id"] = nid
+            if proof:
+                self.v_proof = proof
+                if proof["ok"]:
+                    self._vlog(">> Sync proof valid. The Discord application on the right is ready to copy.", "ok")
+                    self.ui(self._v_auto, "synced")
             self.ui(self._v_render)
         self._v_task("Sync proof", fn)
 
@@ -2518,39 +2241,9 @@ class App(Screens, tk.Tk):
             messagebox.showwarning("Validator", "Fill in the validator account address (or name) first.", parent=self)
             return
 
-        def fn(n, node):
-            import json
-            rc, out = node.run(ops.VALIDATOR_LIST)
-            try:
-                d = json.loads(out.strip().splitlines()[-1])
-            except (ValueError, IndexError):
-                last = (out.strip().splitlines() or [""])[-1][:300]
-                self._vlog(f"!! No answer from /validator/list (exit {rc}). Is the relay running and synced? "
-                           + (f"Answer: {last}" if last else ""))
-                return
-            items = d.get("validators") or d.get("list") or d.get("items") or (d if isinstance(d, list) else [])
-            self._vlog(f"   {len(items)} validators registered on the testnet", "dim")
-            me = next((v for v in items if v.get("address") == addr or (name and v.get("name") == name)), None)
-            if not me:
-                self._vlog("   Your validator is not registered yet. After the team sends the registration ROOT, "
-                           "register it in the Desktop Wallet.", "warn")
-                return
-            rk = me.get("ranking") or {}
-            w = int(rk.get("vote_weight") or 0) / 1e18
-            self._vlog(f"[ OK ] registered as '{me.get('name')}' at height {me.get('registration_height')}, "
-                       f"status {me.get('status')}")
-            self._vlog(f"   round {rk.get('round')}: {'SEATED, rank ' + str(rk.get('rank')) if rk.get('seated') else 'not seated'}"
-                       f", vote weight {w:,.2f} ROOT from {rk.get('voters', 0)} voters")
-            keys = me.get("keys") or {}
-            for k in ("consensus", "node"):
-                if k in keys:
-                    self._vlog(f"   {k} key {keys[k].get('key_id', '')[:16]}... since height {keys[k].get('since_height')}", "dim")
-            if me.get("attestation"):
-                self._vlog(f"[ OK ] online: forger attested in round {me['attestation'].get('round')}")
-                self.ui(self._v_auto, "forger")
-            else:
-                self._vlog("   no attestation yet: the forger is not online (or not seated this round)", "warn")
-            self.ui(self._v_auto, "registered")
+        def fn(_n, node):
+            for step in valid.status(node, addr, name, self._vlog):
+                self.ui(self._v_auto, step)
         self._v_task("Validator status", fn)
 
     def _v_render(self):
@@ -2558,141 +2251,15 @@ class App(Screens, tk.Tk):
             return
         view = self.v_view.get()
         n = next((x for x in self.cfg["nodes"] if watch.node_name(x) == self.vv["node"].get()), None)
-        host = n["host"] if n else "<node public address>"
-        addr = self.vv["address"].get().strip() or "<validator account address tice1...>"
-        name = self.vv["name"].get().strip()
-        port = self.vv["p2p"].get().strip() or "17668"
-        nid = self.v_nodeid or "<relay node id>"
-        if view == self.V_VIEWS[0]:
-            p = self.v_proof
-            proof = (f"Sync proof ({p['time']}):\n{p['raw']}" if p else
-                     "Sync proof: press Check sync proof, it is filled in here.")
-            text = (f"IceRoot public testnet - validator application\n\n"
-                    f"Validator account address: {addr}\n"
-                    + (f"Validator name: {name}\n" if name else "")
-                    + f"Node public address: {host}\nP2P port: {port}\n"
-                    + (f"Node software: heartwood {p['version']}\n" if p and p.get("version") else "")
-                    + f"\n{proof}\n")
-        elif view == self.V_VIEWS[1]:
-            nm = name or "<name>"
-            text = (f"Validator portal: {self.PORTAL_URL}\n"
-                    "Sign in with the wallet that holds the validator account. The signing identity owns\n"
-                    "the profile; it shows as a Candidate until the on-chain registration is verified.\n"
-                    "The portal does not apply for or reserve a seat: applications go through Discord.\n\n"
-                    "PROFILE (My validator)\n"
-                    f"- Name: {nm}  (use the same name as the on-chain registration)\n"
-                    "- Tagline and short description (160 characters, plain text)\n"
-                    "- Location or website (optional)\n"
-                    "- Proposal in Markdown: About, Operations, Contributions, Reward policy\n"
-                    "- Reward fields: sharing percentage, payout schedule, minimum payout\n"
-                    "  (leave empty when they do not apply; portal fields are not an on-chain declaration,\n"
-                    "  that is SHARE_DECLARE with a 25 ROOT surcharge)\n\n"
-                    "CONTRIBUTIONS (My validator > Contributions > New contribution)\n"
-                    "- One entry per piece of work: title, summary (240 characters), category,\n"
-                    "  project link (optional), details in Markdown\n"
-                    "- Categories: development, infrastructure, community, education, tools,\n"
-                    "  security, ecosystem\n"
-                    "- Answer: what you did, who can use it and how, where the result is\n"
-                    "- Drafts stay private; publish the profile first, then the contributions\n"
-                    "- Report vulnerabilities through the private security form before publishing\n\n"
-                    "ON-CHAIN NAME (at registration in the Desktop Wallet)\n"
-                    "- 1 to 20 lowercase letters a-z; no iceroot, heartwood, reserved or banned words\n"
-                    "- A validator's name never moves; included in the registration (about 250 ROOT)\n"
-                    "- Do not register a name separately first (NAME_REGISTER adds 125 ROOT)\n")
-        elif view == self.V_VIEWS[2]:
-            text = (f"# Forger setup by hand (public testnet). The tool does all of this for you:\n"
-                    f"# start screen > Set up a forger node. Steps follow docs.iceroot.com/validators/start/.\n"
-                    f"# The consensus key lives only on the forger host, on exactly one forger.\n\n"
-                    f"# 1. Forger VPS: the relay guide's steps 1-4 only (user, firewall, verified download,\n"
-                    f"#    join bundle). No open port: the forger has no listener.\n\n"
-                    f"# 2. Copy the wallet's <name>-consensus.key to the forger (scp), then on the forger:\n"
-                    f"cd ~/.config/heartwood/testnet && chmod 600 <name>-consensus.key\n"
-                    f"heartwood key inspect --unlock <name>-consensus.key\n"
-                    f"heartwood config forger --network testnet --address {addr} --consensus-keystore <name>-consensus.key\n"
-                    f"# check: validators.json keyId = keys.consensus.key_id in /validator/list\n\n"
-                    f"# 3. Relay app.json, relay profile, heartwood-p2p: forger's plain IP in remoteAccess\n"
-                    f"#    \"remoteAccess\": [\"127.0.0.1\", \"::ffff:127.0.0.1\", \"::1\", \"10.90.0.2\"]\n"
-                    f"#    then: heartwood restart relay --network testnet\n"
-                    f"# 4. Forger app.json, forger profile, heartwood-forger:\n"
-                    f"#    \"relays\": [{{\"address\": \"10.90.0.1\", \"port\": {port}, \"nodeId\": \"{nid}\"}}],\n"
-                    f"#    \"localAddress\": \"10.90.0.2\"      (WireGuard addresses; plain IPs, no host names)\n\n"
-                    f"# 5. First start of a validator that never signed (v0.1.0-testnet.5 and later):\n"
-                    f"heartwood service install --role forger --network testnet \\\n"
-                    f"  --passphrase-file \"$HOME/heartwood-forger.pass\" --never-signed {addr}\n"
-                    f"systemctl --user daemon-reload && systemctl --user enable --now heartwood-testnet-forger.service\n\n"
-                    f"# 6. After the first block, once this shows PASS with no warning:\n"
-                    f"heartwood doctor --network testnet --check forger.signing-record --validator {addr}\n"
-                    f"#    reinstall WITHOUT --never-signed and restart, well before the next slot:\n"
-                    f"heartwood service install --role forger --network testnet --passphrase-file \"$HOME/heartwood-forger.pass\"\n"
-                    f"systemctl --user daemon-reload && systemctl --user restart heartwood-testnet-forger.service\n"
-                    f"heartwood status forger --network testnet\n\n"
-                    f"# Warning 'the validator has no signing record' = step 5 was skipped. Never use\n"
-                    f"# --never-signed for a validator that signed before; never edit or restore the record.\n")
-        elif view == self.V_VIEWS[3]:
-            text = ("# Upgrade order for a validator (heartwood v0.1.0-testnet.3 and later)\n"
-                    "# Read the release announcement first: activation heights, store changes.\n"
-                    "heartwood update --check --network testnet          # is a newer release out?\n\n"
-                    "# Relay and forger on ONE host: one command, in the right order\n"
-                    "heartwood update --network testnet --restart-relay  # forger stopped first, relay synced, forger last\n\n"
-                    "# Relay and forger on TWO hosts\n"
-                    "heartwood stop forger --network testnet             # forger host: 1. forger first\n"
-                    "heartwood update --network testnet --restart-relay  # relay host:  2. new relay; wait until it is synced\n"
-                    "heartwood update --network testnet --no-restart     # forger host: 3. new binary\n"
-                    "heartwood start forger --network testnet            # forger host: 4. forger last\n\n"
-                    "# Run it in tmux: a window that closes during an update leaves the node stopped.\n"
-                    "# Not --restart: since v0.2.1 it also starts a stopped forger, such as an old one left on the\n"
-                    "# relay's server. Two forgers with one key are jailed.\n\n"
-                    "# When the announcement says the store changes: back up the database first\n"
-                    "heartwood stop all --network testnet\n"
-                    "cp -a ~/.local/share/heartwood/testnet/database ~/heartwood-db-backup\n"
-                    "heartwood update --network testnet --yes\n"
-                    "heartwood start all --network testnet --forger\n\n"
-                    "# Undo the last update: heartwood update --network testnet --rollback\n"
-                    "# Upgrading from testnet.2 or older: by hand once (Monitor > Upgrade does it).\n"
-                    "# Install releases before their activation height. Missed slots are not punished;\n"
-                    "# two forgers with one key are (jail + withheld rewards).\n")
-        elif view == self.V_VIEWS[5]:
-            text = ("Key backups - what to keep, where, and what never to restore\n\n"
-                    "VALIDATOR ACCOUNT (Desktop Wallet)\n"
-                    "- Recovery phrase on paper, kept offline in a safe place. It controls every account\n"
-                    "  derived from it; there is no reset and a theft is never reversed.\n"
-                    "- Optional: an encrypted wallet file (Save a wallet file) - still needs the password.\n"
-                    "- Type the phrase only into the wallet when restoring. Never into a website, chat,\n"
-                    "  form, this tool or a server.\n\n"
-                    "CONSENSUS KEY (forger host)\n"
-                    "- Keep an offline copy of the encrypted keystore file and its passphrase, separately.\n"
-                    "- It may run on exactly ONE forger. Never start a second forger from a backup while the\n"
-                    "  first one could still sign: two forgers with one key are jailed and lose rewards.\n"
-                    "- The signing record moves together with the key when you move hosts.\n"
-                    "  Never restore the signing record from a backup, never delete or edit it.\n"
-                    "- Lost or exposed: rotate with --next-consensus-keystore (see the validator docs).\n\n"
-                    "RELAY NODE KEY (relay host)\n"
-                    "- A backup is optional: a lost node key is replaced at once\n"
-                    "  (heartwood key new, heartwood config node-key --keystore <file>, restart the relay).\n"
-                    "- After a replacement the node ID changes: update the forger's relays entry.\n\n"
-                    "NO BACKUP NEEDED\n"
-                    "- Chain database and index: rebuilt by syncing. Never restore an old database copy\n"
-                    "  to fix a problem (only the documented upgrade rollback).\n\n"
-                    "STORE BACKUPS\n"
-                    "- Offline (USB stick or paper), at least two places, encrypted where possible.\n"
-                    "- Not in cloud drives, e-mail, chat or screenshots.\n")
-        else:
-            text = ("Key rules (from the IceRoot validator docs)\n\n"
-                    "- Account key: in the wallet only, never on a server. Consider a second key or multisig.\n"
-                    "- Consensus key: on exactly one forger. Never start a standby forger with the same key.\n"
-                    "- Node key: on the relay only (or the private relay behind sentries).\n"
-                    "- Signing record: moves with the consensus key. Never restore it from a backup,\n"
-                    "  never delete or edit it to get past a refusal.\n"
-                    "- Key files, validators.json and node-key.json readable only by the node's user.\n"
-                    "- One validator per operator: more than one loses the mainnet seat, no exception.\n"
-                    "- Node API (17669) and indexer (17670) never open to the internet.\n")
+        text = valid.text(view, n["host"] if n else "", {k: v.get().strip() for k, v in self.vv.items()}, self.v_nodeid,
+                          self.v_proof)
         self.v_text.delete("1.0", "end")
         self.v_text.insert("1.0", text)
         if hasattr(self, "b_vopen"):
-            self.b_vopen.config(text="Open portal" if view == self.V_VIEWS[1] else "Open Discord")
+            self.b_vopen.config(text="Open portal" if view == valid.VIEWS[1] else "Open Discord")
 
     def _v_open(self):
-        webbrowser.open(self.PORTAL_URL if self.v_view.get() == self.V_VIEWS[1] else "https://discord.gg/aXBJrTGyZH")
+        webbrowser.open(valid.PORTAL_URL if self.v_view.get() == valid.VIEWS[1] else "https://discord.gg/aXBJrTGyZH")
 
     def v_copy(self):
         text = self.v_text.get("1.0", "end-1c")
@@ -2740,9 +2307,9 @@ def selftest():
     if pystray is None and ops.is_windows():
         problems.append("pystray/pillow not importable")
     try:
-        k = ops.Ed25519PrivateKey.generate()
-        assert ops.paramiko.__version__
-        assert k.public_key()
+        assert sync.unpack(sync.pack({"a": 1}, "selftest password"), "selftest password") == {"a": 1}
+        assert ssh.paramiko.__version__
+        assert ssh.Ed25519PrivateKey.generate().public_key()
     except Exception as e:  # noqa: BLE001
         problems.append(f"crypto: {e}")
     if ops.is_windows() and FONT[0] != "Saira":

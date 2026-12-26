@@ -76,9 +76,10 @@ code{font:0.9em "JetBrains Mono",Consolas,monospace;background:var(--code);paddi
 <p class="lead">A small Windows tool that turns fresh Ubuntu 24.04 VPSs into a verified heartwood testnet relay and the forger of your validator, then keeps an eye on both: status, alerts, history and safe upgrades.</p>
 <div class="cta">
 <a class="btn primary" href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Setup.exe">Download for Windows</a>
+<a class="btn" href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool.apk">Android app</a>
 <a class="btn" href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Portable.zip">Portable zip</a>
 </div>
-<p class="meta">Version 2.2.4 &middot; Windows 10/11 &middot; nothing else to install &middot; free and <a href="https://github.com/Zuizzi/iceroot-node-guide/tree/main/tool">open source</a></p>
+<p class="meta">Version 2.3.0 &middot; Windows 10/11, Android 8+ &middot; nothing else to install &middot; free and <a href="https://github.com/Zuizzi/iceroot-node-guide/tree/main/tool">open source</a></p>
 <p class="disc">Unofficial community tool by Zuizzi. Not affiliated with or endorsed by IceRoot. Official information: <a href="https://iceroot.com/">iceroot.com</a> and <a href="https://docs.iceroot.com/">docs.iceroot.com</a>.</p>
 </div>
 <div class="shot">
@@ -166,6 +167,7 @@ h2{font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.015em;margin:
 <li><h3>Start</h3><p>Open <b>IceRoot Node Tool</b> from the Start menu. Pick Set up relay, or add a node that already runs.</p></li>
 </ol>
 <p class="note">The program is not code-signed (that costs money every year), so Windows may show <b>Windows protected your PC</b> the first time. Choose <b>More info &gt; Run anyway</b>. The installer is built by GitHub from the public source on every release, so you can check what goes into it.</p>
+<p class="note"><b>On your phone:</b> open <a href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool.apk">IceRoot-Node-Tool.apk</a> on Android 8 or later and allow your browser to install apps when Android asks. It is not in the Play Store. To bring your nodes along, press <b>Export / import</b> on the PC and import the file on the phone.</p>
 <p class="note">Rather not install? Use the <a href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Portable.zip">portable zip</a> (unzip, run <code>IceRoot Node Tool.exe</code>) or the <a href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool.zip">Python version</a> (needs Python 3.10+, run <code>Start IceRoot Node Tool.bat</code>).</p>
 </div>
 </section>
@@ -202,6 +204,8 @@ h2{font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.015em;margin:
 <div class="wrap two">
 <div class="log">
 <h2>What changed</h2>
+<h3>Version 2.3.0</h3>
+<ul><li>New Android app with the same functions: setup, status, slot countdown, upgrades, terminal, validator page and alerts.<li>Export / import in both apps: one encrypted file moves your nodes, SSH keys, validator page and alert rules to another PC or phone.</ul>
 <h3>Version 2.2.4</h3>
 <ul><li>Upgrade on the relay page or the forger page always upgrades both, in the right order, also when only one of them is behind.<li>A clear message at the end: the old and new version of each node, or what failed.</ul>
 <h3>Version 2.2.3</h3>
@@ -269,6 +273,8 @@ h2{font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.015em;margin:
 <details><summary>Does it make me a validator?</summary><p>Not by itself. A relay follows and checks the network; a validator also needs a registered account and a forger. Set up a forger node does the forger for you, and the Validator page checks your sync proof, prepares the Discord application and shows seat, rank and attestation. The account key always stays in the IceRoot Desktop Wallet. See the official validator docs.</p></details>
 <details><summary>How do updates work?</summary><p>When a new version is out, the start screen shows it with a NEW badge and the footer marks it on every screen. In the installed version, Update now downloads the installer from GitHub, checks its SHA-256 against the release's checksum file, installs it and reopens the tool. Settings, saved nodes, history and keys stay as they are.</p></details>
 <details><summary>Why does Windows warn about the installer?</summary><p>Windows warns about programs without a paid code-signing certificate. The installer is built automatically by GitHub Actions from the public code in this repository; the build log for every release is public.</p></details>
+<details><summary>Do the PC and the phone stay in sync?</summary><p>Through a file: press <b>Export / import</b> on one, choose a password, and import the file on the other. It adds and updates nodes and never removes one, so remove a node on both. The file can open your servers together with its password: delete it after the import.</p></details>
+<details><summary>Do alerts work on the phone?</summary><p>Yes, also with the app closed, with a permanent notification while they are on. A sleeping phone can run a check some minutes late. Some phones stop background apps; the settings page has a button to exempt the app.</p></details>
 <details><summary>Mac or Linux?</summary><p>It is written for Windows. The Python code runs elsewhere too, but only Windows is supported.</p></details>
 <details><summary>Something went wrong. Where do I look?</summary><p>The output pane shows every command's result. Copy output and open an issue on <a href="https://github.com/Zuizzi/iceroot-node-guide/issues">GitHub</a>.</p></details>
 </div>

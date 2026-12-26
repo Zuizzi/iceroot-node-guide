@@ -1,0 +1,8 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+*.jks
+*.keystore
+# the root .gitignore leaves out src/
+!src/

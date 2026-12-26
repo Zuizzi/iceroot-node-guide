@@ -37,9 +37,10 @@ class Starting(unittest.TestCase):
     @unittest.skipUnless(sys.platform.startswith("linux"), "the script runs on the server")
     def test_the_script_reads_the_time_since_the_start(self):
         now = float(Path("/proc/uptime").read_text().split()[0])
-        fake = f"systemctl() {{ case \"$*\" in *Monotonic*) echo {int((now - 40) * 1e6)};; *is-active*) echo active;; esac; }}\n"
+        age = min(40, now / 2)      # a fresh test machine can be younger than 40 seconds
+        fake = f"systemctl() {{ case \"$*\" in *Monotonic*) echo {int((now - age) * 1e6)};; *is-active*) echo active;; esac; }}\n"
         out = subprocess.run(["bash", "-c", "UNIT=x\n" + fake + ops.STATUS], capture_output=True, text=True, timeout=30).stdout
-        self.assertAlmostEqual(int(ops.parse_status(out)["up_s"]), 40, delta=6)
+        self.assertAlmostEqual(int(ops.parse_status(out)["up_s"]), age, delta=6)
 
 
 if __name__ == "__main__":

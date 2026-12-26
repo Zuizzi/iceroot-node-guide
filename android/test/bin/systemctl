@@ -1,0 +1,15 @@
+#!/bin/bash
+# Stand-in for the servers of the tests: a relay (SSH port ending in 9) and a forger (ending in 8).
+D=$HOME/.standin; mkdir -p "$D"
+args=(); for a in "$@"; do case $a in --user|--quiet|--now|--no-pager|-l) ;; *) args+=("$a");; esac; done
+case "${args[0]}" in
+  is-active)
+    if [[ ${args[1]} = *relay* ]]; then on=$([ -f "$D/relay-off" ] && echo inactive || echo active)
+    else on=$([ "${SSH_CONNECTION: -1}" = 8 ] && [ ! -f "$D/forger-off" ] && echo active || echo inactive); fi
+    [[ " $* " = *" --quiet "* ]] || echo $on; [ $on = active ];;
+  is-enabled) echo enabled;;
+  show) case "$*" in *ActiveEnterTimestampMonotonic*) echo 1000000;; *ActiveEnterTimestamp*) echo "Wed 2026-12-23 09:14:02 UTC";; *NRestarts*) echo 0;; esac;;
+  stop) touch "$D/$([[ $* = *relay* ]] && echo relay || echo forger)-off";;
+  start|restart) rm -f "$D/$([[ $* = *relay* ]] && echo relay || echo forger)-off"; echo "$*" >> "$D/log";;
+  *) echo "$*" >> "$D/log";;
+esac
