@@ -14,7 +14,7 @@ echo '{}' > "$R/$1.json"; echo pass > "$HOME/heartwood-node.pass"; echo key > "$
 install -m 755 "$HERE/../../tool/heartwood-health.sh" "$HOME/heartwood-health.sh"
 ssh-keygen -q -t ed25519 -N '' -f "$D/id"; cp "$D/id.pub" "$D/authorized_keys"
 for p in 2299 2298; do
-  ssh-keygen -q -t ed25519 -N '' -f "$D/host$p"
+  ssh-keygen -q -t ed25519 -N '' -f "$D/host$p"; chmod 600 "$D/host$p"
   printf '%s\n' "Port $p" "HostKey $D/host$p" "PidFile $D/pid$p" "AuthorizedKeysFile $D/authorized_keys" "StrictModes no" \
     "UsePAM no" "PasswordAuthentication no" "Subsystem sftp internal-sftp" > "$D/conf$p"
   "$(command -v sshd || echo /usr/sbin/sshd)" -f "$D/conf$p" -E "$D/sshd$p.log" || { cat "$D/sshd$p.log" >&2; exit 1; }

@@ -41,7 +41,7 @@ jobs:
           sudo chown -R tnode: /home/tnode && sudo mkdir -p /run/sshd
           # any validator that makes blocks: the slot pages show public data
           address=$(curl -fsS --retry 5 -H 'Content-Type: application/json' -d '{"network_identifier":{"blockchain":"iceroot","network":"testnet"},"limit":1}' https://api-testnet.iceroot.com/indexer/api/search/blocks | grep -oE 'tice1[a-z0-9]{50,}' | head -1)
-          sudo -iu tnode bash -x x/android/test/standin.sh "$address" > "$RUNNER_TEMP/tnode.key"
+          sudo -iu tnode bash x/android/test/standin.sh "$address" > "$RUNNER_TEMP/tnode.key"
           chmod 600 "$RUNNER_TEMP/tnode.key"
       - name: Build, and test the SSH part
         working-directory: android
