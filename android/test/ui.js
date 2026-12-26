@@ -58,14 +58,18 @@ let p;
   await p.click('[data-call=logs]'); await out('Received new block'); await p.click('text=Stop live logs'); await out('live logs stopped');
   // upgrade of both, from the forger's page
   await p.click('text=Check for upgrade');
-  await out('Upgrade available');       // GitHub's newest heartwood release, or the one given to dev/serve.py
-  await p.waitForSelector('text=/Upgrade both to/');
-  await p.click('text=/Upgrade both to/');
-  const q = await p.waitForSelector('dialog[open]').then(d => d.textContent());
-  assert.match(q, /The forger stops first/);
-  await p.click(q.includes('Upgrade now') ? 'dialog [data-other]' : 'dialog [data-yes]');
-  await p.waitForSelector('dialog[open] >> text=/successful/', { timeout: 60000 });
-  assert.match(await yes(), /0.2.0-testnet.1 -> .*running/);
+  // GitHub's newest heartwood release, or the one given to dev/serve.py. GitHub answers a shared address only so often.
+  const got = await p.waitForFunction(() => /Upgrade available|HTTP Error (403|429)/.exec(document.querySelector('section:not([hidden]) [data-out]').textContent)?.[0]);
+  if (await got.jsonValue() !== 'Upgrade available') console.log('SKIPPED the upgrade: GitHub refuses more requests from this address');
+  else {
+    await p.waitForSelector('text=/Upgrade both to/');
+    await p.click('text=/Upgrade both to/');
+    const q = await p.waitForSelector('dialog[open]').then(d => d.textContent());
+    assert.match(q, /The forger stops first/);
+    await p.click(q.includes('Upgrade now') ? 'dialog [data-other]' : 'dialog [data-yes]');
+    await p.waitForSelector('dialog[open] >> text=/successful/', { timeout: 60000 });
+    assert.match(await yes(), /0.2.0-testnet.1 -> .*running/);
+  }
   // terminal
   await p.click('[data-term]');
   await p.waitForFunction(() => term?.id);
@@ -113,5 +117,5 @@ let p;
   console.log('ok');
   await (b ?? phone).close();
 })().catch(async e => {
-  console.error(String(e).split("Call log")[0], e.stack?.match(/ui.js:\d+/g), await p?.evaluate(() => document.querySelector('dialog[open]')?.textContent).catch(String));
+  console.error(String(e).split("Call log")[0], e.stack?.match(/ui.js:\d+/g), await p?.evaluate(() => (document.querySelector('dialog[open]')?.textContent ?? '') + '\n' + [...document.querySelectorAll('section:not([hidden]) [data-out]')].map(o => o.textContent.slice(-600)).join('\n')).catch(String));
   process.exit(1); });
