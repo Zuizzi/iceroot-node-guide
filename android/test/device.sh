@@ -52,7 +52,7 @@ try 10 alarm
 adb shell input keyevent KEYCODE_HOME; sleep 2
 sudo -u "$ACCOUNT" touch "/home/$ACCOUNT/.standin/forger-off"
 for _ in 1 2 3; do adb shell am broadcast -n $PKG/.Wake -a check >/dev/null; sleep 6; done
-notes; try 20 says "[Ff]orger.*\(stop\|not\|down\)"
+notes; try 20 says "Forger stopped"
 sudo -u "$ACCOUNT" rm "/home/$ACCOUNT/.standin/forger-off"
 
 echo "== an update of the app: the checks go on by themselves"
