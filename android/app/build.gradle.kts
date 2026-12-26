@@ -56,12 +56,15 @@ val shared = tasks.register<Sync>("sharedPython") {
                 "heartwood-health.sh", "CHANGELOG.md")
     }
     into(layout.buildDirectory.dir("shared-python"))
+    doLast { check(destinationDir.list()!!.size == 13) { "A shared file is missing in ../tool" } }
 }
 
 chaquopy {
     defaultConfig { version = "3.12" }
-    sourceSets.getByName("main") { srcDir(shared) }
+    sourceSets.getByName("main") { srcDir(layout.buildDirectory.dir("shared-python")) }
 }
+// Chaquopy does not follow a task given to srcDir: without this the app is built without these files, and without an error
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("PythonSources") }.configureEach { dependsOn(shared) }
 
 dependencies {
     implementation("androidx.webkit:webkit:1.14.0")

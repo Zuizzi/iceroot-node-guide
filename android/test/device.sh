@@ -18,7 +18,7 @@ const { _android } = require("playwright");
 (async () => { const [d] = await _android.devices(); const p = await (await d.webView({ pkg: "'$PKG'" })).page();
   console.log(JSON.stringify(await p.evaluate(process.argv[1]))); await d.close(); })().catch(e => { console.error(e); process.exit(1); });' "$1"; }
 
-trap 'echo "FAILED at line $LINENO"; adb shell pidof $PKG || echo "the app is not running"; adb logcat -d -b main,system,crash | grep -iE "$PKG|nodetool|AndroidRuntime|python|chromium|libc  |DEBUG  |killing" | tail -70' ERR
+trap 'echo "FAILED at line $LINENO"; adb shell pidof $PKG || echo "the app is not running"; adb logcat -d -b crash | cut -c1-200 | head -60; adb logcat -d | grep -iE "nodetool|python|chromium" | cut -c1-200 | tail -30' ERR
 
 adb root >/dev/null; adb wait-for-device
 adb uninstall $PKG >/dev/null 2>&1 || true

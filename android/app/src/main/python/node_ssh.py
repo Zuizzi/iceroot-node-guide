@@ -8,14 +8,16 @@ import os
 import time
 from pathlib import Path
 
-from io.github.zuizzi.nodetool import Ssh
-from java import jarray, jbyte
+from java import jarray, jbyte, jclass
 from java.lang import String
 from java.security import GeneralSecurityException
 from javax.crypto import Cipher
 from javax.crypto.spec import GCMParameterSpec, SecretKeySpec
 
 import node_ops as ops    # node_ops imports this module; it is used only inside the functions
+
+
+Ssh = jclass("io.github.zuizzi.nodetool.Ssh")    # not "from io.github...": io is a Python module
 
 
 def _j(data: bytes):
