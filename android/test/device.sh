@@ -38,7 +38,8 @@ echo "== a file through Android's own dialogs, and into the desktop code"
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity >/dev/null     # ui.js took the dialogs away
 try 20 eval "page 'document.querySelectorAll(\".card\").length' | grep -x 2 >/dev/null"
 page 'ask("export", { keys: true, password: "a long password", again: "a long password" }).then(r => { handle(r); return 1; })'
-tap 'text="save"'; sleep 3
+tap 'text="save"'
+try 20 adb shell 'test -s /sdcard/Download/iceroot-settings-*'      # Android creates it empty, then the app writes
 f=$(adb shell ls /sdcard/Download/ | grep iceroot | tail -1 | tr -d '\r'); [ -n "$f" ]
 adb pull "/sdcard/Download/$f" "$T/out" >/dev/null; python3 test/seed.py --check "$T/out"
 page 'Native.pick("settings")'
