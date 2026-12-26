@@ -115,7 +115,7 @@ class Core(Flows):
         self.setup_running, self.setup_role, self.draft_step = False, "relay", 0
         self.setup_note, self.form, self.secrets, self.steps = "", {}, {}, []
         self.visible, self.working, self.checked = False, None, 0
-        self.feed_addr = ""
+        self.feed_addr, self.own_seen = "", []
         api = seats.one_at_a_time(slots.ask)
         self.feed = slots.Feed(lambda: self.feed_addr, lambda: self._feed_wanted(), ask=api, cache=ops.app_dir() / "slot-days.json",
                                ledger=lambda a: rewards.Ledger(a, api, ops.app_dir() / "rewards.json"))
@@ -305,6 +305,9 @@ class Core(Flows):
                 if addr != self.feed_addr:
                     self.feed_addr = addr
                     self.feed.wake.set()
+                if self._own() != self.own_seen:    # a forger's address arrives with its first status
+                    self.own_seen = self._own()
+                    self.seats.wake.set()
                 self._run_pending(self._slot_view())
                 if self.visible and time.time() - getattr(self, "looked", 0) > UPDATE_EVERY:
                     self._thread(self._look_for_updates)

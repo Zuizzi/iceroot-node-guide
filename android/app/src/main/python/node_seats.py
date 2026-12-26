@@ -22,7 +22,9 @@ def one_at_a_time(ask):
         if base != slots.INDEXER:
             return ask(base, path, body, **more)
         with lock:
-            return ask(base, path, body, **more)
+            got = ask(base, path, body, **more)
+        time.sleep(.02)     # one reader asks many times in a row: let the other one in between
+        return got
     return go
 
 
