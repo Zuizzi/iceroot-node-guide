@@ -43,20 +43,26 @@ jobs:
           address=$(curl -fsS --retry 5 -H 'Content-Type: application/json' -d '{"network_identifier":{"blockchain":"iceroot","network":"testnet"},"limit":1}' https://api-testnet.iceroot.com/indexer/api/search/blocks | grep -oE 'tice1[a-z0-9]{50,}' | head -1)
           sudo -iu tnode bash x/android/test/standin.sh "$address" > "$RUNNER_TEMP/tnode.key"
           chmod 600 "$RUNNER_TEMP/tnode.key"
+      - name: Start an emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; sleep 2; ls -l /dev/kvm
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd" PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          mkdir -p "$ANDROID_AVD_HOME"
+          (yes || true) | sdkmanager "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > /dev/null
+          echo no | avdmanager create avd -n t -k "system-images;android-34;google_apis;x86_64" -d pixel_6
+          nohup emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 120 adb wait-for-device || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
       - name: Build, and test the SSH part
         working-directory: android
         run: |
           export SSH_TEST=$(test/sshd.sh "$RUNNER_TEMP/sshd" 2297)
           ./gradlew --console=plain :app:assembleDebug :app:testDebugUnitTest
       - name: The app on an emulator
+        timeout-minutes: 12
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
-          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-          yes | sdkmanager "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > /dev/null || true
-          echo no | avdmanager create avd -n t -k "system-images;android-34;google_apis;x86_64" -d pixel_6
-          emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          timeout 200 adb shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
           mkdir -p "$RUNNER_TEMP/node" "$RUNNER_TEMP/pics"
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --silent --prefix "$RUNNER_TEMP/node" playwright@1.56.1
           export NODE_PATH="$RUNNER_TEMP/node/node_modules"
