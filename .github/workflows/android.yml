@@ -40,7 +40,9 @@ jobs:
           sudo useradd -m -s /bin/bash -G tty tnode
           sudo cp -r android/test tool /home/tnode/ && sudo mkdir -p /home/tnode/x/android && sudo mv /home/tnode/test /home/tnode/x/android/ && sudo mv /home/tnode/tool /home/tnode/x/
           sudo chown -R tnode: /home/tnode && sudo mkdir -p /run/sshd
-          sudo -iu tnode bash x/android/test/standin.sh TTestValidatorAddress > "$RUNNER_TEMP/tnode.key"
+          # any validator that makes blocks: the slot pages show public data
+          address=$(curl -fsS --retry 5 "https://api-testnet.iceroot.com/indexer/api/search/blocks?limit=1" | grep -oE 'tice1[a-z0-9]{50,}' | head -1)
+          sudo -iu tnode bash x/android/test/standin.sh "$address" > "$RUNNER_TEMP/tnode.key"
           chmod 600 "$RUNNER_TEMP/tnode.key"
       - name: The app on an emulator
         run: |
