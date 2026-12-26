@@ -142,7 +142,7 @@ async function openWatch(name = "") {
   if (!box.firstChild) {
     const f = document.createElement("iframe");
     f.title = "Slotwatch";
-    f.src = "../slotwatch/index.html?" + new URLSearchParams({ app: 1, own, ...(light ? { light } : {}) }) + (name ? "#" + encodeURIComponent(name) : "");
+    f.src = "../slotwatch/index.html?" + new URLSearchParams({ app: 1, ...(light ? { light } : {}) }) + "#" + encodeURIComponent(name) + (own.length ? "&own=" + own : "");
     box.append(f);
   } else watching()?.show(own, light, name);
   if (screen !== "slotwatch") watching()?.pause(true);

@@ -1,7 +1,7 @@
 """IceRoot Node Tool - what the tool does with its nodes, without a window: status, restarts, upgrades, key passphrases.
 
 Mixed into App (the Windows tool) and into Core (the Android app). The host class owns the settings and the threads:
-cfg, pool, pool_locks, pending, feed, feed_addr, node_last, node_old, node_problems, latest, installed, and the methods log(text,
+cfg, pool, pool_locks, pending, feed, feed_addr, node_last, node_old, node_problems, latest, installed, seats, and the methods log(text,
 tag), ui(fn, *args) (run in the window's thread), role(), _saved(fields), _current_node(), _got_status(...),
 _show_latest(), _home_events(), _my_address() and _say_result(good, title, text). Methods named _t_* run in a worker thread.
 """
@@ -91,6 +91,56 @@ class Flows:
 
     def _linked_forger(self):
         return next(iter(self._linked()[1]), None)
+
+    # ------------------------------------------------------------ your validators
+    def _more(self):
+        """Validators you track besides those of your forgers."""
+        return (self.cfg.get("validator") or {}).get("more") or []
+
+    def _own(self):
+        """Addresses of all your validators: of the forgers, of the validator page, and the tracked ones."""
+        found = [n.get("address") for n in self.cfg["nodes"] if watch.role(n) == "forger"]
+        found += [(self.cfg.get("validator") or {}).get("address"), *self._more()]
+        return list(dict.fromkeys(a for a in found if a and forger.ADDR_RE.fullmatch(a)))
+
+    own_seen = ()
+
+    def _look_own(self):
+        """Once a second: read the figures of a new validator at once. A forger's address arrives with its first status."""
+        own = self._own()
+        if own != self.own_seen:
+            self.own_seen = own
+            self.seats.wake.set()
+
+    def _track(self, who):
+        """Track one more validator, by name or address. ValueError says why not."""
+        who, all_ = who.strip().lower(), self.seats.snap.get("all")
+        if not all_:
+            raise ValueError("The list of validators is not here yet. Try again in a moment.")
+        address = next((a for a, x in all_.items() if who in (a, (x.get("name") or "").lower())), None)
+        if not address:
+            raise ValueError("No validator on the testnet has this name or address.")
+        if address in self._own():
+            raise ValueError("This validator is on the start screen already.")
+        self.cfg.setdefault("validator", {})["more"] = [*self._more(), address]
+        ops.save_config(self.cfg)
+        self.seats.wake.set()
+
+    def _untrack(self, address):
+        self.cfg["validator"]["more"] = [a for a in self._more() if a != address]
+        ops.save_config(self.cfg)
+
+    def _next_view(self, v):
+        """(slot view, name) of whichever of your validators comes next, with the places of all of them as "mines".
+        The name is empty with only one. v: the view to use when none has a slot in this round."""
+        snap, now, own = self.feed.snap, time.time(), self._own()
+        views = [(a, w) for a in own if (w := slots.view({**snap, "address": a}, now)) and w["mine"]]
+        if not views:
+            return v, ""
+        rank = {"now": 0, "before": 1, "after": 2}
+        who, first = min(views, key=lambda x: (rank[x[1]["state"]], x[1]["due"] if x[1]["state"] == "before" else -x[1]["due"]))
+        name = (self.seats.snap.get("all") or {}).get(who, {}).get("name") if len(own) > 1 else ""
+        return {**first, "mines": [w["mine"] for _a, w in views]}, name or ""
 
     # ------------------------------------------------------------ status
     def _t_status(self, fields, role=None):

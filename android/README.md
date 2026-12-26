@@ -34,7 +34,6 @@ Android accepts an update only when it is signed with the same key.
 | `app/src/main/python/core.py` | What the Windows tool's window does, for the phone: tasks, questions, the state for the screens |
 | `app/src/main/python/node_ssh.py`, `Ssh.kt` | SSH with [JSch](https://github.com/mwiede/jsch) and Bouncy Castle in the place of paramiko |
 | `app/src/main/assets/ui/` | The screens: plain HTML, CSS and JavaScript, all files in the app. Terminal: [xterm.js](https://xtermjs.org) (MIT, `xterm/LICENSE`); font: Saira (OFL, `../tool/fonts`) |
-| `app/src/main/python/node_seats.py` | Your validators on the start screen: rank, seat margin, record |
 | `../dashboard/` | The Slotwatch screen: the web dashboard itself, in a frame. Copied in by the build; `assets/ui/frame.css` leaves out what the app has already |
 | `MainActivity.kt`, `NodeService.kt`, `App.kt` | Web view, file dialogs, background checks, notifications, key store |
 
@@ -52,7 +51,6 @@ cd android
 | Test | What it covers |
 |---|---|
 | `SshTest.kt` | The SSH part against a real sshd: `SSH_TEST=$(test/sshd.sh /tmp/x 2297) ./gradlew :app:testDebugUnitTest` |
-| `test/test_seats.py` | The figures of your validators: `python -m unittest discover -s test` |
 | `test/ui.js` | Walks through the screens against stand-in servers (`test/standin.sh`), in a browser with `dev/serve.py` or in the app |
 | `test/device.sh` | The app on an emulator: `ui.js`, Android's file dialogs, a file each way with the Windows code, alerts in the background, an update |
 
