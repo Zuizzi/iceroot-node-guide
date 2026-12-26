@@ -20,7 +20,7 @@ Android accepts an update only when it is signed with the same key.
 
 - **Alerts** need a permanent notification: Android stops apps in the background without one. A sleeping phone can run a
   check some minutes late. Phones that stop background apps anyway need **Settings > Battery settings**.
-- A setup, an upgrade or a timed restart goes on with the screen off. If the phone dies in the middle, an upgrade still
+- A setup, an upgrade or a timed restart goes on with the screen off. If Android ends the app in the middle, an upgrade still
   finishes on the server, and a setup continues from its last step.
 - SSH keys and settings are in the app's private storage and are left out of Android's backups. **Export settings** is the backup.
 - Passwords of an unfinished setup are sealed with a key in the phone's key store. Other passwords are never stored.

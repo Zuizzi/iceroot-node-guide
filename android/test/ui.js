@@ -59,8 +59,8 @@ let p;
   // upgrade of both, from the forger's page
   await p.click('text=Check for upgrade');
   // GitHub's newest heartwood release, or the one given to dev/serve.py. GitHub answers a shared address only so often.
-  const got = await p.waitForFunction(() => /Upgrade available|HTTP Error (403|429)/.exec(document.querySelector('section:not([hidden]) [data-out]').textContent)?.[0]);
-  if (await got.jsonValue() !== 'Upgrade available') console.log('SKIPPED the upgrade: GitHub refuses more requests from this address');
+  const got = await p.waitForFunction(() => /Upgrade available|HTTP Error (403|429)|urlopen error/.exec(document.querySelector('section:not([hidden]) [data-out]').textContent)?.[0]);
+  if (await got.jsonValue() !== 'Upgrade available') console.log('SKIPPED the upgrade: GitHub did not answer');
   else {
     await p.waitForSelector('text=/Upgrade both to/');
     await p.click('text=/Upgrade both to/');

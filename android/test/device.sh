@@ -22,6 +22,8 @@ const { _android } = require("playwright");
 trap 'echo "FAILED at line $LINENO"; adb shell pidof $PKG || echo "the app is not running"; adb shell dumpsys activity exit-info $PKG | grep -E "timestamp|reason|description" | head -9; adb logcat -d -b events | grep $PKG | grep -E "am_(kill|proc_died|anr|crash|low)" | tail; adb logcat -d | grep -E "lowmemorykiller|ANR in|WebViewUpdate|ForegroundService" | tail -8 | cut -c1-220; adb logcat -d -b crash | cut -c1-200 | head -60; adb logcat -d | grep -iE " nodetool|python|chromium" | cut -c1-200 | tail -30' ERR
 
 adb root >/dev/null; adb wait-for-device
+# A new emulator's Play services restart themselves now and then, and Android ends every app that uses their fonts with them
+adb shell pm disable-user com.google.android.gms >/dev/null || true
 adb uninstall $PKG >/dev/null 2>&1 || true
 adb install "$APK"
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS

@@ -3,8 +3,6 @@ name: Android app
 # Builds the Android app and tests it: the SSH part against a real sshd, then the whole app on an emulator against
 # stand-in servers. The signed app for users is built by release-tool.yml.
 on:
-  push:
-    branches: ["claude/project-thread-vxzcyu"]
   pull_request:
     paths: ["android/**", "tool/**", ".github/workflows/android.yml"]
   workflow_dispatch:
@@ -20,7 +18,6 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3] } }     # temporary
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -66,20 +63,7 @@ jobs:
         timeout-minutes: 12
         run: |
           timeout 200 adb shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
-          mkdir -p "$RUNNER_TEMP/node" "$RUNNER_TEMP/pics"
+          mkdir -p "$RUNNER_TEMP/node"
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --silent --prefix "$RUNNER_TEMP/node" playwright@1.56.1
           export NODE_PATH="$RUNNER_TEMP/node/node_modules"
-          android/test/device.sh "$PWD/android/app/build/outputs/apk/debug/app-debug.apk" tnode "$RUNNER_TEMP/tnode.key" "$RUNNER_TEMP/pics"
-      - name: temporary pictures
-        if: always()
-        run: |
-          pip install -q pillow
-          python - "$RUNNER_TEMP/pics" <<'P'
-          import sys, base64, io, pathlib
-          from PIL import Image
-          for f in ("home", "relay", "terminal", "settings"):
-              p = pathlib.Path(sys.argv[1]) / (f + ".png")
-              if p.exists():
-                  i = Image.open(p).convert("RGB"); i = i.resize((360, i.height * 360 // i.width)); b = io.BytesIO(); i.save(b, "JPEG", quality=60)
-                  print("PIC", f, base64.b64encode(b.getvalue()).decode())
-          P
+          android/test/device.sh "$PWD/android/app/build/outputs/apk/debug/app-debug.apk" tnode "$RUNNER_TEMP/tnode.key"
