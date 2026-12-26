@@ -23,7 +23,7 @@ let p;
   p.setDefaultTimeout(device ? 30000 : 12000);
   const errors = [];
   p.on('pageerror', e => errors.push(e.message));
-  p.on('console', m => m.type() === 'error' && errors.push(m.text()));
+  p.on('console', m => m.type() === 'error' && errors.push(`${m.text()} ${m.location().url}`));
   const pic = async name => pics && (phone ?? p).screenshot({ path: `${pics}/${name}.png` });
   const yes = async () => { await p.waitForSelector('dialog[open] [data-yes]'); const t = await p.textContent('dialog'); await p.click('dialog [data-yes]'); return t; };
   const out = (text, ms = 30000) => p.waitForFunction(t => [...document.querySelectorAll('section:not([hidden]) [data-out]')].some(o => o.textContent.includes(t)), text, { timeout: ms });

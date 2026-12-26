@@ -82,8 +82,11 @@ class Upgrade(unittest.TestCase):
         db.parent.mkdir(parents=True)
         db.write_text("")
         for old, shown in (("v0.2.0-testnet.1", True), ("v0.2.1-testnet.1", False), ("v0.2.2-testnet.1", False)):
-            (self.home / "bin/heartwood").write_text(
+            hw = self.home / "bin/heartwood"
+            hw.unlink()     # the last run may still be ending, and a running file can not be written to
+            hw.write_text(
                 HEARTWOOD.replace("\n", f'\n[ "$1" = version ] && {{ echo "release: {old}"; exit; }}\n', 1))
+            hw.chmod(0o755)
             rc, lines, _ = self.upgrade()
             self.assertEqual(rc, 0, lines)
             self.assertEqual(any("indexer" in s for s in lines), shown, old)

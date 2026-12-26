@@ -48,7 +48,7 @@ jobs:
       - name: Tests of the node code
         run: |
           pip install -q -r tool/requirements.txt
-          cd tool && python -m unittest discover -s tests 2>&1 | tail -5
+          cd tool && python -m unittest discover -s tests
       - name: Stand-in servers
         run: |
           sudo useradd -m -s /bin/bash -G tty tnode

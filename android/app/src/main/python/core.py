@@ -81,8 +81,9 @@ class Core(Flows):
         os.environ["APPDATA"] = str(folder)
         self.host = host
         self.version = str(host.version())
-        draft.seal = lambda secrets: str(host.seal(json.dumps(secrets)))
-        draft.unseal = lambda text: json.loads(str(host.unseal(text)))
+        # When the key store refuses, the draft is kept without its secrets (OSError is what node_draft expects)
+        draft.seal = lambda secrets: str(self._key_store(host.seal, json.dumps(secrets)))
+        draft.unseal = lambda text: json.loads(str(self._key_store(host.unseal, text)))
         self.cfg = watch.migrate(ops.load_config())
         self.cfg.setdefault("theme", "system")
         self.cfg.setdefault("countdown", False)
@@ -954,6 +955,13 @@ class Core(Flows):
         if not self.engine and not self.draft_step and before != {k: self.form.get(k) for k in before}:
             self._name_steps()
         self._save_draft()
+
+    @staticmethod
+    def _key_store(fn, text):
+        try:
+            return fn(text)
+        except Exception as e:      # any Java exception
+            raise OSError(f"the phone's key store: {e}") from e
 
     def _save_draft(self):
         if self.form.get("host") or self.form.get("user") or self.draft_step or any(self.secrets.values()):

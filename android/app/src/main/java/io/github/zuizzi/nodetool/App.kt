@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
@@ -92,8 +93,15 @@ class Host(private val app: App) {
         }.generateKey()
     }
 
+    private fun sealer() = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+
     fun seal(text: String): String {
-        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+        val c = try {
+            sealer()
+        } catch (e: GeneralSecurityException) {   // Android can drop a key ("permanently invalidated"): go on with a new one
+            KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry("setup-draft")
+            sealer()
+        }
         return Base64.encodeToString(c.iv + c.doFinal(text.toByteArray()), Base64.NO_WRAP)
     }
 
