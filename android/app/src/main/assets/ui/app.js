@@ -2,7 +2,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
-const TABS = { home: "Nodes", validator: "Validator", settings: "Settings" };
+const TABS = { home: "Home", slotwatch: "Slotwatch", validator: "Validator", settings: "Settings" };
 
 // ---------------------------------------------------------------- Android, or the stand-in of dev/serve.py
 const waiting = new Map();
@@ -17,7 +17,7 @@ const native = (name, ...a) => window.Native ? Native[name](...a) : (window.stub
 // ---------------------------------------------------------------- where we are
 let screen = "home", trail = [], S = {}, outAt = 0, term = null, history = null, days = 1, timer = 0, busyLoop = false;
 
-function go(to, keep = true) {
+function go(to, keep = true, name = "") {
   if (to === screen) return;
   if (TABS[to]) trail = to === "home" ? [] : ["home"];
   else if (keep) trail.push(screen);
@@ -25,6 +25,8 @@ function go(to, keep = true) {
   outAt = -1;
   for (const s of document.querySelectorAll("main>section")) s.hidden = s.id !== to;
   document.body.classList.toggle("term", to === "terminal");
+  document.body.classList.toggle("watch", to === "slotwatch");
+  if (to === "slotwatch") openWatch(name); else watching()?.pause(true);
   scrollTo(0, 0);
   header();
   tick();
@@ -33,11 +35,12 @@ function go(to, keep = true) {
 window.back = () => {
   if ($("ask").open) { $("ask").querySelector("[data-no]")?.click(); return true; }
   if (screen === "terminal") closeTerm();
+  if (screen === "slotwatch" && watching()?.back()) return true;
   if (!trail.length) return false;
   go(trail.pop(), false);
   return true;
 };
-const titles = { home: "IceRoot Node Tool", add: "Add a node that runs", validator: "Validator", settings: "Settings", text: "What's new" };
+const titles = { home: "IceRoot Node Tool", slotwatch: "Slotwatch", add: "Add a node that runs", validator: "Validator", settings: "Settings", text: "What's new" };
 function header() {
   const t = screen === "node" ? S.node?.name ?? "" : screen === "setup" ? `Set up a ${S.setup?.role ?? "node"}` :
     screen === "terminal" ? term?.title ?? "Terminal" : titles[screen];
@@ -106,26 +109,45 @@ function words(slot) {
 function strip(v) {
   if (!v) return "";
   return `<div class="strip" role="img" aria-label="Slots of round ${v.round}">` +
-    v.cells.map((c, i) => `<i class="${c}${v.mine === i + 1 ? " mine" : ""}"></i>`).join("") + "</div>";
+    v.cells.map((c, i) => `<i class="${c}${(v.mines ?? [v.mine]).includes(i + 1) ? " mine" : ""}"></i>`).join("") + "</div>";
 }
 const NAMES = { height: "Height", peers: "Peers", disk: "Disk", block: "Last block", missed: "Missed slots", earned: "Earned today", link: "Relay link" };
 const busyLine = () => S.busy || S.setup_running ? `<div class="busy">${esc(S.setup_running ? "Setting up a node" : S.busy)}</div>` : "";
 
+const OWN = { rank: "Rank", margin: "Votes ahead", short: "Votes short", slot: "Slot this round", missed: "Missed slots", earned: "Earned today", filled: "Slots filled" };
+
 function drawHome() {
   const none = !S.cards.length;
-  put("h-hero", none ? `<p class="m" style="margin-top:10px">Set up and look after a heartwood testnet relay and forger, each on its own VPS.</p>`
+  put("h-own", none && !S.own.length ? "" : `<h2>${S.own.length === 1 ? "Your validator" : "Your validators"}</h2>` + S.own.map(o =>
+    `<button class="card" data-watch="${esc(o.name)}"><div class="t"><b>${esc(o.name)}</b><span class="${o.color}">${esc(o.word)}</span></div>${facts(o.facts, OWN)}${o.note ? `<div class="s note ${o.ncolor}">${esc(o.note)}</div>` : ""}</button>`).join("") +
+    `<div class="row" style="margin-top:12px">${btn("Track another validator", "track")}</div>` + (none ? "" : "<h2>Your nodes</h2>"));
+  put("h-hero", none && !S.own.length ? `<p class="m" style="margin-top:10px">Set up and look after a heartwood testnet relay and forger, each on its own VPS.</p>`
     : words(S.slot) + strip(S.slot.view));
   put("h-cards", busyLine() + (S.update ? `<div class="panel"><h3>Version ${esc(S.update)} is available</h3><p>You have ${esc(S.version)}.</p><button class="b go" data-go="settings">Open updates</button></div>` : "") +
-    (none ? "" : `<p class="${S.overall[1]}" style="margin-top:14px">${esc(S.overall[0])}</p>`) +
+    (none ? "" : `<p class="${S.overall[1]}" >${esc(S.overall[0])}</p>`) +
     S.cards.map(c => `<button class="card" data-open="${esc(c.name)}"><div class="t"><b>${c.role === "relay" ? "Relay" : "Forger"}</b><span class="${c.color}">${esc(c.word)}</span></div>
       <div class="m s">${esc(c.name)}</div>${facts(c.facts, NAMES)}
       <div class="up">${c.bar.map(b => `<i class="${b === null ? "" : b ? "y" : "n"}"></i>`).join("")}</div><div class="s ${c.ncolor}">${esc(c.note)}</div></button>`).join(""));
   put("h-events", (none ? "" : `<h2>What happened</h2><ul class="list">` + (S.events.map(([t, x, c]) => `<li><span class="k">${esc(t)}</span><span class="${c}">${esc(x)}</span></li>`).join("") ||
     `<li class="m">Nothing yet. Alerts, upgrades, restarts and missed slots will be listed here.</li>`) + "</ul>") +
     `<h2>${none ? "Start" : "Add a node"}</h2><div class="row">${none ? `<button class="b go" style="flex-basis:100%" data-pick="settings">Import settings from the Windows tool</button>` : ""}
-      <button class="b" data-go="add">Add one that runs</button><button class="b" data-setup="relay">Set up a relay</button><button class="b" data-setup="forger">Set up a forger</button></div>` +
+      <button class="b" data-go="add">Add one that runs</button><button class="b" data-setup="relay">Set up a relay</button><button class="b" data-setup="forger">Set up a forger</button>${none && !S.own.length ? btn("Track a validator", "track") : ""}</div>` +
     (none || S.alerts ? "" : `<div class="panel"><h3>Alerts are off</h3><p>The app can check your nodes in the background and tell you when one stops.</p><button class="b" data-go="settings">Open alerts</button></div>`));
 }
+
+// ---------------------------------------------------------------- Slotwatch: the web dashboard (dashboard/), in a frame of its own
+const watching = () => $("slotwatch").firstChild?.contentWindow?.slotwatch;
+async function openWatch(name = "") {
+  const box = $("slotwatch"), { own } = await ask("slotwatch"), light = document.documentElement.dataset.theme === "light";
+  if (!box.firstChild) {
+    const f = document.createElement("iframe");
+    f.title = "Slotwatch";
+    f.src = "../slotwatch/index.html?" + new URLSearchParams({ app: 1, own, ...(light ? { light } : {}) }) + (name ? "#" + encodeURIComponent(name) : "");
+    box.append(f);
+  } else watching()?.show(own, light, name);
+  if (screen !== "slotwatch") watching()?.pause(true);
+}
+window.openLink = url => native("open", url);
 
 // ---------------------------------------------------------------- a node
 function ring(slot) {
@@ -322,6 +344,7 @@ function drawSettings() {
     check(`Also when the relay falls behind (more than ${s.behind_blocks} blocks)`, a.behind, 'data-a="behind"') + check(`Also when the disk is ${a.disk_pct}% full`, a.disk, 'data-a="disk"') +
     check("Also when a new heartwood release is out", a.release, 'data-a="release"') +
     (s.nodes.length ? `<h2>Watched nodes</h2>` + s.nodes.map(([n, r, on]) => check(`${r === "relay" ? "Relay" : "Forger"} <span class="m">${esc(n)}</span>`, on, `data-wn="${esc(n)}"`)).join("") : "") +
+    (s.more.length ? `<h2>Tracked validators</h2><p class="m s">Besides those of your forgers.</p>` + s.more.map(([a, n]) => `<div class="row" style="margin-top:8px">${btn(`Stop tracking ${n.length > 30 ? n.slice(0, 12) + "..." : n}`, "untrack", { address: a })}</div>`).join("") : "") +
     `<h2>Slot countdown</h2>` + check("Show the time to my slot in a lasting notification<br><small class='m'>Reads the round about every 8 seconds, so it uses more battery and data.</small>", s.countdown, 'data-a="countdown"') +
     `<div class="row" style="margin-top:8px"><button class="b" data-native="battery">Battery settings</button><button class="b" data-native="notifications">Notification settings</button></div>
     <p class="hint">Some phones stop background apps to save battery. Allow this app to run without limits there, or alerts can be late.</p>
@@ -330,7 +353,7 @@ function drawSettings() {
     <h2>SSH key of this app</h2>` + (s.key ? `<div class="box"><pre id="pub">${esc(s.key)}</pre></div><div class="row"><button class="b" data-copy="pub">Copy public key</button></div>` : `<p class="m s">Made at the first login or setup.</p><div class="row" style="margin-top:8px">${btn("Make the key now", "make_key")}</div>`) +
     `<h2>Theme</h2><div class="seg" style="margin-top:4px">${["system", "light", "dark"].map(t => `<button class="b" data-theme-to="${t}" aria-pressed="${t === s.theme}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}</div>
     <h2>Version ${esc(S.version)}</h2><p class="m s">${esc(S.update_text)}</p><div class="row" style="margin-top:8px">${S.update ? btn(`Update to ${S.update}`, "update", {}, "go") : btn("Check for updates", "update_check")}<button class="b" data-news>What's new</button></div>
-    <div style="margin-top:14px">${[["Slotwatch dashboard", "https://zuizzi.github.io/iceroot-node-guide/dashboard/"], ["Official testnet node guide", "https://docs.iceroot.com/network/run-a-testnet-node/"], ["Web guide", "https://zuizzi.github.io/iceroot-node-guide/"]].map(([t, u]) => `<button class="link" style="display:block" data-url="${u}">${t}</button>`).join("")}</div>
+    <div style="margin-top:14px">${[["Slotwatch in the browser", "https://zuizzi.github.io/iceroot-node-guide/dashboard/"], ["Official testnet node guide", "https://docs.iceroot.com/network/run-a-testnet-node/"], ["Web guide", "https://zuizzi.github.io/iceroot-node-guide/"]].map(([t, u]) => `<button class="link" style="display:block" data-url="${u}">${t}</button>`).join("")}</div>
     <p class="s m" style="margin-top:12px">Unofficial community tool by Zuizzi, not affiliated with or endorsed by IceRoot. Use at your own risk.</p>`);
 }
 
@@ -427,6 +450,7 @@ document.addEventListener("click", async e => {
   if (d.back !== undefined) window.back();
   else if (d.go) { if (d.go === "add") drawAdd(); go(d.go); }
   else if (d.open) openNode(d.open);
+  else if (d.watch) go("slotwatch", true, d.watch);
   else if (d.setup) openSetup(d.setup);
   else if (d.start !== undefined) { clearTimeout(formTimer); const f = typed; typed = {}; run("setup_start", { fields: f }); }
   else if (d.call) run(d.call, JSON.parse(d.args));

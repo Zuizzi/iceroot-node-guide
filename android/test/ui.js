@@ -23,7 +23,7 @@ let p;
   p.setDefaultTimeout(device ? 30000 : 12000);
   const errors = [];
   p.on('pageerror', e => errors.push(e.message));
-  p.on('console', m => m.type() === 'error' && errors.push(`${m.text()} ${m.location().url}`));
+  p.on('console', m => m.type() === 'error' && !m.location().url.startsWith('https://api-testnet.') && errors.push(`${m.text()} ${m.location().url}`));
   const pic = async name => pics && (phone ?? p).screenshot({ path: `${pics}/${name}.png` });
   const yes = async () => { await p.waitForSelector('dialog[open] [data-yes]'); const t = await p.textContent('dialog'); await p.click('dialog [data-yes]'); return t; };
   const out = (text, ms = 30000) => p.waitForFunction(t => [...document.querySelectorAll('section:not([hidden]) [data-out]')].some(o => o.textContent.includes(t)), text, { timeout: ms });
@@ -39,7 +39,7 @@ let p;
   // two nodes that run
   for (const [port, role] of [[2299, 'relay'], [2298, 'forger']]) {
     await tab('home');
-    await p.waitForSelector(role === 'relay' ? '[data-pick=settings]' : '.card');
+    await p.waitForSelector(role === 'relay' ? '[data-pick=settings]' : '#h-cards .card');
     await p.click('[data-go=add]');
     await p.fill('#a-host', host); await p.fill('#a-port', String(port)); await p.fill('#a-user', user);
     await p.selectOption('#a-role', role);
@@ -78,9 +78,30 @@ let p;
   await p.waitForFunction(() => { const x = term.x.buffer.active; let t = ''; for (let i = 0; i < x.length; i++) t += x.getLine(i).translateToString(true) + '\n'; return t.includes('\n42x\n') && t.includes(`\n${term.x.rows} ${term.x.cols}\n`); });
   await pic('terminal');
   await p.click('[data-back]');
+  // the forger's validator on the start screen, and one more; both in Slotwatch (live testnet data)
+  await tab('home');
+  await p.waitForFunction(() => /Rank\d+.*Slot this round.*Missed slots\d+/.test(document.querySelector('#h-own .card')?.textContent), null, { timeout: 45000 });
+  const mine = await p.textContent('#h-own .card b'), other = await p.evaluate(m => ask('state').then(s => s.own.length === 1 && m), mine);
+  assert.strictEqual(other, mine);
+  await p.click('[data-call=track]'); await p.fill('dialog input', 'no such validator'); await p.click('dialog [data-yes]');
+  assert.match(await (await p.waitForSelector('dialog .err:not([hidden])')).textContent(), /No validator/); await p.click('dialog [data-no]');
+  await tab('slotwatch');
+  const sw = await (await p.waitForSelector('#slotwatch iframe')).contentFrame();
+  await sw.waitForFunction(() => /^[\d,]+$/.test(document.querySelector('#sHeight')?.textContent), null, { timeout: 45000 });
+  const more = await sw.evaluate(m => [...S.vals.values()].find(v => v.name !== m).name, mine);
+  await pic('slotwatch');
+  await tab('home'); await p.click('[data-call=track]'); await p.fill('dialog input', more); await p.click('dialog [data-yes]');
+  await p.waitForFunction(() => document.querySelectorAll('#h-own .card').length === 2);
+  assert.strictEqual(await sw.evaluate(() => S.paused), true);
+  await p.click('#h-own .card >> nth=1');
+  await sw.waitForFunction(n => document.querySelector('#dlg[open] h2')?.textContent === n, more);
+  assert.strictEqual(await sw.evaluate(() => S.tracked.size >= 2 && !S.paused), true);
+  assert.deepStrictEqual(await p.evaluate(() => [back(), screen]), [true, 'home']);
+  await tab('settings'); await p.click('text=/Stop tracking/'); await tab('home');
+  await p.waitForFunction(() => document.querySelectorAll('#h-own .card').length === 1);
   // the relay
   await tab('home'); await p.waitForSelector('.card'); await p.waitForTimeout(1500); await pic('home');
-  await p.click('.card >> nth=0'); await p.waitForSelector('.chart'); await pic('relay');
+  await p.click('#h-cards .card >> nth=0'); await p.waitForSelector('.chart'); await pic('relay');
   assert.match(await p.textContent('#n-head'), /41,250/);
   await p.click('[data-call=health]'); await out('finished (exit');
   await p.waitForFunction(() => !document.querySelector('.busy'));
@@ -104,7 +125,7 @@ let p;
   await p.fill('dialog input', 'a long password'); await p.click('dialog [data-yes]');
   await p.waitForSelector('dialog >> text=/New forger/'); await pic('import'); await p.click('dialog [data-yes]');
   await p.waitForSelector('dialog >> text=/1 node added, 1 updated/'); await yes();
-  await p.waitForFunction(() => document.querySelectorAll('.card').length === 2);
+  await p.waitForFunction(() => document.querySelectorAll('#h-cards .card').length === 2);
   // setup: the form is kept, a wrong login is said plainly
   await p.click('[data-setup=relay]'); await p.fill('[data-f=host]', host); await p.fill('[data-f=port]', '2299'); await p.fill('[data-f=user]', 'node');
   await p.fill('[data-f=rootpw]', 'x'); await p.fill('[data-f=pw1]', 'password1'); await p.fill('[data-f=pw2]', 'password2');

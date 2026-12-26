@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.4.0
+
+- Android: the start screen shows your validators, one or more: seat, rank, votes ahead of the first one without a seat, the
+  slot of this round, missed slots, slots filled in 30 days, ROOT earned, and the next seat check. It says so when today's
+  votes would cost a validator its seat, or win one.
+- Android: the validators of your forgers are there by themselves. **Track another validator** adds any other one by name or
+  address, also without a node in the app. With several, the countdown shows whichever comes next.
+- Android: Slotwatch is a screen of the app: the live round, the seat race, all delegates, finality and the network. A touch
+  on one of your validators opens its details there.
+- Export / import carries the tracked validators along. The Windows tool is otherwise unchanged.
+
 ## 2.3.0
 
 - New: IceRoot Node Tool for Android (8 or later). It does on the phone what this tool does on the PC: set up a relay or a

@@ -1,0 +1,25 @@
+/* The web dashboard (dashboard/) as the Slotwatch screen of the app: what the app has itself is left out. */
+@font-face{font-family:Saira;src:url(fonts/Saira-Regular.ttf);font-weight:400 500}
+@font-face{font-family:Saira;src:url(fonts/Saira-Bold.ttf);font-weight:600 700}
+.app .top h1,.app .what,.app #alerts,.app #wall,.app footer,.app .trk.alt{display:none}
+.app .top{align-items:center;padding:12px 18px 10px}
+.app body:has(#stage[hidden]) .top{display:none}
+.app .conn{order:1}
+.app .tools{order:2;width:auto;margin-left:auto}
+.app .tools button{min-height:44px}
+.app body{--pad:18px;display:flex;flex-direction:column;min-height:100vh}
+.app .tabbar{order:-1}
+.app .views a{padding:12px 0 11px}
+.app main{flex:1}
+.app dialog{padding:20px}
+.app dialog dl{grid-template-columns:1fr 1fr}
+.app .tabs button,.app .nm,.app .star{min-height:44px}
+.app .tabs{flex:1 1 100%}
+.app .tabs button{flex:1;padding:7px 4px}
+:root.light{
+  color-scheme:light;
+  --deep:#e8f3f7;--slab:#fbfeff;--line:#c3dae4;--ink:#062536;--mute:#456474;--made:#3b8fb7;--final:#0b4966;--forge:#b36b00;--miss:#c9412a;
+}
+.light tr.now td{background:#fbeccb}
+.light dialog{background:#fbfeff;color:#062536}
+.light .trk{background:#062536;color:#eaf6fa}

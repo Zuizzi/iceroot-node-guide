@@ -24,6 +24,7 @@ import node_slots as slots
 import node_sync as sync
 import node_update as upd
 import node_rewards as rewards
+import node_seats as seats
 import node_validator as valid
 import node_watch as watch
 from node_flows import Flows, hm
@@ -115,8 +116,10 @@ class Core(Flows):
         self.setup_note, self.form, self.secrets, self.steps = "", {}, {}, []
         self.visible, self.working, self.checked = False, None, 0
         self.feed_addr = ""
-        self.feed = slots.Feed(lambda: self.feed_addr, lambda: self._feed_wanted(), cache=ops.app_dir() / "slot-days.json",
-                               ledger=lambda a: rewards.Ledger(a, path=ops.app_dir() / "rewards.json"))
+        api = seats.one_at_a_time(slots.ask)
+        self.feed = slots.Feed(lambda: self.feed_addr, lambda: self._feed_wanted(), ask=api, cache=ops.app_dir() / "slot-days.json",
+                               ledger=lambda a: rewards.Ledger(a, api, ops.app_dir() / "rewards.json"))
+        self.seats = seats.Seats(self._own, lambda: self.visible, self.feed, ops.app_dir(), api)
         self.watcher = watch.Watcher(lambda: self.cfg, self._notify, self._watch_status, on_validator=self._v_watch_result)
         self.check_lock = threading.Lock()
         self._sync_watch()
@@ -124,6 +127,7 @@ class Core(Flows):
 
     def start(self):
         self.feed.start()
+        self.seats.start()
         threading.Thread(target=self._ticks, daemon=True).start()
         self._thread(self._look_for_updates)
 
@@ -159,7 +163,18 @@ class Core(Flows):
         if n and watch.role(n) == "relay":
             n = self._linked_forger()
         n = n or next((x for x in self.cfg["nodes"] if watch.role(x) == "forger"), None)
-        return (n or {}).get("address") or self.cfg["validator"].get("address") or ""
+        # a tracked validator only without any forger: for a forger it would give the wrong moment for a restart
+        return (n or {}).get("address") or self.cfg["validator"].get("address") or ("" if n else next(iter(self._more()), ""))
+
+    def _more(self):
+        """Validators you track besides those of your forgers."""
+        return self.cfg["validator"].get("more") or []
+
+    def _own(self):
+        """Addresses of all your validators: of the forgers, of the validator page, and the tracked ones."""
+        found = [n.get("address") for n in self.cfg["nodes"] if watch.role(n) == "forger"]
+        found += [self.cfg["validator"].get("address"), *self._more()]
+        return list(dict.fromkeys(a for a in found if a and forger.ADDR_RE.fullmatch(a)))
 
     def _got_status(self, fields, role, d):
         n = self._saved(fields)
@@ -308,6 +323,7 @@ class Core(Flows):
         self.visible = bool(on)
         if on:
             self.feed.wake.set()
+            self.seats.wake.set()
             if time.time() - self.checked > 60:
                 self.checked = time.time()
                 self._thread(self.background_check, True)
@@ -380,7 +396,7 @@ class Core(Flows):
              "update": self.tool_rel["version"] if self.tool_rel else "", "update_text": self.update_text,
              "setup_running": self.setup_running}
         if screen == "home":
-            s.update(slot=self._slot_json(v), **self._home())
+            s.update(**self._home(v))
         elif screen == "node" and self._current_node():
             s.update(slot=self._slot_json(v), node=self._node_page(v), out=self.out.since(out))
         elif screen == "setup":
@@ -399,10 +415,26 @@ class Core(Flows):
         ts, d = self.node_last.get(name, (None, None))
         return (self.node_old.get(name) if ts is None else d) or {}
 
-    def _home(self):
+    def _home_slot(self, v):
+        """The countdown to whichever of your validators comes next, and all their slots in the strip."""
+        snap, now, own = self.feed.snap, time.time(), self._own()
+        views = [(a, w) for a in own if (w := slots.view({**snap, "address": a}, now)) and w["mine"]]
+        if not views:
+            return self._slot_json(v)
+        rank = {"now": 0, "before": 1, "after": 2}
+        who, first = min(views, key=lambda x: (rank[x[1]["state"]], x[1]["due"] if x[1]["state"] == "before" else -x[1]["due"]))
+        out = self._slot_json(first)
+        if len(own) > 1:
+            name = (self.seats.snap.get("all") or {}).get(who, {}).get("name")
+            a, b, color, line = out["words"]
+            out["words"] = a, b, color, f"{name}: {line}" if name else line
+        out["view"]["mines"] = [w["mine"] for _a, w in views]
+        return out
+
+    def _home(self, v):
+        own, now = self._own(), time.time()
         nodes = sorted(self.cfg["nodes"], key=lambda n: (watch.role(n) != "relay", watch.node_name(n)))
         cards, states = [], [self._node_state(n) for n in nodes]
-        now = time.time()
         for n, (word, color, why) in zip(nodes, states):
             name = watch.node_name(n)
             d, rows = self._last(name), watch.load(n, now - 86400)
@@ -417,13 +449,17 @@ class Core(Flows):
                 note, ncol = f"Up in {sm['uptime']:.1f}% of {sm['checks']} checks in the last 24 hours", "mute"
             else:
                 note, ncol = "" if self.cfg["alerts"].get("enabled") and n.get("watch") else "Turn on Alerts to record uptime", "mute"
+            facts = self._relay_facts(d) if watch.role(n) == "relay" else self._forger_facts(d, n)
+            if n.get("address") in own:     # its validator's card has these
+                facts = {k: x for k, x in facts.items() if k not in ("missed", "earned")}
             cards.append({"name": name, "role": watch.role(n), "word": word, "color": color, "note": note, "ncolor": ncol,
-                          "facts": self._relay_facts(d) if watch.role(n) == "relay" else self._forger_facts(d, n), "bar": bar})
+                          "facts": facts, "bar": bar})
         bad = sum(s[1] == "brick" for s in states)
         text = (f"{bad} of {len(nodes)} nodes need a look." if bad else
                 "Checking your nodes..." if any(s[0] in ("Not checked yet", "Checking...") for s in states) else
                 "Everything is running." if nodes and all(s[1] == "ok" for s in states) else "")
-        return {"cards": cards, "overall": [text, "brick" if bad else "mute"], "events": self._happened(),
+        return {"slot": self._home_slot(v), "own": [seats.card(a, self.feed.snap, self.seats.snap, now) for a in own],
+                "cards": cards, "overall": [text, "brick" if bad else "mute"], "events": self._happened(),
                 "alerts": bool(self.cfg["alerts"].get("enabled"))}
 
     def _node_page(self, v):
@@ -464,6 +500,32 @@ class Core(Flows):
         return {"text": f"{len(s['missed'])} missed of {sum(s['counts']) + len(s['missed']):,}", "rows": rows, "blocks": [
             [time.strftime("%H:%M:%S", time.localtime(t)), f"{r:,}", f"{h:,}", "Final" if h <= s.get("final", 0) else "Made"]
             for t, r, h in s["own"][:5]]}
+
+    # ------------------------------------------------------------ tracked validators
+    def api_track(self, who=None):
+        if who is None:
+            return self._confirm("Track a validator", "The validators of your forgers are tracked by themselves. Add another "
+                                 "one here to see it on the start screen.", "Track", "track", fields=[("who", "Name or address", "text")])
+        who, all_ = who.strip().lower(), self.seats.snap.get("all")
+        if not all_:
+            raise Stop("The list of validators is not here yet. Try again in a moment.")
+        address = next((a for a, x in all_.items() if who in (a, (x.get("name") or "").lower())), None)
+        if not address:
+            raise Stop("No validator on the testnet has this name or address.")
+        if address in self._own():
+            raise Stop("This validator is on the start screen already.")
+        self.cfg["validator"]["more"] = [*self._more(), address]
+        ops.save_config(self.cfg)
+        self.seats.wake.set()
+        return {"go": "home"}
+
+    def api_untrack(self, address):
+        self.cfg["validator"]["more"] = [a for a in self._more() if a != address]
+        ops.save_config(self.cfg)
+
+    def api_slotwatch(self):
+        """What the Slotwatch screen marks."""
+        return {"own": self._own()}
 
     # ------------------------------------------------------------ nodes
     def api_open(self, name):
@@ -1228,7 +1290,8 @@ class Core(Flows):
         return {"alerts": {k: al.get(k) for k in ("enabled", "interval", "behind", "disk", "release", "disk_pct")},
                 "behind_blocks": watch.BEHIND_BLOCKS, "countdown": bool(self.cfg.get("countdown")), "theme": self.cfg["theme"],
                 "key": pub.read_text().strip() if pub.exists() else "",
-                "nodes": [[watch.node_name(n), watch.role(n), bool(n.get("watch"))] for n in self.cfg["nodes"]]}
+                "nodes": [[watch.node_name(n), watch.role(n), bool(n.get("watch"))] for n in self.cfg["nodes"]],
+                "more": [[a, (self.seats.snap.get("all") or {}).get(a, {}).get("name") or a] for a in self._more()]}
 
     def api_alerts(self, **values):
         al = self.cfg["alerts"]

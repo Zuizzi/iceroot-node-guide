@@ -59,6 +59,18 @@ val shared = tasks.register<Sync>("sharedPython") {
     doLast { check(destinationDir.list()!!.size == 13) { "A shared file is missing in ../tool" } }
 }
 
+// The Slotwatch screen is the web dashboard itself (../dashboard), with the app's fonts and frame.css for Google's fonts.
+val slotwatch = tasks.register<Sync>("slotwatchAssets") {
+    from(rootProject.file("../dashboard")) { include("index.html", "app.js", "more.js", "style.css") }
+    filesMatching("index.html") {
+        filter { if ("rel=\"preconnect\"" in it) null else if ("googleapis.com/css" in it) "<link rel=\"stylesheet\" href=\"../ui/frame.css\">" else it }
+    }
+    into(layout.buildDirectory.dir("slotwatch/slotwatch"))
+    doLast { check("frame.css" in destinationDir.resolve("index.html").readText()) { "dashboard/index.html loads its font in another way" } }
+}
+android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("slotwatch"))
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach { dependsOn(slotwatch) }
+
 chaquopy {
     defaultConfig { version = "3.12" }
     sourceSets.getByName("main") { srcDir(layout.buildDirectory.dir("shared-python")) }

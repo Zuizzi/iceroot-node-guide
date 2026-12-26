@@ -130,3 +130,9 @@ body.term #terminal{flex:1;display:flex;flex-direction:column;background:#041b28
 #keys{display:flex;overflow-x:auto;background:var(--panel)}
 #keys button{flex:1 0 auto;min-width:44px;min-height:44px;border:0;background:none;padding:0 10px}
 #keys button[aria-pressed=true]{background:var(--accent);color:var(--onaccent)}
+
+.card .note{margin-top:12px}
+body.watch{height:100vh;height:100dvh}
+body.watch main{max-width:none;padding:0;display:flex}
+body.watch #slotwatch{flex:1;display:flex;margin-bottom:calc(56px + env(safe-area-inset-bottom))}
+#slotwatch iframe{flex:1;width:100%;border:0;background:var(--bg)}

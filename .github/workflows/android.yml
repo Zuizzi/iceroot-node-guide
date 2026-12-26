@@ -4,7 +4,7 @@ name: Android app
 # stand-in servers. The signed app for users is built by release-tool.yml.
 on:
   pull_request:
-    paths: ["android/**", "tool/**", ".github/workflows/android.yml"]
+    paths: ["android/**", "tool/**", "dashboard/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 permissions:
@@ -48,6 +48,7 @@ jobs:
       - name: Tests of the node code
         run: |
           pip install -q -r tool/requirements.txt
+          python -m unittest discover -s android/test
           cd tool && python -m unittest discover -s tests
       - name: Stand-in servers
         run: |
