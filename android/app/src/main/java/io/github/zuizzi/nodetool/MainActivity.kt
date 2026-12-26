@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
         // passwords are typed here: no screenshots in the list of recent apps
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         else window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)     // for test/device.sh
         web = WebView(this)
         web.setBackgroundColor(0xFF062536.toInt())
         setContentView(web)
