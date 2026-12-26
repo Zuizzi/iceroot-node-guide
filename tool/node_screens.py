@@ -333,9 +333,9 @@ class Screens:
             ("Export settings without SSH keys...", lambda: self.export_settings(False), True), None,
             ("Import settings...", self.import_settings, True))))
         self.b_sync.pack(side="right")
-        ttk.Button(top, text="Alerts", command=self.open_alerts).pack(side="right", padx=(0, self.px(8)))
-        ttk.Button(top, text="Validator", command=lambda: self.show("validator")).pack(side="right", padx=self.px(8))
-        ttk.Button(top, text="Slotwatch", command=self.open_slotwatch).pack(side="right")
+        ttk.Button(top, text="Alerts", width=-7, command=self.open_alerts).pack(side="right", padx=(0, self.px(8)))
+        ttk.Button(top, text="Validator", width=-7, command=lambda: self.show("validator")).pack(side="right", padx=self.px(8))
+        ttk.Button(top, text="Slotwatch", width=-7, command=self.open_slotwatch).pack(side="right")
         self.l_overall.pack(side="left", padx=self.px(16), pady=(self.px(6), 0))     # last: it gives way, not a button
 
         # first use: two tiles instead of the round and the nodes
