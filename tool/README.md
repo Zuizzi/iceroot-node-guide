@@ -232,7 +232,7 @@ upgraded and syncs, then the forger is upgraded and started. One that is already
 
 It runs on its own on the server, so a lost connection does not stop it halfway: the tool connects again and follows
 it. `--restart` is not used, because since v0.2.1 it also starts stopped forgers. An indexer on the same server is left
-alone; v0.2.1 needs its index rebuilt ([official guide](https://docs.iceroot.com/network/upgrade-to-0-2-1/)).
+alone; coming from a release before v0.2.1, its index must be rebuilt ([official guide](https://docs.iceroot.com/network/upgrade-to-0-2-1/)).
 
 With **Back up database** ticked, the tool stops everything (`heartwood stop all`), copies the database to
 `~/heartwood-db-backup-<date>.tar.gz`, runs `heartwood update ... --no-restart`, and starts the relay again

@@ -77,6 +77,17 @@ class Upgrade(unittest.TestCase):
         self.assertIn("--to v0.2.1-testnet.1 --yes --restart-relay --sync-timeout 30m", calls)
         self.assertNotIn("--restart ", calls)
 
+    def test_the_indexer_note_is_for_releases_before_0_2_1(self):
+        db = self.home / ".local/share/x/testnet/indexer/index.sqlite"
+        db.parent.mkdir(parents=True)
+        db.write_text("")
+        for old, shown in (("v0.2.0-testnet.1", True), ("v0.2.1-testnet.1", False), ("v0.2.2-testnet.1", False)):
+            (self.home / "bin/heartwood").write_text(
+                HEARTWOOD.replace("\n", f'\n[ "$1" = version ] && {{ echo "release: {old}"; exit; }}\n', 1))
+            rc, lines, _ = self.upgrade()
+            self.assertEqual(rc, 0, lines)
+            self.assertEqual(any("indexer" in s for s in lines), shown, old)
+
     def test_goes_on_when_the_connection_drops(self):
         rc, lines, calls = self.upgrade(drops=2, slow=2)
         self.assertEqual(rc, 0, lines)

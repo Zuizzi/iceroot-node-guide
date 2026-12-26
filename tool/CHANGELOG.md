@@ -8,6 +8,8 @@
 - New: **Export / import** on the start screen, in both apps. One encrypted file carries your nodes, their SSH keys and
   trusted server keys, the validator page and the alert rules to another PC or phone. An import adds and updates; it never
   removes a node and never replaces a key.
+- Ready for heartwood v0.2.2-testnet.1. Checked against that release: setup and upgrade commands. It needs no index rebuild,
+  so the note about an indexer no longer shows when you come from v0.2.1.
 
 ## 2.2.4
 

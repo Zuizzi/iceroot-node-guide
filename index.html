@@ -215,7 +215,7 @@ timedatectl show -p NTPSynchronized --value</code></pre></div>
 <div class="note expect"><b>Expect</b><ul><li><code>x86_64</code></li><li>4+ CPUs, about 8 GB RAM, about 250 GB disk</li><li><code>yes</code> on the last line (if <code>no</code>, wait a minute and run it again)</li></ul></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
 <section class="pane" id="step-5" data-i="5" data-track="relay"><p class="kicker">Step 5 of 13</p><h2>Download and verify the release</h2>
 <div class="cmd" data-id="s5c1"><div class="cmdbar"><span>Command 1 of 2</span><button type="button" class="copy">Copy</button></div><pre><code>mkdir -p ~/heartwood-dl &amp;&amp; cd ~/heartwood-dl
-VER=v0.2.1-testnet.1
+VER=v0.2.2-testnet.1
 BASE=https://github.com/iceroot-network/heartwood-core/releases/download/$VER
 FILE=heartwood-$VER-x86_64-unknown-linux-gnu.tar.gz
 curl -fLO "$BASE/$FILE"
@@ -237,7 +237,7 @@ install -m 755 heartwood ~/.local/bin/heartwood
 echo 'export PATH="$HOME/.local/bin:$PATH"' &gt;&gt; ~/.bashrc
 export PATH="$HOME/.local/bin:$PATH"
 heartwood version --verbose</code></pre></div>
-<div class="note expect"><b>Expect</b><ul><li><code>release: v0.2.1-testnet.1</code> (or the newer release you downloaded) and <code>features: none</code> in the version output</li><li>builds that list <code>devnet</code>, <code>difftest</code> or <code>malicious</code> are not for this network</li></ul></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
+<div class="note expect"><b>Expect</b><ul><li><code>release: v0.2.2-testnet.1</code> (or the newer release you downloaded) and <code>features: none</code> in the version output</li><li>builds that list <code>devnet</code>, <code>difftest</code> or <code>malicious</code> are not for this network</li></ul></div><div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
 <section class="pane" id="step-7" data-i="7" data-track="relay"><p class="kicker">Step 7 of 13</p><h2>Configuration, join bundle and seed peers</h2>
 <div class="cmd" data-id="s7c1"><div class="cmdbar"><span>Command 1 of 2</span><button type="button" class="copy">Copy</button></div><pre><code>heartwood config publish --network testnet
 chmod 700 ~/.config/heartwood ~/.config/heartwood/testnet
@@ -429,7 +429,7 @@ heartwood doctor --network testnet --check version.floor --check version.install
 <div class="note expect"><b>Expect</b><ul><li><code>release:</code> shows the new version</li><li>the health check ends with <code>RESULT: healthy</code></li><li>both doctor checks read <code>PASS</code> (the relay needs about a minute after its start)</li></ul></div>
 <div class="note warn"><b>Use --restart-relay, not --restart</b><p>From <code>v0.2.1-testnet.1</code> on, <code>--restart</code> also starts forgers that were stopped. If you moved your forger to another server and its old service is still here, that would start a second forger with the same key. <code>--restart-relay</code> restarts the relay and only a forger that is running.</p></div>
 <p>If the update prints <code>left stopped:</code>, wait until the relay is in sync, then run the forger start command it prints.</p>
-<p><strong>Running an indexer too?</strong> This guide does not set one up. <code>v0.2.1-testnet.1</code> needs its index rebuilt: stop it before the update and follow the <a href="https://docs.iceroot.com/network/upgrade-to-0-2-1/">official upgrade guide</a> before you delete anything.</p>
+<p><strong>Running an indexer too?</strong> This guide does not set one up. Coming from a release before <code>v0.2.1-testnet.1</code>, its index must be rebuilt (<code>v0.2.2-testnet.1</code> itself needs no rebuild): stop it before the update and follow the <a href="https://docs.iceroot.com/network/upgrade-to-0-2-1/">official upgrade guide</a> before you delete anything.</p>
 <p>It checks the release signature, stops a forger first if you run one, swaps the binary, starts the relay, waits for its sync, starts the forger last, and puts the previous binary back if the relay does not start.</p>
 <p>If the announcement says the store layout changes, back up the database first:</p>
 <div class="cmd" data-id="s13c6"><div class="cmdbar"><span>Command 8 of 11</span><button type="button" class="copy">Copy</button></div><pre><code>heartwood stop all --network testnet
@@ -439,7 +439,7 @@ heartwood start all --network testnet</code></pre></div>
 <p>Undo the last update: <code>heartwood update --network testnet --rollback</code></p>
 <p><strong>Still on <code>v0.1.0-testnet.2</code> or older?</strong> That version cannot update itself. Upgrade by hand once:</p>
 <div class="cmd" data-id="s13c7"><div class="cmdbar"><span>Command 9 of 11</span><button type="button" class="copy">Copy</button></div><pre><code>mkdir -p ~/heartwood-dl &amp;&amp; cd ~/heartwood-dl
-VER=v0.2.1-testnet.1
+VER=v0.2.2-testnet.1
 BASE=https://github.com/iceroot-network/heartwood-core/releases/download/$VER
 FILE=heartwood-$VER-x86_64-unknown-linux-gnu.tar.gz
 for f in "$FILE" SHA256SUMS SHA256SUMS.asc signing-key.asc; do curl -fLO "$BASE/$f"; done

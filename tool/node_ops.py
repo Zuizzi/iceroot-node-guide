@@ -301,6 +301,7 @@ start_roles() {
 [ "$FORGER_ON" = 1 ] && echo ">> Forger running on this host: it is stopped first and started after the relay's sync"
 
 __PASS_CHECK__
+OLD="$(heartwood version --verbose 2>/dev/null | sed -n 's/^release: *//p' || true)"
 if heartwood update --help >/dev/null 2>&1; then
 __ASIDE__
   # testnet.3 and later: signed update with automatic rollback, built into heartwood
@@ -315,8 +316,8 @@ __ASIDE__
     __UPDATE__ || { RC=$?; show_journal; restore_aside; exit $RC; }
   fi
   heartwood version --verbose || true
-  if ls "$HOME"/.local/share/*/testnet/indexer/index.sqlite >/dev/null 2>&1; then
-    echo "!! This server also has an indexer. This tool does not manage it, and since v0.2.1 its index must be rebuilt:"
+  if [ "$(printf '%s\n' "$OLD" v0.2.1 | sort -V | head -n 1)" != v0.2.1 ] && ls "$HOME"/.local/share/*/testnet/indexer/index.sqlite >/dev/null 2>&1; then
+    echo "!! This server also has an indexer. This tool does not manage it. Its index must be rebuilt when it comes from a release before v0.2.1:"
     echo "!! https://docs.iceroot.com/network/upgrade-to-0-2-1/ (read it before you delete anything)"
   fi
   echo ">> Upgrade to $VER done. Undo: heartwood update --network testnet --rollback"
