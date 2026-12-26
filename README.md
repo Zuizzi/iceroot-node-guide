@@ -10,6 +10,7 @@ Run an IceRoot heartwood **testnet relay** and the **forger** of your validator,
 |---|---|
 | **Web guide** | https://zuizzi.github.io/iceroot-node-guide/ (enter your username and VPS IP once, then copy each command in order) |
 | **Windows tool** | https://zuizzi.github.io/iceroot-node-guide/tool/ ([installer](https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Setup.exe), Python included): **Set up a relay node** and **Set up a forger node** turn fresh VPSs into a verified relay and its forger (WireGuard link, wallet key files copied, first block with `--never-signed` handled); every deployed node gets its own page with status, alerts in the tray, verified upgrades and more. Everything runs on your own computer. |
+| **Android app** | [IceRoot-Node-Tool.apk](https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool.apk) for Android 8 and later: the same setup, status, upgrades, terminal and alerts on the phone. Settings move between both apps as one encrypted file ([more](android/README.md)) |
 | **Live dashboard** | https://zuizzi.github.io/iceroot-node-guide/dashboard/ (Slotwatch: the current forging round, missed slots, finality, the race for the last seats, ROOT paid and burned, delegate tracking with alerts, and replay, straight from the public testnet API) |
 
 ## What the guide covers
@@ -35,8 +36,10 @@ block, and forger monitoring with the two-host upgrade order.
 |---|---|
 | `index.html` | The web guide (single self-contained page) |
 | `tool/` | Windows tool: source, [README](tool/README.md), [CHANGELOG](tool/CHANGELOG.md) and its web page (`tool/index.html`) |
+| `android/` | Android app: Kotlin and a web view around the tool's own Python node code, [README](android/README.md) |
 | `dashboard/` | Slotwatch, the live testnet dashboard. Static files, no build step: `app.js` follows the chain and draws the rings, `more.js` adds the panels, replay, sound and alerts. Add `?demo` to the address for a simulated network; API addresses are in `CONFIG` in `app.js` |
-| `.github/workflows/release-tool.yml` | When the tool's `VERSION` changes: builds the Windows program and installer on GitHub's Windows runner (self-tested), the portable zip and the Python zip, and publishes release `v<VERSION>` |
+| `.github/workflows/release-tool.yml` | When the tool's `VERSION` changes: builds the Windows program and installer on GitHub's Windows runner (self-tested), the portable zip, the Python zip and the signed Android app, and publishes release `v<VERSION>` |
+| `.github/workflows/android.yml` | Builds and tests the Android app for every pull request: a real SSH server, then the whole app on an emulator |
 
 ## Releasing a new tool version
 

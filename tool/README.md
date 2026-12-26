@@ -13,6 +13,8 @@ The start screen shows:
 **Set up a node** starts the setup of a relay or a forger, or adds a node that already runs. **Validator** opens the
 sync proof, the Discord application, seat and rank.
 
+There is also an [Android app](../android/README.md) that does the same on a phone.
+
 ## Set up a forger node
 
 You need a deployed, synced relay, a validator registered in the Desktop Wallet, the wallet's
@@ -141,6 +143,23 @@ The validator account key always stays in the IceRoot Desktop Wallet; the tool n
 Checks only run while the tool runs on your PC. The tool talks to your own servers over SSH, to GitHub to look for
 new releases, and to the public testnet API (api-testnet.iceroot.com) for the slots. That API sees your PC's
 address and your validator address, which is public on the chain.
+
+## Export and import settings
+
+**Export / import** on the start screen moves your settings between PCs and phones as one file
+(`iceroot-settings-<date>.iceroot`). The Windows tool and the Android app read each other's files.
+
+- **In the file**: your nodes, the SSH keys that open them, the trusted server keys, the validator page and the alert rules.
+- **Not in the file**: passwords, an unfinished setup, history, and what belongs to one device (alerts on or off, tray,
+  start with Windows, theme).
+- It is encrypted (AES-256-GCM, key from your password with scrypt). You choose the password at the export, at least 10
+  characters, and need it for the import; it is not stored. **Whoever has the file and the password can log in to your
+  servers**, so delete the file after the import. A file from **Export settings without SSH keys** opens nothing: the other
+  device then needs **Set up key login** for each node.
+- Before an import the tool shows what it would add and update. An import never removes a node and never replaces an SSH key
+  or a trusted server key. A node you removed on one device has to be removed on the other one too.
+- It is not a live sync: export again after you add or change a node.
+- With alerts on in both apps, both check the nodes and both tell you.
 
 ## Slots: countdown and safe restarts
 

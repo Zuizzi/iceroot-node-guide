@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.3.0
+
+- New: IceRoot Node Tool for Android (8 or later). It does on the phone what this tool does on the PC: set up a relay or a
+  forger, status, slot countdown, restarts and upgrades at a safe moment, logs, terminal, the validator page and alerts.
+  Both apps run the same node code.
+- New: **Export / import** on the start screen, in both apps. One encrypted file carries your nodes, their SSH keys and
+  trusted server keys, the validator page and the alert rules to another PC or phone. An import adds and updates; it never
+  removes a node and never replaces a key.
+
 ## 2.2.4
 
 - Upgrade on a relay's page now upgrades the relay and its forger together, the same as on the forger's page. Before, it
