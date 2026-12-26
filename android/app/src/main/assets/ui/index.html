@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>IceRoot Node Tool</title>
+<link rel="stylesheet" href="xterm/xterm.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top"></header>
+<main>
+  <section id="home">
+    <div id="h-hero"></div>
+    <div id="h-cards"></div>
+    <div id="h-events"></div>
+  </section>
+  <section id="node" hidden>
+    <div id="n-head"></div>
+    <div id="n-chart"></div>
+    <div id="n-guard"></div>
+    <div id="n-acts"></div>
+    <div id="n-out" class="out" data-out></div>
+    <div id="n-body"></div>
+    <div id="n-server"></div>
+  </section>
+  <section id="add" hidden></section>
+  <section id="setup" hidden>
+    <div id="s-form"></div>
+    <div id="s-go"></div>
+    <div id="s-steps"></div>
+    <div id="s-out" class="out tall" data-out></div>
+  </section>
+  <section id="validator" hidden>
+    <div id="v-form"></div>
+    <div id="v-watch"></div>
+    <div id="v-acts"></div>
+    <div id="v-out" class="out" data-out></div>
+    <div id="v-text"></div>
+    <div id="v-steps"></div>
+  </section>
+  <section id="settings" hidden></section>
+  <section id="text" hidden><pre id="t-text"></pre></section>
+  <section id="terminal" hidden><div id="term"></div><div id="keys"></div></section>
+</main>
+<nav id="tabs"></nav>
+<dialog id="ask"></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="xterm/xterm.js"></script>
+<script src="xterm/addon-fit.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

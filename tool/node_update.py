@@ -10,6 +10,7 @@ from pathlib import Path
 
 REPO = "Zuizzi/iceroot-node-guide"
 SETUP = "IceRoot-Node-Tool-Setup.exe"
+APK = "IceRoot-Node-Tool.apk"       # the Android app
 SUMS = "SHA256SUMS.txt"
 PAGE = "https://zuizzi.github.io/iceroot-node-guide/tool/"
 UA = {"User-Agent": "IceRootNodeTool"}
@@ -76,17 +77,17 @@ def parse_sums(text):
     return out
 
 
-def fetch_installer(rel, progress=None, opener=urllib.request.urlopen):
-    """Download Setup.exe of a release to a temp folder and verify it against the release's SHA256SUMS.txt."""
+def fetch_installer(rel, progress=None, opener=urllib.request.urlopen, name=SETUP):
+    """Download name (Setup.exe) of a release to a temp folder and verify it against the release's SHA256SUMS.txt."""
     a = rel["assets"]
-    if SETUP not in a or SUMS not in a:
+    if name not in a or SUMS not in a:
         raise RuntimeError("This release has no installer checksum; download it from the tool page instead.")
     d = Path(tempfile.mkdtemp(prefix="iceroot-update-"))
     sums_path = download(a[SUMS], d / SUMS, opener=opener)
-    want = parse_sums(sums_path.read_text("utf-8", "replace")).get(SETUP)
+    want = parse_sums(sums_path.read_text("utf-8", "replace")).get(name)
     if not want:
         raise RuntimeError("The checksum file does not list the installer.")
-    setup = download(a[SETUP], d / f"IceRoot-Node-Tool-Setup-{rel['version']}.exe", progress, opener)
+    setup = download(a[name], d / name.replace(".", f"-{rel['version']}.", 1), progress, opener)
     got = sha256(setup)
     if got != want:
         setup.unlink(missing_ok=True)

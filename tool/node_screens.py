@@ -2,7 +2,6 @@
 
 Mixed into App (iceroot_node_tool.pyw), which owns the connection, the tasks and the settings.
 """
-import json
 import math
 import sys
 import time
@@ -13,9 +12,9 @@ from tkinter import messagebox, ttk
 
 import node_forger as forger
 import node_ops as ops
-import node_rewards as rewards
 import node_slots as slots
 import node_watch as watch
+from node_flows import hm
 from node_theme import C, FONT, MONO
 
 try:  # smooth ring; without pillow it is drawn on the canvas
@@ -26,17 +25,6 @@ except Exception:  # noqa: BLE001
 RANGES = (("24 hours", 86400), ("7 days", 7 * 86400), ("30 days", 30 * 86400))
 CELL = {"made": ("made", "made"), "now": ("final", "final"), "missed": (None, "miss"), "late": (None, "slot"),
         "todo": (None, "todo")}
-
-
-def hm(ts):
-    return time.strftime("%H:%M", time.localtime(ts))
-
-
-def when(ts):
-    """Time today, 'Yesterday', or the day."""
-    days = (time.mktime(time.localtime()[:3] + (12, 0, 0, 0, 0, -1))
-            - time.mktime(time.localtime(ts)[:3] + (12, 0, 0, 0, 0, -1))) / 86400
-    return hm(ts) if days < .5 else "Yesterday" if days < 1.5 else time.strftime("%d.%m.", time.localtime(ts))
 
 
 def label(parent, text="", size=10, bold=False, color="ink", bg=None, **kw):
@@ -313,31 +301,6 @@ class Screens:
             self._show_earned()
             self._render_deployed()
 
-    def _slot_words(self, v):
-        """(big text before the number, number, color, line under it)"""
-        if v is None:
-            err = self.feed.snap.get("error")
-            return ("Slot times not available", "", "ink", "The public testnet API does not answer.") if err else \
-                ("Reading the round...", "", "ink", "")
-        rnd = f"Round {v['round']:,}, slot {v['pos']} of {v['seats']}"
-        if not self.feed_addr:
-            return rnd, "", "ink", "Add your forger to see your own slot here."
-        st = v["state"]
-        if st == "before":
-            return "Your slot in", slots.clock_text(v["left"]), "slot", f"{rnd}. Yours is {v['mine']}, due at {hm(v['due'])}:{time.strftime('%S', time.localtime(v['due']))}."
-        if st == "now":
-            return "Your slot is", "now", "slot", rnd + "."
-        if st == "after":
-            left = f"The next round starts in {slots.clock_text(v['round_left'])}."
-            if v["block"]:
-                return "Your block is made", "", "ink", f"Block {v['block']:,}. {left}"
-            if v["missed"]:
-                return "You missed your slot", "", "miss", f"Slot {v['mine']} of round {v['round']:,} has no block. {left}"
-            return "Your slot is over", "", "ink", "Its block is not on the chain yet."
-        if st == "noseat":
-            return "No slot this round", "", "ink", f"{rnd}. Your validator is not among the {v['seats']} seats."
-        return "New round", "", "ink", rnd + ". Reading the new order..."
-
     # ------------------------------------------------------------ start screen
     def _build_home(self, H):
         self.home_scroll = sc = Scroll(H)
@@ -355,7 +318,12 @@ class Screens:
             ("Add a node that already runs", lambda: self.open_node(None), True))))
         self.b_new.pack(side="right")
         ttk.Button(top, text="Mini window", command=self.toggle_mini).pack(side="right", padx=self.px(8))
-        ttk.Button(top, text="Alerts", command=self.open_alerts).pack(side="right")
+        self.b_sync = ttk.Button(top, text="Export / import", command=lambda: self._menu(self.b_sync, (
+            ("Export settings...", lambda: self.export_settings(True), True),
+            ("Export settings without SSH keys...", lambda: self.export_settings(False), True), None,
+            ("Import settings...", self.import_settings, True))))
+        self.b_sync.pack(side="right")
+        ttk.Button(top, text="Alerts", command=self.open_alerts).pack(side="right", padx=(0, self.px(8)))
         ttk.Button(top, text="Validator", command=lambda: self.show("validator")).pack(side="right", padx=self.px(8))
 
         # first use: two tiles instead of the round and the nodes
@@ -378,6 +346,7 @@ class Screens:
             wrap_to_width(label(t, text, 11, color="mute")).pack(fill="x", pady=(self.px(6), self.px(16)))
             ttk.Button(t, text=go, style="Accent.TButton", command=cmd).pack(anchor="w")
         self._link(f, "Add a node that already runs", lambda: self.open_node(None), 11).pack(anchor="w", pady=(self.px(16), 0))
+        self._link(f, "Import settings from another PC or the Android app", self.import_settings, 11).pack(anchor="w", pady=(self.px(6), 0))
 
         self.home_main = m = tk.Frame(B, bg=C["bg"])
         hero = tk.Frame(m, bg=C["bg"])
@@ -433,31 +402,6 @@ class Screens:
         put(self.h_words[2], line)
         self.h_strip.draw(v)
 
-    def _node_state(self, n):
-        """(word, color, problem text) for a saved node."""
-        name = watch.node_name(n)
-        pr = self.node_problems.get(name)
-        ts, d = self.node_last.get(name, (None, None))
-        if pr:
-            k = next(iter(pr))
-            return watch.TITLES.get(k, "Problem"), "brick", pr[k]
-        if ts is None:
-            return "Checking..." if name in self.node_old else "Not checked yet", "mute", ""
-        if d is None:
-            return "Not reachable", "brick", "The last connection failed."
-        if d.get("active") != "active":
-            return "Stopped", "brick", ""
-        if d.get("starting"):
-            return "Starting", "warn", ""
-        if watch.role(n) == "relay":
-            return ("Synced", "ok", "") if d.get("synced") else ("Syncing", "warn", "")
-        st = forger.signing_state(d)[0]
-        if st == "first":
-            return "Waiting for its first block", "warn", ""
-        if st == "missing":
-            return "No signing record", "brick", forger.signing_state(d)[1]
-        return "Running", "ok", ""
-
     def _render_deployed(self):
         """Panels for the saved nodes on the start screen."""
         box = getattr(self, "deployed", None)
@@ -484,9 +428,9 @@ class Screens:
             d = (self.node_old.get(name) if ts is None else d) or {}
             put(l_word, word, col)
             if watch.role(n) == "relay":
-                self._fill_relay(f, d)
+                self._fill(f, self._relay_facts(d))
             else:
-                self._fill_forger(f, d, n)
+                self._fill(f, self._forger_facts(d, n))
             bar.rows = rows = watch.load(n, time.time() - 86400)
             now = (len(rows), rows[-1]["ts"] if rows else 0, C["bg"])
             if now != bar.key:
@@ -547,60 +491,18 @@ class Screens:
             cv.create_rectangle(X(a["ts"]), 0, max(X(end), X(a["ts"]) + 2), h, outline="",
                                 fill=C["made"] if a["active"] else C["miss"])
 
-    def _fill_relay(self, f, d):
-        h, nh = d.get("height"), watch._num(d.get("netheight"))
-        gap = nh - h if isinstance(h, int) and nh else None
-        put(f["height"][0], f"{h:,}" if isinstance(h, int) else "-")
-        put(f["height"][1], "" if h is None else "wrong chain" if d.get("genesis_ok") is False or d.get("chain_ok") is False
-            else f"{gap} behind the network" if gap and gap > 3 else "level with the network" if d.get("synced") else "syncing",
-            "brick" if d.get("genesis_ok") is False or d.get("chain_ok") is False else "mute")
-        ok, total = watch.peers_split(d.get("peers"))
-        put(f["peers"][0], f"{ok} of {total}" if total != "" else "-")
-        put(f["peers"][1], "responsive" if total != "" else "no recent peer check" if d else "")
-        self._fill_disk(f, d)
-
-    def _fill_disk(self, f, d):
-        disk = watch._num(d.get("disk"))
-        put(f["disk"][0], f"{disk}%" if disk is not None else "-", "warn" if (disk or 0) >= 85 else "ink")
-        put(f["disk"][1], "reboot needed" if d.get("reboot") == "yes" else "RAM " + d["mem"] if d.get("mem") else "",
-            "warn" if d.get("reboot") == "yes" else "mute")
-
-    def _fill_forger(self, f, d, n):
-        s = self.feed.snap
-        mine = s.get("address") and s.get("address") == n.get("address")
-        own = s.get("own") if mine else None
-        if own:
-            put(f["block"][0], f"{own[0][2]:,}")
-            put(f["block"][1], f"made {when(own[0][0])}" if when(own[0][0]) != hm(own[0][0]) else f"made at {hm(own[0][0])}")
-        else:
-            put(f["block"][0], "-")
-            put(f["block"][1], f"{d['forged']} in the log in 24 hours" if d.get("forged") else "none yet" if d else "")
-        missed = [t for t in s.get("missed", []) if t > time.time() - 86400] if mine and s.get("missed") is not None else None
-        put(f["missed"][0], "-" if missed is None else str(len(missed)), "miss" if missed else "ink")
-        put(f["missed"][1], "last 24 hours" if missed is not None else "")
-        sums = s.get("earned") if mine else None
-        put(f["earned"][0], rewards.text(sums["today"]) if sums else "-")
-        put(f["earned"][1], f"{rewards.text(sums['total'])} in all" if sums else "")
-        lk = d.get("link")
-        put(f["link"][0], lk.capitalize() if lk else "-", "brick" if lk == "down" else "ink")
-        put(f["link"][1], "private, WireGuard" if n.get("link", "wireguard") == "wireguard" else "public address")
+    def _fill(self, f, facts):
+        """Write facts (from node_flows) into the labels f."""
+        for k, (value, sub, color, subcolor) in facts.items():
+            if k in f:
+                put(f[k][0], value, color)
+                put(f[k][1], sub, subcolor)
 
     def _home_events(self):
         box = getattr(self, "h_events", None)
         if box is None or not box.winfo_exists():
             return
-        s = self.feed.snap if getattr(self, "feed", None) else {}
-        ev = [(e["ts"], e["title"] + (f": {e['text']}" if e["text"] else "") + f"  ({e['node']})",
-               {"bad": "brick", "ok": "ink"}.get(e["level"], "ink")) for e in watch.last_events(8)]
-        if s.get("own"):
-            t, _r, h = s["own"][0]
-            ev.append((t, f"Forger made block {h:,}", "ink"))
-        for a, _b, ms in slots.by_day(s.get("missed") or [], time.time()):
-            if ms:
-                ev.append((ms[-1], f"{len(ms)} slot{'s' if len(ms) > 1 else ''} missed" +
-                           (f" between {hm(ms[0])} and {hm(ms[-1])}" if len(ms) > 1 else f" at {hm(ms[0])}"), "miss"))
-        ev = sorted(ev, reverse=True)[:6]
-        key = tuple((when(t), x, c) for t, x, c in ev)
+        key = self._happened()
         if key == getattr(self, "_ev_key", None) and box.winfo_children():
             return
         self._ev_key = key
@@ -612,7 +514,7 @@ class Screens:
             r.pack(fill="x", pady=self.px(4))
             label(r, t, 10, color="mute", width=10).pack(side="left", anchor="n")
             wrap_to_width(label(r, x, 10, color=c)).pack(side="left", fill="x", expand=True)
-        if not ev:
+        if not key:
             label(box, "Nothing yet. Alerts, upgrades, restarts and missed slots will be listed here.", 10,
                   color="mute").pack(anchor="w")
 
@@ -884,15 +786,6 @@ class Screens:
         self.cfg["backup_db"] = self.v_backup.get()
         ops.save_config(self.cfg)
 
-    def _can_upgrade(self):
-        """This node, or one linked to it (they are upgraded together), runs an older release than the newest."""
-        if not self.latest:
-            return False
-        rn, fns = self._linked()
-        known = [self.installed] + [ops.installed_version(self.node_last.get(watch.node_name(n), (0, None))[1])
-                                    for n in ([rn, *fns] if fns else [])]
-        return any(v and ops.is_newer(self.latest["version"], v) for v in known)
-
     def _upgrade_click(self, run):
         if self._can_upgrade():
             run()
@@ -953,54 +846,16 @@ class Screens:
         self._show_alert_stat()
 
     # ------------------------------------------------------------ status of the open node
-    def _load_last(self):
-        try:
-            old = json.loads((ops.app_dir() / "last.json").read_text("utf-8"))
-            return {k: v for k, v in old.items() if isinstance(v, dict)}
-        except (OSError, ValueError, AttributeError):
-            return {}
-
-    def _keep(self, n, d):
-        """Remember a node's answer (None: not reachable) for the start screen."""
-        name = watch.node_name(n)
-        self.node_last[name] = (time.time(), d)
-        if not d:
-            return
-        self.node_old[name] = {k: v for k, v in d.items() if k not in ("api", "lastlog", "refuse")}
-        try:
-            (ops.app_dir() / "last.json").write_text(json.dumps(self.node_old), "utf-8")
-        except (OSError, TypeError):
-            pass
-        addr = d.get("validator")
-        if watch.role(n) == "forger" and addr and n.get("address") != addr:
-            n["address"] = addr
-            ops.save_config(self.cfg)
-
     def _show_status(self, d):
         self.last_status = d
         h = d.get("height")
         put(self.r_height, f"{h:,}" if isinstance(h, int) else "-")
-        act = d.get("active") or "unknown"
-        gap = (watch._num(d.get("netheight")) or 0) - (h or 0)
-        if act != "active":
-            text, col = f"Relay service: {act}", "brick"
-        elif d.get("starting"):
-            text, col = "The relay is starting...", "warn"
-        elif not d.get("api_ok"):
-            text, col = "The relay runs but its API does not answer", "brick"
-        elif d.get("genesis_ok") is False or d.get("chain_ok") is False:
-            text, col = "Wrong chain: check genesis and chain ID", "brick"
-        elif d.get("stage") == "upgrade_required":
-            text, col = "Stopped at a network upgrade: upgrade heartwood", "brick"
-        elif d.get("synced"):
-            text, col = "Synced, level with the network", "ok"
-        else:
-            text, col = "Syncing" + (f", {gap:,} blocks to go" if gap > 0 else ""), "warn"
+        text, col = self._relay_words(d)
         put(self.r_sync, text, col)
         ok, total = watch.peers_split(d.get("peers"))
         put(self.rstat["peers"][0], f"{ok} of {total}" if total != "" else "-", "brick" if ok == 0 else "ink")
         put(self.rstat["peers"][1], "responsive" if total != "" else "no recent peer check")
-        self._fill_disk(self.rstat, d)
+        self._fill(self.rstat, {"disk": self._disk_fact(d)})
         n = self._current_node()
         if n and d.get("reboot") != "yes":
             days = watch.disk_forecast(watch.load(n))
@@ -1010,11 +865,6 @@ class Screens:
         self._show_alert_stat()
         self._draw_chart()
         self._refresh_buttons()
-
-    CHECKS = {"relay": ("Relay is synced", "Relay is not synced"), "link": ("Relay link is up", "Relay link is down"),
-              "forger": ("Forger is running", "Forger is not running"),
-              "record": ("Signing record is written", "Forger refuses to sign"),
-              "seat": ("Validator has a seat", "Validator has no seat")}
 
     def _check(self, k, ok, text, act=None):
         """One line of 'Can it sign?'. ok: True, False, 'wait' or None (not known)."""
@@ -1032,35 +882,9 @@ class Screens:
     def _show_fstatus(self, d):
         self.last_fstatus = d
         n = self._current_node()
-        lk = d.get("link")
-        self._check("link", None if not lk else lk == "up", (d.get("relays") or "").strip("[]").replace('"', ""))
-        act = d.get("active") or "unknown"
-        since = (d.get("since") or "").split()
-        text = (f"since {since[1][8:]}.{since[1][5:7]}. {since[2][:5]}" if len(since) >= 3 else act) + \
-            (f", {d['restarts']} restarts" if d.get("restarts") not in (None, "", "0") else "")
-        if act != "active":
-            text = act
-        elif d.get("ntp") and d["ntp"] != "yes":
-            text += ", clock not synchronized"
-        self._check("forger", act == "active", text)
-        st, why = forger.signing_state(d)
-        age = d.get("record_age")
-        ago = "" if age is None else f"{age // 60} min ago" if age < 7200 else f"{age // 3600} hours ago"
-        if d.get("refuse") and st == "ok":
-            self._check("record", False, "last refusal: " + d["refuse"][:60])
-        else:
-            self._check("record", {"ok": True, "first": "wait", "drop": "wait", "missing": False}[st],
-                        {"ok": ago, "first": "waiting for the first block", "drop": "written; --never-signed is still on",
-                         "missing": "no signing record"}[st],
-                        {"missing": ("Fix first start...", self.f_fix_first),
-                         "drop": ("Remove --never-signed", self.f_drop)}.get(st))
-        rel = next((x for x in self.cfg["nodes"] if watch.node_name(x) == (n or {}).get("relay")), None)
-        rd = self.node_last.get(watch.node_name(rel), (0, None))[1] if rel else None
-        if rd:
-            h = rd.get("height")
-            self._check("relay", bool(rd.get("synced")), f"height {h:,}" if isinstance(h, int) else "API not answering")
-        else:
-            self._check("relay", None, "not checked yet" if rel else "no saved relay")
+        acts = {"fix": ("Fix first start...", self.f_fix_first), "drop": ("Remove --never-signed", self.f_drop)}
+        for k, (ok, text, act) in self._sign_checks(d, n).items():
+            self._check(k, ok, text, acts.get(act))
         put(self.l_msub, (watch.node_name(n) if n else "not saved yet") + (f", version {self.installed}" if self.installed else "")
             + (", reboot needed" if d.get("reboot") == "yes" else ""))
         self._show_alert_stat()
@@ -1103,64 +927,20 @@ class Screens:
                 self.ring.draw(v, (top, big or (f"{v['pos']}" if v else "-"),
                                    f"Next round in {slots.clock_text(v['round_left'])}" if v else ""),
                                "miss" if col == "miss" else "ink")
-            if v is None or v["state"] == "wait" or not self.feed_addr:
-                self._check("seat", None, "no validator address yet" if not self.feed_addr else "reading the round")
-            elif v["state"] == "noseat":
-                self._check("seat", False, "not among the seats of this round")
-            else:
-                rk = self.feed.snap.get("ranks", {}).get(self.feed_addr)
-                self._check("seat", True, f"rank {rk} of {v['seats']}" if rk else "")
+            self._check("seat", *self._seat_check(v))
         self._guard(role, v)
 
     def _guard(self, role, v):
         title, text, wait, now = self.guards[role]
-        n = self._current_node()
-        linked = role == "forger" or (n and self._linked_forger())
-        p = self.pending
-        show_wait = False
-        if not linked:
-            put(title, "No forger uses this relay.")
-            put(text, "You can restart it at any time. It is offline for a few seconds.")
-        elif p and n and p["node"] == watch.node_name(n):
-            put(title, f"{p['label']} is waiting for a safe moment.")
-            put(text, f"It starts by itself while the tool is open. {self._wait_words(v, p['needs'])}")
-            wait.config(text="Cancel")
-            show_wait = True
-        elif v is None:
-            failed = self.feed.snap.get("error")
-            put(title, "Slot times are not available." if failed else "Reading the round...")
-            put(text, "The public testnet API does not answer. A good moment for a restart is right after one of your blocks."
-                if failed else "One moment, then you see whether a restart is safe.")
-        elif v["state"] == "noseat":
-            put(title, "Safe to restart.")
-            put(text, "Your validator has no slot this round." if self.feed_addr else
-                "The tool does not know your validator address yet. Open the forger once.")
-        elif slots.safe(v, slots.RESTART_NEEDS):
-            put(title, "Safe to restart.")
-            put(text, (f"Your slot comes in {slots.clock_text(v['free'])}." if v["state"] == "before" else
-                       f"Your slot can come again in {slots.clock_text(v['free'])} at the earliest."))
+        a, b, button = self._guard_words(role, v, self._current_node())
+        put(title, a)
+        put(text, b)
+        if button:
+            wait.config(text=button)
+            if not wait.winfo_manager():
+                wait.pack(side="left", padx=(0, self.px(8)), before=now)
         else:
-            put(title, "A restart now could miss your slot.")
-            put(text, self._wait_words(v, slots.RESTART_NEEDS))
-            wait.config(text="Restart after my slot" if slots.after_slot_works(v, slots.RESTART_NEEDS)
-                        else "Restart when it is safe")
-            show_wait = True
-        if show_wait and not wait.winfo_manager():
-            wait.pack(side="left", padx=(0, self.px(8)), before=now)
-        elif not show_wait:
             wait.pack_forget()
-
-    def _wait_words(self, v, needs):
-        if v is None:
-            return "The slot times are not available right now."
-        if slots.after_slot_works(v, needs):
-            left = (v["seats"] - v["mine"]) * 8
-            return f"After your block at {hm(v['due'])} you have at least {slots.clock_text(left)} before your next slot can come."
-        if v["state"] == "after" and v["block"] is None and not v["missed"]:
-            return "Your block is not on the chain yet."
-        if v["state"] in ("before", "now"):
-            return "Your slot is late in this round, and the order of the next round is not known yet."
-        return f"The next round starts in {slots.clock_text(v['round_left'])}, and its order is not known yet."
 
     def _wait_or_cancel(self, role):
         if self.pending:
@@ -1195,54 +975,8 @@ class Screens:
         self.pending = None
         p["run"]()
 
-    def _t_restart(self, fields, script, role):
-        t0 = time.time()
-        rc = self._t_script(fields, script)
-        name = f"{fields[2]}@{fields[0]}"
-        n = next((x for x in self.cfg["nodes"] if (x["host"], int(x["port"]), x["user"]) == fields), None)
-        self._event(watch.node_name(n) if n else name, "ok" if rc == 0 else "bad",
-                    f"{role.capitalize()} restarted" if rc == 0 else f"{role.capitalize()} restart failed")
-        if rc == 0 and role == "relay":
-            self._t_until_synced(fields, t0)
-        self._t_status(fields)
-
-    def _t_until_synced(self, fields, t0, limit=90, every=3):
-        """After a relay restart: wait until its API answers and it is synced, so that a start does not look like a fault."""
-        self.log("   waiting until the relay answers and is synced...")
-        while time.time() - t0 < limit:
-            d = ops.parse_status(self._ask_node(fields, ops.STATUS))
-            if d.get("active") != "active":
-                return
-            if d.get("synced"):
-                self.log(f">> Relay synced again {time.time() - t0:.0f} seconds after the restart began", "ok")
-                return
-            self.ui(self._got_status, fields, "relay", d)
-            time.sleep(every)
-        self.log(f"!! The relay is not synced {limit} seconds after the restart. It may need more time: press Refresh.", "warn")
-
-    def _event(self, node, level, title, text=""):
-        try:
-            watch.add_event(node, level, title, text)
-        except OSError:
-            pass
-        self.ui(self._home_events)
-
     def _show_earned(self):
-        """Payouts of the open forger. Exact, or marked Est. while older blocks are still being read."""
-        s = self.feed.snap
-        ok = s.get("address") and s.get("address") == self._my_address()
-        sums = s.get("earned") if ok else None
-        for k, (v, sub) in self.earn.items():
-            if k == "day":
-                rank = s.get("ranks", {}).get(s["address"]) if ok else None
-                day = rewards.per_day(*s.get("reward") or (None, 0), rank, s.get("filled")) if ok else None
-                put(v, "-" if day is None else rewards.text((day, 0, False)))
-                put(sub, "" if day is None else f"ROOT at rank {rank}")
-            else:
-                put(v, rewards.text(sums[k]) if sums else "-")
-                n = sums[k][1] if sums else 0
-                put(sub, f"ROOT for {n:,} block{'' if n == 1 else 's'}" if sums else
-                    "reading the blocks..." if ok and k == "today" else "")
+        self._fill(self.earn, self._earned_facts())
 
     def _show_days(self):
         cv = getattr(self, "days_cv", None)

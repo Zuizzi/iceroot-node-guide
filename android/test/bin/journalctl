@@ -1,0 +1,5 @@
+#!/bin/bash
+if [[ " $* " = *" -f "* ]]; then for i in $(seq 1 400); do echo "[2026-12-26 10:00:$((i % 60))] INFO: Received new block at height $((40000 + i))"; sleep 0.3; done; exit; fi
+[[ $* = *forger* ]] && exit 0
+echo "INFO: Median Network Height: 41250"
+echo "INFO: 14 of 15 peers on the network"

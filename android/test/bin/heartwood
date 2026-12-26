@@ -1,0 +1,13 @@
+#!/bin/bash
+D=$HOME/.standin; mkdir -p "$D"; V=$(cat "$D/version-${SSH_CONNECTION: -1}" 2>/dev/null || echo 0.2.0-testnet.1)
+case "$1" in
+  version) echo "heartwood ${V%%-*}"; echo "release: v$V"; echo "features: none";;
+  update)
+    [ "$2" = --help ] && exit 0
+    to=$(sed -n 's/.*--to v\?\([^ ]*\).*/\1/p' <<< "$*"); echo "$*" >> "$D/log"
+    echo "Checking the signature of v$to"; sleep 1; echo "$to" > "$D/version-${SSH_CONNECTION: -1}"; echo "Updated to v$to";;
+  start) rm -f "$D/$2-off"; echo "started $2";;
+  stop) touch "$D/$2-off"; echo "stopped $2";;
+  doctor) echo "PASS forger.signing-record the record is written"; echo "PASS relay.sync synced";;
+  *) echo "$*" >> "$D/log";;
+esac

@@ -1,0 +1,72 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("com.chaquo.python")
+}
+
+// One version for both apps: VERSION in the Windows tool.
+val tool = rootProject.file("../tool")
+val toolVersion = Regex("^VERSION = \"(\\d+)\\.(\\d+)\\.(\\d+)\"$", RegexOption.MULTILINE)
+    .find(tool.resolve("iceroot_node_tool.pyw").readText())!!.groupValues.drop(1).map { it.toInt() }
+
+// Release signing comes from the environment (see README.md). Without it the release build stays unsigned.
+val keyFile: String? = System.getenv("ANDROID_KEYSTORE")
+
+android {
+    namespace = "io.github.zuizzi.nodetool"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "io.github.zuizzi.nodetool"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = toolVersion[0] * 10000 + toolVersion[1] * 100 + toolVersion[2]
+        versionName = toolVersion.joinToString(".")
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+    signingConfigs {
+        if (keyFile != null) create("release") {
+            storeFile = file(keyFile)
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "nodetool"
+            keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+        }
+    }
+    buildFeatures { buildConfig = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    packaging.resources.excludes += setOf("META-INF/versions/**", "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
+    lint { checkReleaseBuilds = false }
+}
+
+kotlin { jvmToolchain(21); compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+// The node code is the Windows tool's own; only the window (Tk) and paramiko stay behind.
+val shared = tasks.register<Sync>("sharedPython") {
+    from(tool) {
+        include("node_ops.py", "node_setup.py", "node_forger.py", "node_watch.py", "node_slots.py", "node_rewards.py",
+                "node_update.py", "node_flows.py", "node_validator.py", "node_sync.py", "node_draft.py",
+                "heartwood-health.sh", "CHANGELOG.md")
+    }
+    into(layout.buildDirectory.dir("shared-python"))
+}
+
+chaquopy {
+    defaultConfig { version = "3.12" }
+    sourceSets.getByName("main") { srcDir(shared) }
+}
+
+dependencies {
+    implementation("androidx.webkit:webkit:1.14.0")
+    implementation("androidx.activity:activity-ktx:1.11.0")
+    implementation("com.github.mwiede:jsch:2.28.10")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    testImplementation("junit:junit:4.13.2")
+}
