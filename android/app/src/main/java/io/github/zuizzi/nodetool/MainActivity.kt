@@ -29,9 +29,11 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
 
-private const val HOME = "https://appassets.androidplatform.net/assets/ui/index.html"
+private const val OWN = "appassets.androidplatform.net"
+private const val HOME = "https://$OWN/assets/ui/index.html"
+private const val API = "api-testnet.iceroot.com"
 
-/** One web view with the app's own pages. It loads nothing from the network; core.py does all the talking. */
+/** One web view with the app's own pages. core.py does the talking; only the Slotwatch page asks the public testnet API itself. */
 class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private val app get() = application as App
@@ -83,14 +85,15 @@ class MainActivity : ComponentActivity() {
             WindowInsetsCompat.CONSUMED
         }
         web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true      // Slotwatch keeps its stars and the last rounds
         web.settings.allowFileAccess = false
         web.settings.allowContentAccess = false
         web.settings.textZoom = (resources.configuration.fontScale * 100).toInt()
         val assets = WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build()
         web.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse =
-                assets.shouldInterceptRequest(r.url) ?: WebResourceResponse("text/plain", "utf-8", 404, "Not found", null, null)
-            override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) = true
+            override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? =
+                if (r.url.scheme == "https" && r.url.host == API) null else assets.shouldInterceptRequest(r.url) ?: WebResourceResponse("text/plain", "utf-8", 404, "Not found", null, null)
+            override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) = r.isForMainFrame || r.url.host != OWN
         }
         web.addJavascriptInterface(Bridge(), "Native")
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {

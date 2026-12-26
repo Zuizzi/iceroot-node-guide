@@ -146,6 +146,9 @@ def _clean(p):
                  if re.fullmatch(r"[A-Za-z0-9\[\].:_-]+", h) and KEY_TYPE_RE.fullmatch(t) and base64.b64decode(b, validate=True)]
         va, al = p.get("validator") or {}, p.get("alerts") or {}
         validator = {k: _text(va.get(k)) for k in ("address", "name", "p2p", "node", "node_id") if _text(va.get(k))}
+        more = [a for a in va.get("more") or [] if isinstance(a, str) and a and ADDR_RE.fullmatch(a)][:50]
+        if more:        # tracked validators of the Android app
+            validator["more"] = more
         validator["checks"] = {k: True for k, v in (va.get("checks") or {}).items() if v is True and len(k) < 40}
         alerts = {k: bool(al[k]) for k in ("behind", "disk", "release", "validator", "auto_drop") if k in al}
         for k, low, high in (("interval", 2, 60), ("disk_pct", 50, 99)):
@@ -248,7 +251,8 @@ def apply(cfg, p):
                     "connection is refused.")
     va = cfg.setdefault("validator", {})
     checks = {**(va.get("checks") or {}), **p["validator"]["checks"]}
-    va.update({k: v for k, v in p["validator"].items() if k != "checks"}, checks=checks)
+    more = list(dict.fromkeys([*(va.get("more") or []), *(p["validator"].get("more") or [])]))
+    va.update({k: v for k, v in p["validator"].items() if k != "checks"}, checks=checks, **({"more": more} if more else {}))
     if va.get("node") in names:
         va["node"] = names[va["node"]]
     cfg.setdefault("alerts", {}).update(p["alerts"])

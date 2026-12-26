@@ -90,6 +90,24 @@ def main():
         def __init__(self, *a):
             super().__init__(*a, directory=str(ROOT / "android/app/src/main/assets/ui"))
 
+        def translate_path(self, path):
+            path = path.split("?")[0]
+            if path.startswith("/slotwatch/"):
+                return str(ROOT / "dashboard" / Path(path).name)
+            return super().translate_path(path.removeprefix("/ui"))
+
+        def do_GET(self):
+            if self.path.split("?")[0] != "/slotwatch/index.html":
+                return super().do_GET()
+            # the same change as slotwatchAssets in app/build.gradle.kts
+            lines = (ROOT / "dashboard/index.html").read_text("utf-8").splitlines(True)
+            out = "".join('<link rel="stylesheet" href="../ui/frame.css">\n' if "googleapis.com/css" in ln else ln
+                          for ln in lines if 'rel="preconnect"' not in ln).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(out)
+
         def do_POST(self):
             body = self.rfile.read(int(self.headers["Content-Length"])).decode()
             out = c.call(self.path.removeprefix("/call/"), body).encode()

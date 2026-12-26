@@ -100,6 +100,12 @@ class Sync(unittest.TestCase):
         self.assertEqual(n["192.0.2.2"]["relay"], "my relay")
         self.assertEqual(self.phone.cfg["validator"]["node"], "my relay")
 
+    def test_tracked_validators_are_added_to_those_here(self):
+        self.pc.cfg["validator"]["more"] = ["tice1one", "tice1two", "no address!", 5]
+        self.phone.cfg["validator"] = {"more": ["tice1two", "tice1three"]}
+        self.get(self.send())
+        self.assertEqual(self.phone.cfg["validator"]["more"], ["tice1two", "tice1three", "tice1one"])
+
     def test_without_keys_none_is_in_the_file(self):
         with self.pc:
             p = sync.collect(self.pc.cfg, "test", False)

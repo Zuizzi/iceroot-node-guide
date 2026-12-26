@@ -11,7 +11,9 @@ const CONFIG = {
   seats: 53,
   rings: 7, // the current round and six before it
 };
-const DEMO = new URLSearchParams(location.search).has('demo');
+const PARAMS = new URLSearchParams(location.search);
+const DEMO = PARAMS.has('demo');
+const APP = PARAMS.has('app'); // a screen of the Android app (android/README.md); own= lists the user's validators
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
 // more.js adds its panels here: each list holds functions called when that thing happens.
 const HOOKS = { ready: [], block: [], missed: [], round: [], tick: [], view: [] };
@@ -51,6 +53,7 @@ const S = {
   reward: null,         // block reward by seated rank tier
   month: new Map(),     // address -> 30-day record from the indexer
   tracked: new Set(readStore('slotwatch.tracked', [])),
+  paused: false,        // the app shows another screen
 };
 
 function readStore(key, fallback) {
@@ -395,7 +398,7 @@ async function keepHistory() {
 async function follow() {
   let failures = 0;
   for (;;) {
-    if (document.hidden && !S.watchHidden) { await sleep(1000); continue; }
+    if (S.paused || (document.hidden && !S.watchHidden)) { await sleep(1000); continue; }
     try {
       const got = await takeTip();
       if (got) {
@@ -434,7 +437,9 @@ async function follow() {
 /* ---------- The core: rings of slots ---------- */
 const cv = $('cv');
 const g = cv.getContext('2d');
-const COLOR = { deep: '#062536', line: '#1f4c63', made: '#3b9cc6', final: '#dff3fa', forge: '#ffb633', miss: '#ff7a66', ink: '#eaf6fa', mute: '#9dbccb' };
+const DARK = { deep: '#062536', line: '#1f4c63', made: '#3b9cc6', final: '#dff3fa', forge: '#ffb633', forging: '#5a4a26', miss: '#ff7a66', ink: '#eaf6fa', mute: '#9dbccb', todo: '#123f56', unknown: '#0a2d40', flash: '#ffffff' };
+const LIGHT = { deep: '#e8f3f7', line: '#c3dae4', made: '#3b8fb7', final: '#0b4966', forge: '#e08a00', forging: '#f0d9ae', miss: '#c9412a', ink: '#062536', mute: '#456474', todo: '#cfe3ec', unknown: '#dceaf0', flash: '#062536' };
+const COLOR = { ...DARK };
 let geo = null;
 const FX = {
   landed: new Map(), sparks: [], freezeAt: -1e9, round: null, turnAt: -1e9, hover: null,
@@ -520,7 +525,7 @@ function draw(t) {
         const k = isFinal ? (b.height > S.finalShown ? freeze : 1) : 0;
         const landed = FX.landed.has(slot) ? 1 - ease((t - FX.landed.get(slot)) / 1500) : 0;
         wedge(p, r1 + landed * 7, r0);
-        g.fillStyle = landed > 0 ? mix(COLOR.made, '#ffffff', landed) : mix(COLOR.made, COLOR.final, k);
+        g.fillStyle = landed > 0 ? mix(COLOR.made, COLOR.flash, landed) : mix(COLOR.made, COLOR.final, k);
         g.fill();
       } else if (st === 'missed' || st === 'late') {
         wedge(p, r1 - 1, r0 + 1);
@@ -537,14 +542,14 @@ function draw(t) {
         }
       } else if (st === 'forging') {
         wedge(p, r1, r0);
-        g.fillStyle = '#5a4a26';
+        g.fillStyle = COLOR.forging;
         g.fill();
         wedge(p, r1 + 5, r0, Math.min(1, (ms - slotStart(slot)) / CONFIG.slotMs));
         g.fillStyle = COLOR.forge;
         g.fill();
       } else {
         wedge(p, r1, r0);
-        g.fillStyle = st === 'todo' ? '#123f56' : '#0a2d40';
+        g.fillStyle = st === 'todo' ? COLOR.todo : COLOR.unknown;
         g.fill();
       }
       if (who && S.tracked.has(who)) {
@@ -615,7 +620,7 @@ function draw(t) {
       g.beginPath();
       g.arc(c + Math.cos(a) * r, c + Math.sin(a) * r, (s.tx ? 3.2 : 4.6) - i * .7, 0, TAU);
       g.globalAlpha = (1 - k) * (1 - i * .24);
-      g.fillStyle = s.tx ? COLOR.forge : '#ffffff';
+      g.fillStyle = s.tx ? COLOR.forge : COLOR.flash;
       g.fill();
     });
   }
@@ -646,6 +651,7 @@ let last = 0;
 let second = 0;
 function frame(t) {
   requestAnimationFrame(frame);
+  if (S.paused) return;
   const busy = FX.replay || FX.sparks.length || t - FX.turnAt < 1700 || t - FX.freezeAt < 1500 || FX.landed.size;
   if (t - last < (busy ? 15 : 45)) return;
   last = t;
@@ -1003,6 +1009,42 @@ $('home').addEventListener('click', () => scrollTo(0, 0));
 $('wall').addEventListener('click', () => $('stage').requestFullscreen?.());
 if (!document.fullscreenEnabled) $('wall').hidden = true;
 new ResizeObserver(resize).observe($('core'));
+
+/* ---------- Inside the Android app ---------- */
+if (APP) {
+  let direct = false; // a delegate was opened from the app's start screen
+  const dress = (own, light) => {
+    document.documentElement.classList.toggle('light', light);
+    Object.assign(COLOR, light ? LIGHT : DARK);
+    for (const a of own) S.tracked.add(a);
+  };
+  document.documentElement.classList.add('app');
+  dress((PARAMS.get('own') || '').split(',').filter(Boolean), PARAMS.has('light'));
+  direct = location.hash.length > 1;
+  // The app calls these when its screen changes, and for Android's back button (true: handled here).
+  window.slotwatch = {
+    pause(on) { S.paused = on; },
+    show(own, light, name) {
+      S.paused = false;
+      dress(own, light);
+      direct = !!name;
+      if (name) { history.replaceState(null, '', `${location.search}#${encodeURIComponent(name)}`); readAddress(); }
+      refresh();
+    },
+    back() {
+      const open = $('dlg').open;
+      if (open) $('dlg').close();
+      const stay = open && !direct;
+      direct = false;
+      return stay;
+    },
+  };
+  $('dlg').addEventListener('close', () => { direct = false; });
+  document.addEventListener('click', e => {
+    const a = e.target.closest('a[href^="http"]');
+    if (a) { e.preventDefault(); parent.openLink(a.href); }
+  });
+}
 
 /* ---------- Start ---------- */
 addEventListener('hashchange', () => { readAddress(); scrollTo(0, 0); });
