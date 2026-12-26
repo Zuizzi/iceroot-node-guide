@@ -17,7 +17,7 @@ for p in 2299 2298; do
   ssh-keygen -q -t ed25519 -N '' -f "$D/host$p"
   printf '%s\n' "Port $p" "HostKey $D/host$p" "PidFile $D/pid$p" "AuthorizedKeysFile $D/authorized_keys" "StrictModes no" \
     "UsePAM no" "PasswordAuthentication no" "Subsystem sftp internal-sftp" > "$D/conf$p"
-  "$(command -v sshd || echo /usr/sbin/sshd)" -f "$D/conf$p" -E "$D/sshd$p.log"
+  "$(command -v sshd || echo /usr/sbin/sshd)" -f "$D/conf$p" -E "$D/sshd$p.log" || { cat "$D/sshd$p.log" >&2; exit 1; }
 done
 python3 -c "
 import socket

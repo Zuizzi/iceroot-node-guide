@@ -34,11 +34,6 @@ jobs:
         run: |
           pip install -q -r tool/requirements.txt
           cd tool && python -m unittest discover -s tests 2>&1 | tail -5
-      - name: Build, and test the SSH part
-        working-directory: android
-        run: |
-          export SSH_TEST=$(test/sshd.sh "$RUNNER_TEMP/sshd" 2297)
-          ./gradlew --console=plain :app:assembleDebug :app:testDebugUnitTest
       - name: Stand-in servers
         run: |
           sudo useradd -m -s /bin/bash -G tty tnode
@@ -46,8 +41,13 @@ jobs:
           sudo chown -R tnode: /home/tnode && sudo mkdir -p /run/sshd
           # any validator that makes blocks: the slot pages show public data
           address=$(curl -fsS --retry 5 -H 'Content-Type: application/json' -d '{"network_identifier":{"blockchain":"iceroot","network":"testnet"},"limit":1}' https://api-testnet.iceroot.com/indexer/api/search/blocks | grep -oE 'tice1[a-z0-9]{50,}' | head -1)
-          sudo -iu tnode bash x/android/test/standin.sh "$address" > "$RUNNER_TEMP/tnode.key"
+          sudo -iu tnode bash -x x/android/test/standin.sh "$address" > "$RUNNER_TEMP/tnode.key"
           chmod 600 "$RUNNER_TEMP/tnode.key"
+      - name: Build, and test the SSH part
+        working-directory: android
+        run: |
+          export SSH_TEST=$(test/sshd.sh "$RUNNER_TEMP/sshd" 2297)
+          ./gradlew --console=plain :app:assembleDebug :app:testDebugUnitTest
       - name: The app on an emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
