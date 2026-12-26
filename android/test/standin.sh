@@ -1,6 +1,7 @@
 #!/bin/bash
 # Turns THIS ACCOUNT into a stand-in relay (SSH port 2299) and forger (2298) for tests. Only for a throwaway account:
 # it puts fake systemctl, journalctl, heartwood and curl into ~/.local/bin. Prints the private key that logs in.
+# The terminal test needs the account in the group tty (usermod -aG tty NAME), as its sshd does not run as root.
 # Usage: test/standin.sh ADDRESS_OF_A_VALIDATOR
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd); D=$HOME/.standin; C=$HOME/.config/heartwood/testnet

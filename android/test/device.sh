@@ -1,0 +1,59 @@
+#!/bin/bash
+# Runs the debug app on a connected emulator (android-34 google_apis, for adb root) against test/standin.sh.
+# Usage: test/device.sh APK USER KEY [PICTURES]. Needs node with playwright, and python with paramiko.
+set -euo pipefail
+APK=$1; ACCOUNT=$2; KEY=$3; PICS=${4:-}
+cd "$(dirname "$0")/.."
+PKG=io.github.zuizzi.nodetool; T=$(mktemp -d)
+try() { for _ in $(seq "$1"); do "${@:2}" >/dev/null 2>&1 && return 0; sleep 1; done; echo "FAILED: ${*:2}"; "${@:2}" || true; adb logcat -d | grep -iE "nodetool|AndroidRuntime|python" | tail -60; return 1; }
+notes() { adb shell dumpsys notification --noredact | grep -E "pkg=$PKG|android.title=|android.text=" | grep -A2 "pkg=$PKG"; }
+says() { notes | grep -q "$1"; }
+service() { adb shell dumpsys activity services $PKG | grep -q "isForeground=true"; }
+no_service() { ! service; }
+shows() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -iE "$1" | grep -q bounds; }
+tap() { local b; try 20 shows "$1"; b=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -iE "$1" | tail -1 | grep -oE 'bounds="[^"]*"' | grep -oE '[0-9]+' | tr '\n' ' ')
+  read -r x1 y1 x2 y2 <<< "$b"; adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2)); }
+page() { node -e '
+const { _android } = require("playwright");
+(async () => { const [d] = await _android.devices(); const p = await (await d.webView({ pkg: "'$PKG'" })).page();
+  console.log(JSON.stringify(await p.evaluate(process.argv[1]))); await d.close(); })().catch(e => { console.error(e); process.exit(1); });' "$1"; }
+
+adb root >/dev/null; adb wait-for-device
+adb uninstall $PKG >/dev/null 2>&1 || true
+adb install "$APK"
+adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
+echo "== the first start"
+adb shell am start -W -n $PKG/.MainActivity
+python3 test/seed.py "$KEY" "$T/seed"
+adb push "$T/seed" /data/local/tmp/seed >/dev/null; adb shell chmod 644 /data/local/tmp/seed
+adb shell run-as $PKG cp /data/local/tmp/seed files/seed
+echo "== the screens"
+node test/ui.js device 10.0.2.2 "$ACCOUNT" "/data/data/$PKG/files/seed" $PICS
+try 20 no_service
+
+echo "== a file through Android's own dialogs, and into the desktop code"
+page 'ask("export", { keys: true, password: "a long password", again: "a long password" }).then(r => { handle(r); return 1; })'
+tap 'text="save"'; sleep 3
+f=$(adb shell ls /sdcard/Download/ | grep iceroot | tail -1 | tr -d '\r'); [ -n "$f" ]
+adb pull "/sdcard/Download/$f" "$T/out" >/dev/null; python3 test/seed.py --check "$T/out"
+page 'Native.pick("settings")'
+tap "text=\"$f\""
+try 20 eval "page 'document.querySelector(\"dialog[open] h2\")?.textContent' | grep -q -i import"
+
+echo "== alerts with the app in the background"
+page 'ask("alerts", { enabled: true })'
+try 20 service; try 20 says "Watching 2 nodes"
+adb shell dumpsys alarm | grep -q "$PKG/.Wake"
+adb shell input keyevent KEYCODE_HOME; sleep 2
+sudo -u "$ACCOUNT" touch "/home/$ACCOUNT/.standin/forger-off"
+for _ in 1 2 3; do adb shell am broadcast -n $PKG/.Wake -a check >/dev/null; sleep 6; done
+notes; try 20 says "[Ff]orger"
+sudo -u "$ACCOUNT" rm "/home/$ACCOUNT/.standin/forger-off"
+
+echo "== an update of the app: the checks go on by themselves"
+adb install -r "$APK"; try 40 service; try 40 says "Watching 2 nodes"
+adb shell dumpsys alarm | grep -q "$PKG/.Wake"
+adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3
+page 'ask("alerts", { enabled: false })'; try 20 no_service
+if adb logcat -d | grep -A15 "FATAL EXCEPTION" | grep -A15 $PKG; then exit 1; fi
+echo "all passed"

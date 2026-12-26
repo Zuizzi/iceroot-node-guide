@@ -381,7 +381,7 @@ function dialog(c, id) {
     for (const i of d.querySelectorAll("[data-k]")) values[i.dataset.k] = i.value;
     if (yes && c.fields?.some(f => !values[f.key])) return err("Fill in every field.");
     if (id) { answered.add(id); d.close(); d.innerHTML = ""; S.ask = null; return handle(await ask("answer", { id, yes })); }
-    if (!yes) { d.close(); d.innerHTML = ""; return; }
+    if (!yes || !c.call) { d.close(); d.innerHTML = ""; return; }
     for (const b of d.querySelectorAll("button")) b.disabled = true;
     const r = await ask(c.call, { ...(args ?? c.args), ...values });
     if (r.error && c.fields?.length) { for (const b of d.querySelectorAll("button")) b.disabled = false; return err(r.error); }

@@ -1,26 +1,47 @@
-// Clicks through the app's screens in a browser: dev/serve.py with an empty folder, and test/standin.sh as the servers.
-// Usage: node test/ui.js URL USER [FOLDER_FOR_PICTURES]. The app's SSH key has to open the stand-ins.
-const { chromium } = require('playwright');
+// Clicks through the app's screens, with test/standin.sh as the servers.
+// In a browser, against dev/serve.py:  node test/ui.js http://127.0.0.1:8765/ 127.0.0.1 USER SETTINGS [PICTURES]
+// In the app on an emulator:           node test/ui.js device 10.0.2.2 USER SETTINGS [PICTURES]
+// SETTINGS is a file from test/seed.py (password "a long password") that brings the SSH key; the app reads its own
+// copy of it. PICTURES is a folder for screenshots.
+const { chromium, _android } = require('playwright');
 const assert = require('assert');
-const [url, user, pics] = process.argv.slice(2);
+const [where, host, user, seed, pics] = process.argv.slice(2);
+const device = where === 'device', PKG = 'io.github.zuizzi.nodetool';
+let p;
 (async () => {
-  const b = await chromium.launch();
-  const p = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: pics ? 2 : 1, colorScheme: 'dark' });
+  let b, phone;
+  if (device) {
+    [phone] = await _android.devices();
+    p = await (await phone.webView({ pkg: PKG })).page();
+    // no file dialogs here: device.sh goes through those once
+    await p.evaluate(() => { const n = window.Native; window.stub = [];
+      window.Native = new Proxy({}, { get: (_t, k) => (...a) => ['save', 'pick'].includes(k) ? window.stub.push([k, ...a]) : n[k](...a) }); });
+  } else {
+    b = await chromium.launch();
+    p = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: pics ? 2 : 1, colorScheme: 'dark' });
+  }
+  p.setDefaultTimeout(device ? 30000 : 12000);
   const errors = [];
   p.on('pageerror', e => errors.push(e.message));
   p.on('console', m => m.type() === 'error' && errors.push(m.text()));
-  const pic = async name => pics && p.screenshot({ path: `${pics}/${name}.png` });
+  const pic = async name => pics && (phone ?? p).screenshot({ path: `${pics}/${name}.png` });
   const yes = async () => { await p.waitForSelector('dialog[open] [data-yes]'); const t = await p.textContent('dialog'); await p.click('dialog [data-yes]'); return t; };
   const out = (text, ms = 30000) => p.waitForFunction(t => [...document.querySelectorAll('section:not([hidden]) [data-out]')].some(o => o.textContent.includes(t)), text, { timeout: ms });
   const call = (name, args) => p.evaluate(([n, a]) => ask(n, a), [name, args ?? {}]);
   const tab = t => p.click(`nav [data-go=${t}]`);
-  await p.goto(url);
+  if (!device) await p.goto(where);
+  // the SSH key comes from a file that the desktop tool made
+  await p.waitForSelector('[data-pick=settings]');
+  await p.evaluate(path => picked('settings', path, 'desktop.iceroot'), seed);
+  await p.fill('dialog input', 'a long password'); await p.click('dialog [data-yes]');
+  await p.waitForSelector('dialog >> text=/Import/'); await yes();
+  await p.waitForSelector('dialog >> text=/Settings imported/'); await yes();
   // two nodes that run
   for (const [port, role] of [[2299, 'relay'], [2298, 'forger']]) {
     await tab('home');
     await p.waitForSelector(role === 'relay' ? '[data-pick=settings]' : '.card');
     await p.click('[data-go=add]');
-    await p.fill('#a-host', '127.0.0.1'); await p.fill('#a-port', String(port)); await p.fill('#a-user', user);
+    await p.fill('#a-host', host); await p.fill('#a-port', String(port)); await p.fill('#a-user', user);
     await p.selectOption('#a-role', role);
     await p.click('#a-go');
     assert.match(await yes(), /SHA256:/);
@@ -37,7 +58,7 @@ const [url, user, pics] = process.argv.slice(2);
   await p.click('[data-call=logs]'); await out('Received new block'); await p.click('text=Stop live logs'); await out('live logs stopped');
   // upgrade of both, from the forger's page
   await p.click('text=Check for upgrade');
-  await out('Upgrade available');
+  await out('Upgrade available');       // GitHub's newest heartwood release, or the one given to dev/serve.py
   await p.waitForSelector('text=/Upgrade both to/');
   await p.click('text=/Upgrade both to/');
   const q = await p.waitForSelector('dialog[open]').then(d => d.textContent());
@@ -73,7 +94,7 @@ const [url, user, pics] = process.argv.slice(2);
   for (const i of [0, 1]) await p.fill(`dialog input >> nth=${i}`, 'a long password');
   await p.click('dialog [data-yes]');
   const saved = await p.waitForFunction(() => window.stub.find(s => s[0] === 'save' && s[2].endsWith('.iceroot'))).then(h => h.jsonValue());
-  await call('open', { name: `${user}@127.0.0.1:2298` });
+  await call('open', { name: `${user}@${host}:2298` });
   await call('remove', { sure: true });
   await p.evaluate(([, path, name]) => picked('settings', path, name), saved);
   await p.fill('dialog input', 'a long password'); await p.click('dialog [data-yes]');
@@ -81,7 +102,7 @@ const [url, user, pics] = process.argv.slice(2);
   await p.waitForSelector('dialog >> text=/1 node added, 1 updated/'); await yes();
   await p.waitForFunction(() => document.querySelectorAll('.card').length === 2);
   // setup: the form is kept, a wrong login is said plainly
-  await p.click('[data-setup=relay]'); await p.fill('[data-f=host]', '127.0.0.1'); await p.fill('[data-f=port]', '2299'); await p.fill('[data-f=user]', 'node');
+  await p.click('[data-setup=relay]'); await p.fill('[data-f=host]', host); await p.fill('[data-f=port]', '2299'); await p.fill('[data-f=user]', 'node');
   await p.fill('[data-f=rootpw]', 'x'); await p.fill('[data-f=pw1]', 'password1'); await p.fill('[data-f=pw2]', 'password2');
   await p.click('[data-start]'); assert.match(await yes(), /not the same/);
   await p.fill('[data-f=pw2]', 'password1'); await pic('setup'); await p.click('[data-start]'); assert.match(await yes(), /fresh VPS/);
@@ -90,5 +111,7 @@ const [url, user, pics] = process.argv.slice(2);
   await p.waitForFunction(() => document.querySelector('[data-f=host]')?.value === '');
   assert.deepStrictEqual(errors, []);
   console.log('ok');
-  await b.close();
-})().catch(e => { console.error(e); process.exit(1); });
+  await (b ?? phone).close();
+})().catch(async e => {
+  console.error(String(e).split("Call log")[0], e.stack.match(/ui.js:\d+/g), await p?.evaluate(() => document.querySelector('dialog[open]')?.textContent));
+  process.exit(1); });
