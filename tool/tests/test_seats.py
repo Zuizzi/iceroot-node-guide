@@ -3,9 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "tool")]
-sys.path.append(str(ROOT / "android/app/src/main/python"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import node_seats as seats  # noqa: E402
 import node_slots as slots  # noqa: E402
 

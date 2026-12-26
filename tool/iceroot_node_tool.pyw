@@ -23,6 +23,7 @@ import node_update as upd  # noqa: E402
 import node_forger as forger  # noqa: E402
 import node_draft as draft  # noqa: E402
 import node_rewards as rewards  # noqa: E402
+import node_seats as seats  # noqa: E402
 import node_slots as slots  # noqa: E402
 import node_sync as sync  # noqa: E402
 import node_validator as valid  # noqa: E402
@@ -37,7 +38,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.4.0"
+VERSION = "2.5.0"
 
 
 def _tray_icon_class():
@@ -53,6 +54,7 @@ def _tray_icon_class():
             return super()._on_notify(wparam, lparam)
 
     return TrayIcon
+SLOTWATCH = "https://zuizzi.github.io/iceroot-node-guide/dashboard/"
 TOOL_REPO = "Zuizzi/iceroot-node-guide"
 class App(Screens, Flows, tk.Tk):
     VERSION = VERSION
@@ -102,9 +104,12 @@ class App(Screens, Flows, tk.Tk):
         self.mini = None
         self.pending = None    # a restart or upgrade that waits for a moment without a slot
         self.feed_on, self.feed_addr, self.feed_key = False, "", None
-        self.feed = slots.Feed(lambda: self.feed_addr, lambda: self.feed_on, lambda: self.ui(self._feed_changed),
+        api = seats.one_at_a_time(slots.ask)
+        self.feed = slots.Feed(lambda: self.feed_addr, lambda: self.feed_on, lambda: self.ui(self._feed_changed), api,
                                cache=ops.app_dir() / "slot-days.json",
-                               ledger=lambda a: rewards.Ledger(a, path=ops.app_dir() / "rewards.json"))
+                               ledger=lambda a: rewards.Ledger(a, api, ops.app_dir() / "rewards.json"))
+        self.seats = seats.Seats(self._own, lambda: self.feed_on, self.feed, ops.app_dir(), api,
+                                 lambda: self.ui(self._seats_changed))
         self.last_status = None
         self.step_states = {}
         self.cur_screen = "home"
@@ -118,6 +123,7 @@ class App(Screens, Flows, tk.Tk):
                                      on_validator=lambda name, cur, n: self.ui(self._v_watch_result, cur, n))
         self.watcher.start()
         self.feed.start()
+        self.seats.start()
         self.watcher.look_once()
         self._sync_tray()
         self._watch_draft()
@@ -729,7 +735,41 @@ class App(Screens, Flows, tk.Tk):
             self._t_status(fields)
         self.task(t, "Setting up key login")
 
-    def _ask_password(self, title, text):
+    # ------------------------------------------------------------ your validators and Slotwatch
+    def track_validator(self):
+        who = self._ask_password("Track a validator", "The validators of your forgers are tracked by themselves.\nAdd another "
+                                 "one here to see it on the start screen.\n\nName or address:", show="", button="Track")
+        if not who:
+            return
+        try:
+            self._track(who)
+        except ValueError as e:
+            messagebox.showinfo("Track a validator", str(e), parent=self)
+            return
+        self._smooth(self._render_deployed)
+        self._home_slot(self._slot_view())
+
+    def untrack_validator(self, address):
+        self._untrack(address)
+        self._smooth(self._render_deployed)
+        self._home_slot(self._slot_view())
+
+    def open_slotwatch(self, address=""):
+        """The dashboard in a window of its own (Edge), else in the browser, with your validators marked."""
+        name = (self.seats.snap.get("all") or {}).get(address, {}).get("name") or "/live"
+        url = SLOTWATCH + ("?light" if self.theme == "light" else "") + f"#{name}"
+        if self._own():
+            url += "&own=" + ",".join(self._own())
+        edge = ops.edge_path()
+        try:
+            if edge:
+                subprocess.Popen([edge, f"--app={url}", f"--window-size={self.px(1180)},{self.px(860)}", "--no-first-run"])
+                return
+        except OSError:
+            pass
+        webbrowser.open(url)
+
+    def _ask_password(self, title, text, show="•", button="OK"):
         d = tk.Toplevel(self)
         d.title(title)
         d.configure(bg=C["panel"], padx=18, pady=14)
@@ -737,7 +777,7 @@ class App(Screens, Flows, tk.Tk):
         d.resizable(False, False)
         ttk.Label(d, text=text, style="Panel.TLabel", justify="left").pack(anchor="w")
         v = tk.StringVar()
-        e = ttk.Entry(d, textvariable=v, show="•", width=36)
+        e = ttk.Entry(d, textvariable=v, show=show, width=36)
         e.pack(anchor="w", pady=10)
         res = {"pw": None}
 
@@ -747,7 +787,7 @@ class App(Screens, Flows, tk.Tk):
         f = ttk.Frame(d, style="Panel.TFrame")
         f.pack(fill="x")
         ttk.Button(f, text="Cancel", command=d.destroy).pack(side="right")
-        ttk.Button(f, text="OK", style="Accent.TButton", command=ok).pack(side="right", padx=6)
+        ttk.Button(f, text=button, style="Accent.TButton", command=ok).pack(side="right", padx=6)
         d.bind("<Return>", ok)
         d.bind("<Escape>", lambda _e: d.destroy())
         e.focus_set()
