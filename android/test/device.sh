@@ -5,10 +5,11 @@ set -Eeuo pipefail      # so no grep -q behind adb: it ends early and adb fails
 APK=$1; ACCOUNT=$2; KEY=$3; PICS=${4:-}
 cd "$(dirname "$0")/.."
 PKG=io.github.zuizzi.nodetool; T=$(mktemp -d)
-try() { for _ in $(seq "$1"); do "${@:2}" >/dev/null 2>&1 && return 0; sleep 1; done; echo "FAILED: ${*:2}"; "${@:2}" || true; return 1; }
+try() { for _ in $(seq "$1"); do "${@:2}" >/dev/null 2>&1 && return 0; sleep 1; done; echo "FAILED: ${*:2}"; "${@:2}" || true; adb shell dumpsys alarm | grep -B1 -A3 "Alarm{.*$PKG" | head -20; notes || true; return 1; }
 notes() { adb shell dumpsys notification --noredact | grep -E "pkg=$PKG|android.title=|android.text=" | grep -A2 "pkg=$PKG"; }
 says() { notes | grep "$1" >/dev/null; }
 service() { adb shell dumpsys activity services $PKG | grep "isForeground=true" >/dev/null; }
+alarm() { adb shell dumpsys alarm | grep -A6 "$PKG" | grep "walarm\*:check"; }
 no_service() { ! service; }
 shows() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -iE "$1" | grep bounds >/dev/null; }
 tap() { local b; try 20 shows "$1"; b=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -iE "$1" | tail -1 | grep -oE 'bounds="[^"]*"' | grep -oE '[0-9]+' | tr '\n' ' ')
@@ -47,16 +48,16 @@ try 20 eval "page 'document.querySelector(\"dialog[open] h2\")?.textContent' | g
 echo "== alerts with the app in the background"
 page 'ask("alerts", { enabled: true })'
 try 20 service; try 20 says "Watching 2 nodes"
-adb shell dumpsys alarm | grep "$PKG/.Wake" >/dev/null
+try 10 alarm
 adb shell input keyevent KEYCODE_HOME; sleep 2
 sudo -u "$ACCOUNT" touch "/home/$ACCOUNT/.standin/forger-off"
 for _ in 1 2 3; do adb shell am broadcast -n $PKG/.Wake -a check >/dev/null; sleep 6; done
-notes; try 20 says "[Ff]orger"
+notes; try 20 says "[Ff]orger.*\(stop\|not\|down\)"
 sudo -u "$ACCOUNT" rm "/home/$ACCOUNT/.standin/forger-off"
 
 echo "== an update of the app: the checks go on by themselves"
 adb install -r "$APK"; try 40 service; try 40 says "Watching 2 nodes"
-adb shell dumpsys alarm | grep "$PKG/.Wake" >/dev/null
+try 10 alarm
 adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3
 page 'ask("alerts", { enabled: false })'; try 20 no_service
 if adb logcat -d | grep -A15 "FATAL EXCEPTION" | grep -A15 $PKG; then exit 1; fi
