@@ -18,7 +18,7 @@ const { _android } = require("playwright");
 (async () => { const [d] = await _android.devices(); const p = await (await d.webView({ pkg: "'$PKG'" })).page();
   console.log(JSON.stringify(await p.evaluate(process.argv[1]))); await d.close(); })().catch(e => { console.error(e); process.exit(1); });' "$1"; }
 
-trap 'echo "FAILED at line $LINENO"; adb shell pidof $PKG || echo "the app is not running"; adb logcat -d -b crash | cut -c1-200 | head -60; adb logcat -d | grep -iE "nodetool|python|chromium" | cut -c1-200 | tail -30' ERR
+trap 'echo "FAILED at line $LINENO"; adb shell pidof $PKG || echo "the app is not running"; adb logcat -d -b crash | cut -c1-200 | head -60; adb logcat -d | grep -iE " nodetool|python|chromium" | cut -c1-200 | tail -30' ERR
 
 adb root >/dev/null; adb wait-for-device
 adb uninstall $PKG >/dev/null 2>&1 || true
@@ -34,6 +34,8 @@ node test/ui.js device 10.0.2.2 "$ACCOUNT" "/data/data/$PKG/files/seed" $PICS
 try 20 no_service
 
 echo "== a file through Android's own dialogs, and into the desktop code"
+adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity >/dev/null     # ui.js took the dialogs away
+try 20 eval "page 'document.querySelectorAll(\".card\").length' | grep -qx 2"
 page 'ask("export", { keys: true, password: "a long password", again: "a long password" }).then(r => { handle(r); return 1; })'
 tap 'text="save"'; sleep 3
 f=$(adb shell ls /sdcard/Download/ | grep iceroot | tail -1 | tr -d '\r'); [ -n "$f" ]
