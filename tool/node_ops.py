@@ -40,6 +40,21 @@ def app_dir() -> Path:
     return d
 
 
+def edge_path():
+    """Microsoft Edge on this PC, or None. It can show a page in a window without tabs."""
+    if not is_windows():
+        return None
+    import winreg
+    for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            path = winreg.QueryValue(root, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe").strip('"')
+        except OSError:
+            continue
+        if Path(path).is_file():
+            return path
+    return None
+
+
 def default_key_path() -> Path:
     return Path.home() / ".ssh" / "iceroot_node_ed25519"
 

@@ -1,4 +1,4 @@
-"""IceRoot Node Tool for Android - rank, seat and record of your own validators, from the public testnet API.
+"""IceRoot Node Tool - rank, seat and record of your own validators, from the public testnet API.
 
 node_slots.Feed knows the running round. This adds what is not in it, for any number of validators, and counts the
 seat margin the same way as Slotwatch (dashboard/more.js, drawRace).
@@ -85,7 +85,7 @@ def _slot_fact(v):
 
 
 def card(address, feed, seats, now):
-    """What the start screen shows for one validator. feed, seats: the snapshots of both readers."""
+    """What the start screens show for one validator. feed, seats: the snapshots of both readers."""
     all_, own = seats.get("all") or {}, (seats.get("own") or {}).get(address, {})
     v = slots.view({**feed, "address": address}, now)
     me, order = all_.get(address), feed.get("order") or ()
@@ -142,9 +142,10 @@ def card(address, feed, seats, now):
 class Seats(threading.Thread):
     """Reads the validators once a minute and at each new round while wanted() is true."""
 
-    def __init__(self, addresses, wanted, feed, folder, ask):
+    def __init__(self, addresses, wanted, feed, folder, ask, on_change=None):
         super().__init__(daemon=True)
         self.addresses, self.wanted, self.feed, self.folder, self.ask = addresses, wanted, feed, folder, ask
+        self.on_change = on_change
         self.snap = {"every": 3}
         self.wake = threading.Event()
         self.ledgers, self.record_at = {}, {}
@@ -161,6 +162,8 @@ class Seats(threading.Thread):
                     fails += 1
                     pause = min(60, 5 * fails)
                     self.snap = {**self.snap, "error": str(e) or e.__class__.__name__}
+                if self.on_change:
+                    self.on_change()
             self.wake.wait(pause)
             self.wake.clear()
 

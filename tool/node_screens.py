@@ -12,6 +12,7 @@ from tkinter import messagebox, ttk
 
 import node_forger as forger
 import node_ops as ops
+import node_seats as seats
 import node_slots as slots
 import node_watch as watch
 from node_flows import hm
@@ -101,7 +102,8 @@ class Strip(tk.Canvas):
 
     def draw(self, v, force=False):
         self.view = v
-        key = (v["round"], v["mine"], tuple(v["cells"])) if v else None
+        mines = v.get("mines", [v["mine"]]) if v else ()     # several validators can have a slot
+        key = (v["round"], tuple(mines), tuple(v["cells"])) if v else None
         if key == self.key and not force:
             return
         self.key = key
@@ -112,7 +114,7 @@ class Strip(tk.Canvas):
         low = round(self.h * .68)
         for i, st in enumerate(cells):
             x0, x1 = round(i * w / n), round((i + 1) * w / n) - self.gap
-            mine = v and v["mine"] == i + 1
+            mine = i + 1 in mines
             fill, line = CELL[st]
             if mine and st in ("todo", "now", "late"):
                 fill = line = "slot"
@@ -243,7 +245,9 @@ class Screens:
 
     def _my_address(self):
         n = self._my_forger()
-        return (n or {}).get("address") or (self.cfg.get("validator") or {}).get("address") or ""
+        # a tracked validator only without any forger: for a forger it would give the wrong moment for a restart
+        return (n or {}).get("address") or (self.cfg.get("validator") or {}).get("address") or \
+            ("" if n else next(iter(self._more()), ""))
 
     def _slot_view(self):
         s = self.feed.snap
@@ -274,9 +278,11 @@ class Screens:
             if addr != self.feed_addr:
                 self.feed_addr = addr
                 self.feed.wake.set()
+            self._look_own()
             on = bool(self.mini or self.pending or shown)
             if on and not self.feed_on:
                 self.feed.wake.set()
+                self.seats.wake.set()
             self.feed_on = on
             v = self._slot_view()
             if shown and self.cur_screen == "home":
@@ -301,6 +307,11 @@ class Screens:
             self._show_earned()
             self._render_deployed()
 
+    def _seats_changed(self):
+        """New answer about your validators: rank, votes, record."""
+        if self.cur_screen == "home":
+            self._render_own()
+
     # ------------------------------------------------------------ start screen
     def _build_home(self, H):
         self.home_scroll = sc = Scroll(H)
@@ -311,7 +322,6 @@ class Screens:
         top.pack(fill="x")
         label(top, "IceRoot Node Tool", 20, True).pack(side="left")
         self.l_overall = label(top, "", 11, color="mute")
-        self.l_overall.pack(side="left", padx=self.px(16), pady=(self.px(6), 0))
         self.b_new = ttk.Button(top, text="Set up a node", command=lambda: self._menu(self.b_new, (
             ("Relay on a new server", lambda: self.open_setup("relay"), True),
             ("Forger on a second server", lambda: self.open_setup("forger"), True), None,
@@ -323,8 +333,10 @@ class Screens:
             ("Export settings without SSH keys...", lambda: self.export_settings(False), True), None,
             ("Import settings...", self.import_settings, True))))
         self.b_sync.pack(side="right")
-        ttk.Button(top, text="Alerts", command=self.open_alerts).pack(side="right", padx=(0, self.px(8)))
-        ttk.Button(top, text="Validator", command=lambda: self.show("validator")).pack(side="right", padx=self.px(8))
+        ttk.Button(top, text="Alerts", width=-7, command=self.open_alerts).pack(side="right", padx=(0, self.px(8)))
+        ttk.Button(top, text="Validator", width=-7, command=lambda: self.show("validator")).pack(side="right", padx=self.px(8))
+        ttk.Button(top, text="Slotwatch", width=-7, command=self.open_slotwatch).pack(side="right")
+        self.l_overall.pack(side="left", padx=self.px(16), pady=(self.px(6), 0))     # last: it gives way, not a button
 
         # first use: two tiles instead of the round and the nodes
         self.home_first = f = tk.Frame(B, bg=C["bg"])
@@ -346,6 +358,7 @@ class Screens:
             wrap_to_width(label(t, text, 11, color="mute")).pack(fill="x", pady=(self.px(6), self.px(16)))
             ttk.Button(t, text=go, style="Accent.TButton", command=cmd).pack(anchor="w")
         self._link(f, "Add a node that already runs", lambda: self.open_node(None), 11).pack(anchor="w", pady=(self.px(16), 0))
+        self._link(f, "Track a validator without a node", self.track_validator, 11).pack(anchor="w", pady=(self.px(6), 0))
         self._link(f, "Import settings from another PC or the Android app", self.import_settings, 11).pack(anchor="w", pady=(self.px(6), 0))
 
         self.home_main = m = tk.Frame(B, bg=C["bg"])
@@ -364,6 +377,10 @@ class Screens:
             tk.Frame(leg, bg=C[fill], width=self.px(12), height=self.px(12), highlightthickness=1,
                      highlightbackground=C[line]).pack(side="left", padx=(0, self.px(6)))
             label(leg, text, 10, color="mute").pack(side="left", padx=(0, self.px(18)))
+        self.h_own = tk.Frame(m, bg=C["bg"])
+        self.h_own.pack(fill="x", pady=(self.px(20), 0))
+        self.own_key = None
+        self._link(m, "Track another validator", self.track_validator, 10).pack(anchor="w")
         self.deployed = tk.Frame(m, bg=C["bg"])
         self.deployed.pack(fill="x", pady=(self.px(20), 0))
         label(m, "What happened", 13, True).pack(anchor="w", pady=(self.px(18), self.px(4)))
@@ -388,15 +405,18 @@ class Screens:
                 self.after(600, self.whats_new)
         links = tk.Frame(end, bg=C["bg"])
         links.pack(anchor="w", pady=(self.px(6), 0))
-        for text, url in (("Slotwatch dashboard", "https://zuizzi.github.io/iceroot-node-guide/dashboard/"),
-                          ("Official testnet node guide", "https://docs.iceroot.com/network/run-a-testnet-node/"),
+        for text, url in (("Official testnet node guide", "https://docs.iceroot.com/network/run-a-testnet-node/"),
                           ("Web guide", "https://zuizzi.github.io/iceroot-node-guide/"),
                           ("Tool page and updates", "https://zuizzi.github.io/iceroot-node-guide/tool/")):
             self._link(links, text, lambda u=url: webbrowser.open(u), 9).pack(side="left", padx=(0, 18))
         self._render_deployed()
 
     def _home_slot(self, v):
+        v, name = self._next_view(v)
         a, b, col, line = self._slot_words(v)
+        if name:
+            line = f"{name}: {line}"
+        self._render_own()
         put(self.h_words[0], a, "miss" if col == "miss" else "ink")
         put(self.h_words[1], b, "slot")
         put(self.h_words[2], line)
@@ -408,7 +428,7 @@ class Screens:
         if box is None or not box.winfo_exists():
             return
         nodes = sorted(self.cfg["nodes"], key=lambda n: (watch.role(n) != "relay", watch.node_name(n)))
-        show, hide = (self.home_main, self.home_first) if nodes else (self.home_first, self.home_main)
+        show, hide = (self.home_main, self.home_first) if nodes or self._own() else (self.home_first, self.home_main)
         if hide.winfo_manager() or not show.winfo_manager():
             hide.pack_forget()
             show.pack(fill="both", expand=True)
@@ -418,7 +438,8 @@ class Screens:
                 "Checking your nodes..." if any(s[0] in ("Not checked yet", "Checking...") for s in states) else "Everything is running."
                 if all(s[1] == "ok" for s in states) else "")
         put(self.l_overall, text, "brick" if bad else "mute")
-        key = [(watch.node_name(n), watch.role(n)) for n in nodes]
+        own = self._own()
+        key = [(watch.node_name(n), watch.role(n), n.get("address") in own) for n in nodes]
         if key != self.cards_key:
             self.cards_key = key
             self._build_cards(box, key)
@@ -430,7 +451,7 @@ class Screens:
             if watch.role(n) == "relay":
                 self._fill(f, self._relay_facts(d))
             else:
-                self._fill(f, self._forger_facts(d, n))
+                self._fill(f, self._forger_facts(d, n))     # what its validator's panel shows has no label here
             bar.rows = rows = watch.load(n, time.time() - 86400)
             now = (len(rows), rows[-1]["ts"] if rows else 0, C["bg"])
             if now != bar.key:
@@ -448,6 +469,58 @@ class Screens:
             put(l_note, note, ncol)
         self._home_events()
 
+    OWN = (("rank", "Rank"), ("margin", "Votes ahead"), ("slot", "Slot this round"), ("missed", "Missed"),
+           ("filled", "Slots filled"), ("earned", "ROOT today"))
+
+    def _render_own(self):
+        """Panels of your validators; called every second, so it changes only what is new."""
+        own = self._own()
+        key = own, tuple(self._more())
+        if key != self.own_key:
+            self.own_key = key
+            self._build_own(own)
+        now = time.time()
+        for a, (l_name, l_word, heads, f, l_note) in zip(own, self.own_cards):
+            c = seats.card(a, self.feed.snap, self.seats.snap, now)
+            facts = c["facts"]
+            put(heads["margin"], "Votes short" if "short" in facts else "Votes ahead")
+            if "short" in facts:
+                facts["margin"] = facts.pop("short")
+            put(l_name, c["name"])
+            put(l_word, c["word"], c["color"])
+            self._fill(f, facts)
+            put(l_note, c["note"], c["ncolor"])
+
+    def _build_own(self, own):
+        box, self.own_cards = self.h_own, []
+        for w in box.winfo_children():
+            w.destroy()
+        if own:
+            label(box, "Your validator" if len(own) == 1 else "Your validators", 13, True).pack(anchor="w", pady=(0, self.px(8)))
+        else:
+            tk.Frame(box, bg=C["bg"], height=1).pack()      # an empty frame would keep its last height
+        for a in own:
+            card = tk.Frame(box, bg=C["panel"], padx=self.px(20), pady=self.px(14))
+            card.pack(fill="x", pady=(0, self.px(10)))
+            top = tk.Frame(card, bg=C["panel"])
+            top.pack(fill="x")
+            l_name = label(top, "", 16, True)
+            l_name.pack(side="left")
+            l_word = label(top, "", 11, True)
+            l_word.pack(side="right", pady=(self.px(4), 0))
+            grid = tk.Frame(card, bg=C["panel"])
+            grid.pack(fill="x", pady=(self.px(8), self.px(8)))
+            f = self._facts(grid, self.OWN, 100)
+            heads = {k: f[k][0].master.winfo_children()[0] for k, _t in self.OWN}
+            end = tk.Frame(card, bg=C["panel"])
+            end.pack(fill="x")
+            self._link(end, "Open in Slotwatch", lambda x=a: self.open_slotwatch(x), 11, True).pack(side="left")
+            if a in self._more():
+                self._link(end, "Stop tracking", lambda x=a: self.untrack_validator(x), 10).pack(side="left", padx=self.px(18))
+            l_note = label(end, "", 10, color="mute")
+            l_note.pack(side="right")
+            self.own_cards.append((l_name, l_word, heads, f, l_note))
+
     def _build_cards(self, box, nodes):
         """Empty panels; _render_deployed fills them and changes only what is new."""
         for w in box.winfo_children():
@@ -455,7 +528,7 @@ class Screens:
         self.cards = []
         for i in range(2):
             box.columnconfigure(i, weight=1, uniform="d")
-        for i, (name, role) in enumerate(nodes):
+        for i, (name, role, known) in enumerate(nodes):
             card = tk.Frame(box, bg=C["panel"], padx=self.px(20), pady=self.px(16))
             card.grid(row=i // 2, column=i % 2, sticky="nsew", padx=(0, self.px(8)) if i % 2 == 0 else (self.px(8), 0),
                       pady=(0, self.px(14)))
@@ -468,6 +541,7 @@ class Screens:
             facts = tk.Frame(card, bg=C["panel"])
             facts.pack(fill="x", pady=(self.px(10), self.px(10)))
             f = self._facts(facts, (("height", "Height"), ("peers", "Peers"), ("disk", "Disk")) if role == "relay" else
+                            (("block", "Last block"), ("link", "Relay link")) if known else
                             (("block", "Last block"), ("missed", "Missed"), ("earned", "ROOT today"), ("link", "Relay link")), 90)
             bar = tk.Canvas(card, height=self.px(12), bg=C["strip"], highlightthickness=0, bd=0, width=100)
             bar.pack(fill="x")

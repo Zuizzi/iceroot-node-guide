@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.5.0
+
+- The start screen shows your validators, one or more, as in the Android app: seat, rank, votes ahead of the first one without
+  a seat, the slot of this round, missed slots, slots filled in 30 days, ROOT earned, and the next seat check. It says so when
+  today's votes would cost a validator its seat, or win one.
+- **Track another validator** adds any other one by name or address, also without a node in the tool. With several, the
+  countdown shows whichever comes next, and the round marks the slots of all of them.
+- **Slotwatch** opens the live dashboard in a window of its own, in the tool's theme and with your validators marked. **Open in
+  Slotwatch** goes straight to one of them. It uses Microsoft Edge, or your browser when Edge is missing.
+- The Android app is unchanged.
+
 ## 2.4.0
 
 - Android: the start screen shows your validators, one or more: seat, rank, votes ahead of the first one without a seat, the

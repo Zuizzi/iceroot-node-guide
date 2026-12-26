@@ -115,7 +115,7 @@ class Core(Flows):
         self.setup_running, self.setup_role, self.draft_step = False, "relay", 0
         self.setup_note, self.form, self.secrets, self.steps = "", {}, {}, []
         self.visible, self.working, self.checked = False, None, 0
-        self.feed_addr, self.own_seen = "", []
+        self.feed_addr = ""
         api = seats.one_at_a_time(slots.ask)
         self.feed = slots.Feed(lambda: self.feed_addr, lambda: self._feed_wanted(), ask=api, cache=ops.app_dir() / "slot-days.json",
                                ledger=lambda a: rewards.Ledger(a, api, ops.app_dir() / "rewards.json"))
@@ -165,16 +165,6 @@ class Core(Flows):
         n = n or next((x for x in self.cfg["nodes"] if watch.role(x) == "forger"), None)
         # a tracked validator only without any forger: for a forger it would give the wrong moment for a restart
         return (n or {}).get("address") or self.cfg["validator"].get("address") or ("" if n else next(iter(self._more()), ""))
-
-    def _more(self):
-        """Validators you track besides those of your forgers."""
-        return self.cfg["validator"].get("more") or []
-
-    def _own(self):
-        """Addresses of all your validators: of the forgers, of the validator page, and the tracked ones."""
-        found = [n.get("address") for n in self.cfg["nodes"] if watch.role(n) == "forger"]
-        found += [self.cfg["validator"].get("address"), *self._more()]
-        return list(dict.fromkeys(a for a in found if a and forger.ADDR_RE.fullmatch(a)))
 
     def _got_status(self, fields, role, d):
         n = self._saved(fields)
@@ -305,9 +295,7 @@ class Core(Flows):
                 if addr != self.feed_addr:
                     self.feed_addr = addr
                     self.feed.wake.set()
-                if self._own() != self.own_seen:    # a forger's address arrives with its first status
-                    self.own_seen = self._own()
-                    self.seats.wake.set()
+                self._look_own()
                 self._run_pending(self._slot_view())
                 if self.visible and time.time() - getattr(self, "looked", 0) > UPDATE_EVERY:
                     self._thread(self._look_for_updates)
@@ -419,19 +407,13 @@ class Core(Flows):
         return (self.node_old.get(name) if ts is None else d) or {}
 
     def _home_slot(self, v):
-        """The countdown to whichever of your validators comes next, and all their slots in the strip."""
-        snap, now, own = self.feed.snap, time.time(), self._own()
-        views = [(a, w) for a in own if (w := slots.view({**snap, "address": a}, now)) and w["mine"]]
-        if not views:
-            return self._slot_json(v)
-        rank = {"now": 0, "before": 1, "after": 2}
-        who, first = min(views, key=lambda x: (rank[x[1]["state"]], x[1]["due"] if x[1]["state"] == "before" else -x[1]["due"]))
+        first, name = self._next_view(v)
         out = self._slot_json(first)
-        if len(own) > 1:
-            name = (self.seats.snap.get("all") or {}).get(who, {}).get("name")
+        if name:
             a, b, color, line = out["words"]
-            out["words"] = a, b, color, f"{name}: {line}" if name else line
-        out["view"]["mines"] = [w["mine"] for _a, w in views]
+            out["words"] = a, b, color, f"{name}: {line}"
+        if first and "mines" in first:
+            out["view"]["mines"] = first["mines"]
         return out
 
     def _home(self, v):
@@ -509,22 +491,14 @@ class Core(Flows):
         if who is None:
             return self._confirm("Track a validator", "The validators of your forgers are tracked by themselves. Add another "
                                  "one here to see it on the start screen.", "Track", "track", fields=[("who", "Name or address", "text")])
-        who, all_ = who.strip().lower(), self.seats.snap.get("all")
-        if not all_:
-            raise Stop("The list of validators is not here yet. Try again in a moment.")
-        address = next((a for a, x in all_.items() if who in (a, (x.get("name") or "").lower())), None)
-        if not address:
-            raise Stop("No validator on the testnet has this name or address.")
-        if address in self._own():
-            raise Stop("This validator is on the start screen already.")
-        self.cfg["validator"]["more"] = [*self._more(), address]
-        ops.save_config(self.cfg)
-        self.seats.wake.set()
+        try:
+            self._track(who)
+        except ValueError as e:
+            raise Stop(str(e)) from None
         return {"go": "home"}
 
     def api_untrack(self, address):
-        self.cfg["validator"]["more"] = [a for a in self._more() if a != address]
-        ops.save_config(self.cfg)
+        self._untrack(address)
 
     def api_slotwatch(self):
         """What the Slotwatch screen marks."""

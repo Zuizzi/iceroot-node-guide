@@ -13,7 +13,7 @@ const CONFIG = {
 };
 const PARAMS = new URLSearchParams(location.search);
 const DEMO = PARAMS.has('demo');
-const APP = PARAMS.has('app'); // a screen of the Android app (android/README.md); own= lists the user's validators
+const APP = PARAMS.has('app'); // a screen of the Android app (android/README.md)
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
 // more.js adds its panels here: each list holds functions called when that thing happens.
 const HOOKS = { ready: [], block: [], missed: [], round: [], tick: [], view: [] };
@@ -1010,17 +1010,21 @@ $('wall').addEventListener('click', () => $('stage').requestFullscreen?.());
 if (!document.fullscreenEnabled) $('wall').hidden = true;
 new ResizeObserver(resize).observe($('core'));
 
-/* ---------- Inside the Android app ---------- */
+/* ---------- Opened by the Node Tool ---------- */
+// The tool adds ?light and "&own=address,address" after the #, where it is not sent to the web server.
+function dress(own, light) {
+  document.documentElement.classList.toggle('light', light);
+  Object.assign(COLOR, light ? LIGHT : DARK);
+  for (const a of own) S.tracked.add(a);
+}
+{
+  const [hash, own = ''] = location.hash.split('&own=');
+  if (own) history.replaceState(null, '', location.pathname + location.search + hash);
+  dress(own.split(',').filter(a => /^tice1[a-z0-9]+$/.test(a)), PARAMS.has('light'));
+}
 if (APP) {
-  let direct = false; // a delegate was opened from the app's start screen
-  const dress = (own, light) => {
-    document.documentElement.classList.toggle('light', light);
-    Object.assign(COLOR, light ? LIGHT : DARK);
-    for (const a of own) S.tracked.add(a);
-  };
+  let direct = location.hash.length > 1; // a delegate was opened from the app's start screen
   document.documentElement.classList.add('app');
-  dress((PARAMS.get('own') || '').split(',').filter(Boolean), PARAMS.has('light'));
-  direct = location.hash.length > 1;
   // The app calls these when its screen changes, and for Android's back button (true: handled here).
   window.slotwatch = {
     pause(on) { S.paused = on; },

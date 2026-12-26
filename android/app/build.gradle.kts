@@ -51,12 +51,12 @@ kotlin { jvmToolchain(21); compilerOptions { jvmTarget.set(org.jetbrains.kotlin.
 // The node code is the Windows tool's own; only the window (Tk) and paramiko stay behind.
 val shared = tasks.register<Sync>("sharedPython") {
     from(tool) {
-        include("node_ops.py", "node_setup.py", "node_forger.py", "node_watch.py", "node_slots.py", "node_rewards.py",
+        include("node_ops.py", "node_setup.py", "node_forger.py", "node_watch.py", "node_slots.py", "node_rewards.py", "node_seats.py",
                 "node_update.py", "node_flows.py", "node_validator.py", "node_sync.py", "node_draft.py",
                 "heartwood-health.sh", "CHANGELOG.md")
     }
     into(layout.buildDirectory.dir("shared-python"))
-    doLast { check(destinationDir.list()!!.size == 13) { "A shared file is missing in ../tool" } }
+    doLast { check(destinationDir.list()!!.size == 14) { "A shared file is missing in ../tool" } }
 }
 
 // The Slotwatch screen is the web dashboard itself (../dashboard), with the app's fonts and frame.css for Google's fonts.

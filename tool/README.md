@@ -7,11 +7,14 @@ A Windows tool for an IceRoot heartwood **testnet relay** and its **forger**, ea
 The start screen shows:
 
 - the countdown to your validator's slot, on the running round of 53 slots
+- your validators, one or more: seat, rank, vote margin, slot, missed slots, record, ROOT earned and the next seat check.
+  Those of your forgers appear by themselves; **Track another validator** adds any other by name or address
 - your relay and forger with their state; **Open relay** and **Open forger** lead to their pages
 - **What happened**: the latest alerts, restarts, upgrades and missed slots
 
 **Set up a node** starts the setup of a relay or a forger, or adds a node that already runs. **Validator** opens the
 sync proof, the Discord application, seat and rank.
+**Slotwatch** opens the [live dashboard](https://zuizzi.github.io/iceroot-node-guide/dashboard/) in a window of its own.
 
 There is also an [Android app](../android/README.md) that does the same on a phone.
 

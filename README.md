@@ -37,7 +37,7 @@ block, and forger monitoring with the two-host upgrade order.
 | `index.html` | The web guide (single self-contained page) |
 | `tool/` | Windows tool: source, [README](tool/README.md), [CHANGELOG](tool/CHANGELOG.md) and its web page (`tool/index.html`) |
 | `android/` | Android app: Kotlin and a web view around the tool's own Python node code, [README](android/README.md) |
-| `dashboard/` | Slotwatch, the live testnet dashboard. Static files, no build step: `app.js` follows the chain and draws the rings, `more.js` adds the panels, replay, sound and alerts. The Android app shows the same files as a screen (`?app`). Add `?demo` to the address for a simulated network; API addresses are in `CONFIG` in `app.js` |
+| `dashboard/` | Slotwatch, the live testnet dashboard. Static files, no build step: `app.js` follows the chain and draws the rings, `more.js` adds the panels, replay, sound and alerts. The Android app shows the same files as a screen (`?app`). The Windows tool opens the published page with `&own=<addresses>` after the `#`. Add `?demo` to the address for a simulated network; API addresses are in `CONFIG` in `app.js` |
 | `.github/workflows/release-tool.yml` | When the tool's `VERSION` changes: builds the Windows program and installer on GitHub's Windows runner (self-tested), the portable zip, the Python zip and the signed Android app, and publishes release `v<VERSION>` |
 | `.github/workflows/android.yml` | Builds and tests the Android app for every pull request: a real SSH server, then the whole app on an emulator |
 

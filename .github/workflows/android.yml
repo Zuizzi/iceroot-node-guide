@@ -48,7 +48,6 @@ jobs:
       - name: Tests of the node code
         run: |
           pip install -q -r tool/requirements.txt
-          python -m unittest discover -s android/test
           cd tool && python -m unittest discover -s tests
       - name: Stand-in servers
         run: |

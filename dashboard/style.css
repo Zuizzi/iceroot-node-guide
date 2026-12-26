@@ -220,3 +220,13 @@ main>.dele{min-height:70vh}
 }
 
 .top h1 a{color:inherit;text-decoration:none}
+
+/* ---------- Light, for the Node Tool's light theme ---------- */
+:root.light{
+  color-scheme:light;
+  --deep:#e8f3f7;--slab:#fbfeff;--line:#c3dae4;--ink:#062536;--mute:#456474;--made:#3b8fb7;--final:#0b4966;--forge:#b36b00;--miss:#c9412a;
+}
+.light tr.now td{background:#fbeccb}
+.light tbody tr:hover{background:#e3f0f5}
+.light dialog{background:#fbfeff;color:#062536}
+.light .trk{background:#062536;color:#eaf6fa}
