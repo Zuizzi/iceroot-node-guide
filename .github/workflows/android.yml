@@ -4,7 +4,7 @@ name: Android app
 # stand-in servers. The signed app for users is built by release-tool.yml.
 on:
   pull_request:
-    paths: ["android/**", "tool/**", "dashboard/**", ".github/workflows/android.yml"]
+    paths: ["android/**", "tool/**", "dashboard/**", "signer/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 permissions:
@@ -30,11 +30,19 @@ jobs:
           base64 -d <<< "$KEYSTORE" > key.jks
           keytool -list -keystore key.jks -storepass:env PASSWORD -alias nodetool
 
+  signer:
+    uses: ./.github/workflows/signer.yml
+
   test:
-    runs-on: ubuntu-latest
+    needs: signer
+    runs-on: ubuntu-24.04     # as on a relay: the voter rewards are installed here for real
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: payout-signer
+          path: tool
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -51,7 +59,8 @@ jobs:
           cd tool && python -m unittest discover -s tests
       - name: Stand-in servers
         run: |
-          sudo useradd -m -s /bin/bash -G tty tnode
+          sudo useradd -m -s /bin/bash -G tty,sudo tnode
+          echo 'tnode:stand-in password' | sudo chpasswd
           sudo cp -r android/test tool /home/tnode/ && sudo mkdir -p /home/tnode/x/android && sudo mv /home/tnode/test /home/tnode/x/android/ && sudo mv /home/tnode/tool /home/tnode/x/
           sudo chown -R tnode: /home/tnode && sudo mkdir -p /run/sshd
           # any validator that makes blocks: the slot pages show public data
@@ -80,5 +89,17 @@ jobs:
           timeout 200 adb shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
           mkdir -p "$RUNNER_TEMP/node"
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --silent --prefix "$RUNNER_TEMP/node" playwright@1.56.1
-          export NODE_PATH="$RUNNER_TEMP/node/node_modules"
+          export NODE_PATH="$RUNNER_TEMP/node/node_modules" SUDO_PASSWORD='stand-in password'
           android/test/device.sh "$PWD/android/app/build/outputs/apk/debug/app-debug.apk" tnode "$RUNNER_TEMP/tnode.key"
+      - name: The voter rewards that the app installed
+        run: |
+          systemctl is-enabled node-payout.timer && systemctl is-active node-payout.timer
+          sudo systemctl start node-payout.service        # waits for the run
+          journalctl -u node-payout.service --no-pager -o cat | tail -20
+          jq -e '.mode == "preview" and .problem == null and .balance == "0"' /var/lib/node-payout/status.json
+          if sudo -u tnode cat /etc/node-payout/wallet.key || sudo -u tnode cat /var/lib/node-payout/state.json; then echo "::error::readable for the node user"; exit 1; fi
+          # the wallet signs inside the service's own limits
+          mapfile -t limits < <(grep -E '^(LoadCredential|NoNew|Capab|Protect|Private|Restrict|Lock|SystemCall)' /etc/systemd/system/node-payout.service | sed 's/^/--property=/')
+          to=$(jq -r .wallet /var/lib/node-payout/status.json)
+          echo "{\"nonce\":1,\"memo\":\"test\",\"max_fee\":\"1000000000000000000\",\"fees\":{\"min_fee\":\"31250000000000\",\"witness_allowance\":3000,\"transfer\":85},\"outputs\":[[\"$to\",\"1\"]]}" |
+            sudo systemd-run --quiet --wait --pipe -p User=nodepayout "${limits[@]}" /bin/sh -c '/usr/local/lib/node-payout/payout-signer sign "$CREDENTIALS_DIRECTORY/wallet" "$CREDENTIALS_DIRECTORY/secret"' | jq -e '.nonce == 1 and (.hex | length) > 10000'

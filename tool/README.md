@@ -144,7 +144,7 @@ The validator account key always stays in the IceRoot Desktop Wallet; the tool n
 - **What happened**: the start screen lists the latest alerts, restarts, upgrades and missed slots.
 
 Checks only run while the tool runs on your PC. The tool talks to your own servers over SSH, to GitHub to look for
-new releases, and to the public testnet API (api-testnet.iceroot.com) for the slots. That API sees your PC's
+new releases, and to the public testnet API (api-testnet.iceroot.com) for the slots and the voter rewards. That API sees your PC's
 address and your validator address, which is public on the chain.
 
 ## Export and import settings
@@ -180,6 +180,37 @@ A round is 53 slots of 8 seconds, one for each seated validator, in an order tha
   voters is not taken off. **Est.** marks an estimate: a day at your current rank, and sums while older blocks are still
   being read. These are testnet ROOT without value.
 
+## Voter rewards
+
+The chain records which share of its rewards a validator declares, but it pays nobody: each validator has to send the share
+itself. **Voter rewards** on the relay's page does that once a day, from the relay's server, in both apps.
+
+1. **Preview a payout** shows the last finished reward day at any share: what you earned, what each voter would get, the fees.
+2. **Set up** installs the payout program on the relay and makes a separate payout wallet there. Write down its recovery phrase.
+   It starts as **Preview only**: every day is worked out, nothing is sent.
+3. In the Desktop Wallet, under **Validator profile**, declare your share, every day, with the address of the payout wallet.
+   A declaration costs 25 ROOT and counts from the first reward day that starts at least 24 hours later.
+4. Send ROOT to the payout wallet. It holds only what you put there.
+5. Under **Settings**, choose **Send the payouts**.
+
+Good to know:
+
+- A reward day ends at 18:00 UTC and has to be paid within the next one. The time you choose stays the same in UTC, so it
+  moves by an hour on your clock between winter and summer.
+- The amounts are the public indexer's own figures for each voter, and are paid only when they add up to its total for the day. Who
+  voted for a part of the day gets that part.
+- One transaction pays up to 256 voters and costs about 0.2 ROOT. The fees come on top of the share.
+- **No double payments**: what the indexer has counted already is not paid again. A signed payment is stored before it is sent,
+  and only the same payment is sent again until it is final.
+- It stops and tells you (on the relay's page, and as an alert) when a day is above your limit, when the wallet cannot pay everybody,
+  when the declared address is another one, or when a payout did not go out. It warns below 3 payouts.
+- The key of your validator is never needed. The payout wallet's key is encrypted; the key and its passphrase are readable for
+  root only and are handed to a service with its own user. Whoever gets root on the relay can take what is in the payout wallet, so keep
+  only some days' worth there.
+- If the server is lost: set up voter rewards on the new relay with the recovery phrase. Never run them on two servers at once.
+- To remove it, send what is left to another address with the Desktop Wallet (import the recovery phrase), then on the relay:
+  `sudo systemctl disable --now node-payout.timer && sudo rm -r /etc/systemd/system/node-payout.* /etc/node-payout /usr/local/lib/node-payout /var/lib/node-payout`
+
 ## Monitor: first use
 
 After a setup the node page is ready to use. For a node set up by hand, choose **Set up a node > Add a node that
@@ -205,6 +236,7 @@ already runs**:
 | | Live logs | Streams the relay log until you press it again |
 | | Restart after my slot / Restart when it is safe | Waits until your slot cannot come for at least 2 minutes, then restarts |
 | | Restart now | Restarts the service after confirmation |
+| Voter rewards | Preview a payout, Set up / Settings, Copy payout address, Recovery phrase | See [Voter rewards](#voter-rewards) |
 | Upgrade | Check for upgrade | Compares the installed release (from `heartwood version --verbose`) with the newest testnet release on GitHub |
 | | Upgrade to ... | Takes the place of Check for upgrade when a newer release exists (see below) |
 | Server menu | Release notes | Opens the release page in the browser |

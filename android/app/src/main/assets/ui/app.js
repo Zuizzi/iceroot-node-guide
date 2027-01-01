@@ -195,6 +195,7 @@ function drawNode() {
     `<h2>Your slots, last 7 days</h2><p class="m s">${esc(n.days.text)}</p><ul class="days">` + n.days.rows.map(([d, made, missed, part]) => `<li><span>${d}</span><span class="bar">${made ? `<i style="left:0;width:${(part * 100).toFixed(1)}%"></i>` : ""}${missed.map(x => `<i class="x" style="left:${(x * 100).toFixed(1)}%"></i>`).join("")}</span><span class="${missed.length ? "miss" : ""}" style="text-align:right">${missed.length ? missed.length + " missed" : made ? made + " made" : "no slots"}</span></li>`).join("") + "</ul>" +
     (n.days.blocks.length ? `<h2>Latest blocks</h2><table><tr><th>Time</th><th>Round</th><th>Height</th><th>State</th></tr>${n.days.blocks.map(b => `<tr>${b.map(x => `<td>${x}</td>`).join("")}</tr>`).join("")}</table>` : ""));
   put("n-chart", relay ? chart() : "");
+  put("n-pay", relay ? payouts(n.payout, off) : "");
   put("n-server", `<h2>Server</h2><p class="m s">${esc(n.user)}@${esc(n.host)}, port ${n.port}${n.relay ? `, relay ${esc(n.relay)}` : ""}</p>` +
     check("Watch with alerts", n.watch, `data-set="watch_node"`) +
     (relay ? check("Back up the database before an upgrade", n.backup_db, `data-opt="backup_db"`) : check("Remove --never-signed by itself after the first block", n.auto_drop, `data-opt="auto_drop"`)) +
@@ -203,6 +204,16 @@ function drawNode() {
       : btn("Start forger", "start_forger", {}, "", off) + (n.relay ? `<button class="b" data-open="${esc(n.relay)}">Open its relay</button>` : "")) +
     btn("Change user password", "user_password", {}, "", off) + btn("Change key passphrase", "key_passphrase", {}, "", off) + btn("Release notes", "notes") +
     btn("Set up key login", "key_login", {}, "", off) + (relay ? btn("Reset database", "reset_db", {}, "bad", off) : "") + btn("Remove node", "remove", {}, "bad", off) + "</div>");
+}
+
+/** Voter rewards: how the payouts from the relay are going. */
+function payouts(v, off) {
+  return `<h2>Voter rewards</h2>` + (v.head ? `<p class="${v.color}"><b>${esc(v.head)}</b></p>` : "") + `<p class="m s">${esc(v.text)}</p>` +
+    (v.on ? facts(v.facts, { share: "Declared share", balance: "Payout wallet", next: "Next payout", last: "Last payout" }) +
+      `<p class="m s" style="margin-top:12px">Payout address</p><div class="box"><pre id="pay-addr">${esc(v.wallet)}</pre></div>` : "") +
+    `<div class="row" style="margin-top:12px">` + btn("Preview a payout", "payout_preview", {}, "", off) + btn(v.on ? "Settings" : "Set up", "payout_settings", {}, v.on ? "" : "go", off) +
+    (v.on ? `<button class="b" data-copy="pay-addr">Copy payout address</button>` + btn("Recovery phrase", "payout_phrase", {}, "", off) : "") + "</div>" +
+    (v.days.length ? `<ul class="list" style="margin-top:12px">` + v.days.map(([at, total, text, c]) => `<li><span class="k">${esc(at)}</span><span>${esc(total)}<br><small class="${c}">${esc(text)}</small></span></li>`).join("") + "</ul>" : "");
 }
 
 function chart() {
@@ -236,7 +247,7 @@ async function loadHistory() {
 }
 async function openNode(name) {
   history = null; S.node = null;
-  for (const id of ["n-head", "n-chart", "n-guard", "n-acts", "n-body", "n-server"]) put(id, "");
+  for (const id of ["n-head", "n-chart", "n-guard", "n-acts", "n-body", "n-pay", "n-server"]) put(id, "");
   if (screen === "node") trail.pop();
   await ask("open", { name });
   if (screen === "node") { outAt = -1; scrollTo(0, 0); tick(); } else go("node");
@@ -397,12 +408,13 @@ const answered = new Set();     // an answer to state() can still carry a questi
 /** c: {title, text, ok, cancel, fields, call, args, danger, other}. id: a question of a running task. */
 function dialog(c, id) {
   const d = $("ask");
-  d.innerHTML = `<h2>${esc(c.title)}</h2><p>${esc(c.text)}</p>${(c.fields ?? []).map(f => `<label><span>${esc(f.label)}</span><input data-k="${f.key}" type="${f.kind === "secret" ? "password" : "text"}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`).join("")}
+  d.innerHTML = `<h2>${esc(c.title)}</h2><p>${esc(c.text)}</p>${(c.fields ?? []).map(f => `<label><span>${esc(f.label)}</span>${f.options ? `<select data-k="${f.key}">${f.options.map(([k, t]) => `<option value="${esc(k)}" ${k === f.value ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` :
+    `<input data-k="${f.key}" type="${f.kind === "secret" ? "password" : "text"}" value="${esc(f.value)}" autocomplete="off" autocapitalize="off" spellcheck="false">`}</label>`).join("")}
     <p class="err" hidden></p><div class="row">${c.cancel === "" ? "" : `<button class="b" data-no>${esc(c.cancel ?? "Cancel")}</button>`}${c.other ? `<button class="b" data-other>${esc(c.other.label)}</button>` : ""}<button class="b ${c.danger ? "bad" : "go"}" ${c.cancel === "" ? "data-no" : ""} data-yes>${esc(c.ok)}</button></div>`;
   const end = async (yes, args) => {
     const values = {};
     for (const i of d.querySelectorAll("[data-k]")) values[i.dataset.k] = i.value;
-    if (yes && c.fields?.some(f => !values[f.key])) return err("Fill in every field.");
+    if (yes && c.fields?.some(f => !f.optional && !values[f.key])) return err("Fill in every field.");
     if (id) { answered.add(id); d.close(); d.innerHTML = ""; S.ask = null; return handle(await ask("answer", { id, yes })); }
     if (!yes || !c.call) { d.close(); d.innerHTML = ""; return; }
     for (const b of d.querySelectorAll("button")) b.disabled = true;

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import node_forger as forger
 import node_ops as ops
+import node_payout as payout
 
 FIELDS = ["ts", "active", "api", "synced", "height", "netheight", "peers_ok", "peers_total", "disk"]
 BEHIND_BLOCKS = 50        # alert when the network is this many blocks ahead
@@ -254,6 +255,9 @@ def problems(d, st, settings):
     disk = _num(d.get("disk"))
     if settings.get("disk", True) and disk is not None and disk >= int(settings.get("disk_pct", 90)):
         out["disk"] = f"Disk {disk}% full."
+    pay = payout.problem(payout.status(d), time.time())
+    if pay:
+        out["payout"] = pay[1]
     return out
 
 
@@ -288,12 +292,12 @@ def forger_problems(d, st, settings):
 TITLES = {"fdown": "Forger stopped", "link": "Forger lost its relay", "record": "No signing record",
           "refuse": "Forger refuses to sign", "forger": "Forger not attesting", "unreachable": "Server unreachable", "down": "Relay stopped", "api": "Relay not answering",
           "chain": "Wrong chain", "behind": "Relay falling behind", "peers": "No peers", "disk": "Disk almost full",
-          "upgrade": "Heartwood upgrade needed"}
+          "upgrade": "Heartwood upgrade needed", "payout": "Voter payouts need you"}
 RECOVERED = {"fdown": "Forger running again", "link": "Forger reaches its relay again",
              "record": "Signing record present", "refuse": "Forger signing again", "forger": "Forger attesting again", "unreachable": "Server reachable again", "down": "Relay running again",
              "api": "Relay answering again", "chain": "Chain check OK again", "behind": "Relay caught up",
              "peers": "Peers back", "disk": "Disk space OK again",
-             "upgrade": "Heartwood knows the upgrade"}
+             "upgrade": "Heartwood knows the upgrade", "payout": "Voter payouts are fine again"}
 
 
 def changes(old, new):
@@ -538,6 +542,10 @@ class Watcher(threading.Thread):
             st.pop("validator", None)
         for level, title, text in changes(st["problems"], new):
             self.notify(name, level, title, text)
+        pay = payout.status(d)
+        for text in payout.paid(st.get("payout"), pay):
+            self.notify(name, "ok", "Voters paid", text)
+        st["payout"] = pay or st.get("payout")
         st["problems"] = new
         st["installed"] = ops.installed_version(d) if d else None
         if self.on_status:

@@ -187,10 +187,13 @@ class Node:
             sftp.close()
 
     def put_file(self, local, remote, mode=0o600):
-        """Copy a local file to the server; the file is created private before any byte is written."""
+        """Copy a local file to the server."""
+        self.put_bytes(remote, Path(local).read_bytes(), mode)
+
+    def put_bytes(self, remote, data, mode=0o600):
+        """Write a file on the server; it is created private before any byte is written."""
         sftp = self.client.open_sftp()
         try:
-            data = Path(local).read_bytes()
             with sftp.file(remote, "wb") as f:
                 f.chmod(mode)
                 f.write(data)

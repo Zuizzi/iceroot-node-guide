@@ -1,0 +1,32 @@
+name: Payout signer
+
+# Builds signer/ (the payout wallet of the voter rewards) for the relay's server: one file without dependencies. The
+# other workflows call this one and put the program into the apps.
+on:
+  workflow_call:
+  pull_request:
+    paths: ["signer/**", "tool/node_payout*.py", ".github/workflows/signer.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        working-directory: signer
+        run: |
+          sudo apt-get install -y -qq musl-tools > /dev/null
+          rustup target add x86_64-unknown-linux-musl
+          cargo test --locked
+          cargo build --locked --release --target x86_64-unknown-linux-musl
+          cp target/x86_64-unknown-linux-musl/release/payout-signer .
+          file payout-signer && ! ldd payout-signer && sha256sum payout-signer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: payout-signer
+          path: signer/payout-signer
+          if-no-files-found: error
+          overwrite: true

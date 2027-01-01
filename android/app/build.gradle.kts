@@ -53,10 +53,12 @@ val shared = tasks.register<Sync>("sharedPython") {
     from(tool) {
         include("node_ops.py", "node_setup.py", "node_forger.py", "node_watch.py", "node_slots.py", "node_rewards.py", "node_seats.py",
                 "node_update.py", "node_flows.py", "node_validator.py", "node_sync.py", "node_draft.py",
+                "node_payout.py", "node_payout_setup.py", "payout-signer",
                 "heartwood-health.sh", "CHANGELOG.md")
     }
+    from(tool.resolve("node_payout.py")) { rename { "payout-engine" } }    // the source, for the relay's server: the app itself gets bytecode
     into(layout.buildDirectory.dir("shared-python"))
-    doLast { check(destinationDir.list()!!.size == 14) { "A shared file is missing in ../tool" } }
+    doLast { check(destinationDir.list()!!.size == 18) { "A shared file is missing in ../tool (payout-signer: see signer/README.md)" } }
 }
 
 // The Slotwatch screen is the web dashboard itself (../dashboard), with the app's fonts and frame.css for Google's fonts.

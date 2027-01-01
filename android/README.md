@@ -44,6 +44,8 @@ cd android
 ./gradlew :app:assembleDebug        # needs JDK 21, Python 3.12 and the Android SDK (platform 36)
 ```
 
+Before the first build, put `payout-signer` into `../tool/` ([how](../signer/README.md)): the app copies it to the relay for the voter rewards.
+
 ## Tests
 
 `.github/workflows/android.yml` runs all of them for every pull request.

@@ -3,3 +3,7 @@ build/
 src/
 *.spec
 __pycache__/
+!signer/src/
+signer/target/
+tool/payout-signer
+tool/payout-engine
