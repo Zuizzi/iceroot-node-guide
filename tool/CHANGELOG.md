@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.6.0
+
+- New: **Voter rewards** on the relay's page, in both apps. Once a day, at the time you choose, your voters get their share of
+  your rewards from a separate payout wallet on the relay. Your PC or phone does not have to be on.
+- **Preview a payout** shows what your voters would have got for the last reward day, and the network fees. It sends nothing.
+- After the setup it works every day out without sending. You switch the sending on when the figures look right, and it needs your
+  share declared in the Desktop Wallet with the address of the payout wallet.
+- The share is always the one you declared. Nobody is paid twice, nothing above your daily limit is sent, and the apps tell
+  you when the wallet runs low or a payout did not go out.
+
 ## 2.5.0
 
 - The start screen shows your validators, one or more, as in the Android app: seat, rank, votes ahead of the first one without

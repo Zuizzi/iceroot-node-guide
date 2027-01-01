@@ -12,6 +12,7 @@ from tkinter import messagebox, ttk
 
 import node_forger as forger
 import node_ops as ops
+import node_payout_setup as payouts
 import node_seats as seats
 import node_slots as slots
 import node_watch as watch
@@ -759,9 +760,10 @@ class Screens:
         self.chart.pack(fill="x")
         self.chart.bind("<Configure>", lambda _e: self._draw_chart())
         self._guard_panel(P, "relay").pack(fill="x", pady=P_(14))
+        self.relay_actions = []
+        self._payout_panel(P).pack(fill="x", pady=(0, P_(14)))
         acts = tk.Frame(P, bg=C["bg"])
         acts.pack(fill="x", pady=(0, P_(10)))
-        self.relay_actions = []
 
         def btn(text, cmd, style="TButton", needs=True):
             b = ttk.Button(acts, text=text, command=cmd, style=style)
@@ -776,6 +778,163 @@ class Screens:
         self.b_term = btn("SSH terminal", self.open_terminal, needs=False)
         self.b_server = btn("Server and backups", lambda: self._server_menu(self.b_server), needs=False)
         btn("Reset database", self.reset_db, "Danger.TButton")
+
+    def _payout_panel(self, P):
+        """Voter rewards: state, figures, the last days and the buttons."""
+        P_ = self.px
+        box = tk.Frame(P, bg=C["bg"])
+        top = tk.Frame(box, bg=C["bg"])
+        top.pack(fill="x")
+        label(top, "Voter rewards", 13, True).pack(side="left")
+        self.pay_head = label(top, "", 11, True, "mute")
+        self.pay_head.pack(side="left", padx=(P_(12), 0))
+        self.pay_text = wrap_to_width(label(box, "", 10, color="mute"))
+        self.pay_text.pack(fill="x", pady=(P_(2), P_(6)))
+        self.pay_more = tk.Frame(box, bg=C["bg"])
+        row = tk.Frame(self.pay_more, bg=C["bg"])
+        row.pack(fill="x")
+        self.pay_facts = self._facts(row, (("share", "Declared share"), ("balance", "Payout wallet"), ("next", "Next payout"),
+                                           ("last", "Last payout")))
+        self.pay_days = tk.Frame(self.pay_more, bg=C["bg"])
+        self.pay_days.pack(fill="x", pady=(P_(4), 0))
+        self.pay_row = tk.Frame(box, bg=C["bg"])
+        self.pay_row.pack(fill="x", pady=(P_(6), 0))
+        self.pay_btns = {}
+        for k, text, cmd in (("preview", "Preview a payout...", self.pay_preview), ("set", "Set up...", self.pay_settings),
+                             ("copy", "Copy payout address", self.pay_copy), ("phrase", "Recovery phrase...", self.pay_phrase)):
+            self.pay_btns[k] = ttk.Button(self.pay_row, text=text, command=cmd)
+        for k in ("preview", "set"):
+            self.pay_btns[k].pack(side="left", padx=(0, P_(8)))
+        self.relay_actions += [self.pay_btns[k] for k in ("preview", "set", "phrase")]
+        self._pay_key = None
+        return box
+
+    def _show_payout(self):
+        v = self._payout_view(self._current_node())
+        put(self.pay_head, v["head"], v["color"])
+        put(self.pay_text, v["text"])
+        self._fill(self.pay_facts, v["facts"])
+        key = v["on"], tuple(v["days"][:5])
+        if key == self._pay_key:
+            return
+        self._pay_key = key
+        self.pay_btns["set"].config(text="Settings..." if v["on"] else "Set up...")
+        for k in ("copy", "phrase"):
+            if v["on"]:
+                self.pay_btns[k].pack(side="left", padx=(0, self.px(8)))
+            else:
+                self.pay_btns[k].pack_forget()
+        if v["on"]:
+            self.pay_more.pack(fill="x", before=self.pay_row)
+        else:
+            self.pay_more.pack_forget()
+        for w in self.pay_days.winfo_children():
+            w.destroy()
+        for i, (at, total, text, color) in enumerate(v["days"][:5]):
+            for c, (t, col) in enumerate(((at, "mute"), (total, "ink"), (text, color))):
+                label(self.pay_days, t, 10, color=col).grid(row=i, column=c, sticky="w", padx=(0, self.px(18)))
+
+    def pay_preview(self):
+        n = self._pay_node()
+        if n:
+            title, text, fields = self._payout_share_form(n)
+            got = self._ask_form(title, text, fields, "Preview", lambda f: self._payout_share(n, f))
+            if got:
+                self.task(self._t_payout_preview, "Previewing a payout", *got)
+
+    def pay_settings(self):
+        n = self._pay_node()
+        if n:
+            title, text, fields = self._payout_form(n)
+            got = self._ask_form(title, text, fields, "Save", lambda f: self._payout_conf(n, f))
+            if got:
+                conf, phrase, password = got
+                self.task(self._t_payout_apply, "Setting up voter rewards", password, conf, phrase)
+
+    def pay_phrase(self):
+        n = self._pay_node()
+        pw = n and self._ask_password("Recovery phrase", f"Shows the recovery phrase of the payout wallet.\nEnter the password of {n['user']} "
+                                      "on the relay (not stored).")
+        if pw:
+            self.task(self._t_payout_phrase, "Opening the payout wallet", pw)
+
+    def pay_copy(self):
+        w = self._payout_view(self._current_node())["wallet"]
+        if w:
+            self.clipboard_clear()
+            self.clipboard_append(w)
+            self.l_task.config(text="Payout address copied")
+
+    def _pay_node(self):
+        n = self._current_node()
+        if not n:
+            messagebox.showinfo("Voter rewards", "Save this node first (Connection > Save node).", parent=self)
+        return n
+
+    def _payout_done(self, address, phrase):
+        """Show the payout address, and the recovery phrase unless the user typed it in."""
+        d = self._dialog("Payout wallet")
+        text = payouts.PHRASE_TEXT.split("\n\n")[0] if phrase else "The payout wallet is ready. Send ROOT to this address to fund the payouts."
+        ttk.Label(d, text=text, style="Panel.TLabel", justify="left", wraplength=self.px(520)).pack(anchor="w")
+        for head, value, lines in (("Payout address", address, 2), ("Recovery phrase", phrase, 4)):
+            if value:
+                ttk.Label(d, text=head, style="H.TLabel").pack(anchor="w", pady=(self.px(12), self.px(2)))
+                t = tk.Text(d, height=lines, width=58, wrap="word", font=MONO, bg=C["field"], fg=C["ink"], relief="flat", padx=8, pady=6)
+                t.insert("1.0", value)
+                t.config(state="disabled")
+                t.pack(anchor="w")
+        ttk.Button(d, text="I wrote it down" if phrase else "OK", style="Accent.TButton", command=d.destroy).pack(anchor="e", pady=(self.px(14), 0))
+        d.grab_set()
+
+    def _dialog(self, title):
+        d = tk.Toplevel(self)
+        d.title(title)
+        d.configure(bg=C["panel"], padx=18, pady=14)
+        d.transient(self)
+        d.resizable(False, False)
+        d.bind("<Escape>", lambda _e: d.destroy())
+        return d
+
+    def _ask_form(self, title, text, fields, button, check):
+        """Ask for several values (fields as in node_payout_setup). Returns what check(values) makes of them, or None."""
+        d = self._dialog(title)
+        ttk.Label(d, text=text, style="Panel.TLabel", justify="left", wraplength=self.px(460)).pack(anchor="w")
+        got, res, first = {}, {"v": None}, None
+        for f in fields:
+            ttk.Label(d, text=f["label"], style="Panel.TLabel").pack(anchor="w", pady=(self.px(10), 0))
+            names = dict(f.get("options", ()))
+            v = tk.StringVar(value=names.get(f.get("value"), f.get("value", "")))
+            if names:
+                w = ttk.Combobox(d, textvariable=v, values=list(names.values()), state="readonly", width=46)
+            else:
+                w = ttk.Entry(d, textvariable=v, width=48, show="•" if f["kind"] == "secret" else "")
+            w.pack(anchor="w", pady=(self.px(2), 0))
+            back = {b: a for a, b in names.items()}
+            got[f["key"]] = lambda v=v, back=back: back.get(v.get(), v.get())
+            first = first or w
+        err = ttk.Label(d, text="", style="Panel.TLabel", foreground=C["brick"], wraplength=self.px(460), justify="left")
+        err.pack(anchor="w", pady=(self.px(8), 0))
+
+        def ok(_e=None):
+            values = {k: g() for k, g in got.items()}
+            if any(not values[f["key"]] and not f.get("optional") for f in fields):
+                err.config(text="Fill in every field.")
+                return
+            try:
+                res["v"] = check(values)
+            except ValueError as e:
+                err.config(text=str(e))
+                return
+            d.destroy()
+        row = ttk.Frame(d, style="Panel.TFrame")
+        row.pack(fill="x", pady=(self.px(10), 0))
+        ttk.Button(row, text="Cancel", command=d.destroy).pack(side="right")
+        ttk.Button(row, text=button, style="Accent.TButton", command=ok).pack(side="right", padx=6)
+        d.bind("<Return>", ok)
+        first.focus_set()
+        d.grab_set()
+        self.wait_window(d)
+        return res["v"]
 
     def _build_forger(self, P):
         P_ = self.px
@@ -917,6 +1076,7 @@ class Screens:
             put(s, "", "mute")
         for k in self.checks:
             self._check(k, None, "")
+        self._show_payout()
         self._show_alert_stat()
 
     # ------------------------------------------------------------ status of the open node
@@ -935,6 +1095,7 @@ class Screens:
             days = watch.disk_forecast(watch.load(n))
             if days is not None:
                 put(self.rstat["disk"][1], f"full in about {days} days" if days < 60 else f"full in about {days // 30} months")
+        self._show_payout()
         self._show_latest()
         self._show_alert_stat()
         self._draw_chart()

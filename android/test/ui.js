@@ -105,6 +105,27 @@ let p;
   assert.match(await p.textContent('#n-head'), /41,250/);
   await p.click('[data-call=health]'); await out('finished (exit');
   await p.waitForFunction(() => !document.querySelector('.busy'));
+  // voter rewards: a preview from live data, then the real installation when the stand-in's user may use sudo
+  await p.click('[data-call=payout_preview]'); assert.strictEqual(await p.inputValue('dialog input'), '25'); await p.click('dialog [data-yes]');
+  await out('25% for the voters', 90000); await out('From the payout wallet');
+  await p.waitForFunction(() => !document.querySelector('.busy'));
+  assert.match(await p.textContent('#n-pay'), /Not set up/);
+  await p.evaluate(() => document.querySelector('#n-pay').scrollIntoView()); await pic('payout-preview');
+  if (process.env.SUDO_PASSWORD) {
+    await p.click('[data-call=payout_settings]'); await p.fill('[data-k=password]', process.env.SUDO_PASSWORD);
+    await p.fill('[data-k=limit]', 'much'); await p.click('dialog [data-yes]');
+    assert.match(await (await p.waitForSelector('dialog .err:not([hidden])')).textContent(), /number of ROOT/);
+    await p.fill('[data-k=limit]', '200'); await p.selectOption('[data-k=mode]', 'live'); await p.click('dialog [data-yes]');
+    await p.waitForFunction(() => /declared with this payout wallet/.test(document.querySelector('dialog .err').textContent));
+    await p.selectOption('[data-k=mode]', 'preview'); await pic('payout-settings'); await p.click('dialog [data-yes]');
+    await p.waitForSelector('dialog >> text=/Recovery phrase:/', { timeout: 90000 });
+    const [, address, phrase] = /Payout address:\s+(tice1\w+)\s+Recovery phrase:\s+((?:[a-z]+ ){23}[a-z]+)/.exec(await yes());
+    await p.waitForFunction(a => document.querySelector('#pay-addr')?.textContent === a, address);
+    assert.ok(!(await p.textContent('#n-out')).includes(phrase));
+    // the stand-in's validator has declared no share (android.yml picks such a one)
+    assert.match(await p.textContent('#n-pay'), /One step left: declare your share/);
+    await p.waitForFunction(() => !document.querySelector('.busy')); await pic('payout');
+  } else console.log('SKIPPED the payout setup: no SUDO_PASSWORD');
   await p.click('text=Save node key'); await p.waitForFunction(() => window.stub?.some(s => s[0] === 'save' && s[2] === 'node.key'));
   await p.click('text=Reset database'); await p.fill('dialog input', 'no'); await p.click('dialog [data-yes]');
   await p.waitForSelector('dialog .err:not([hidden])'); await p.click('dialog [data-no]');

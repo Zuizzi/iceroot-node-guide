@@ -158,8 +158,12 @@ class Node:
         Path(local).write_bytes(bytes(self.client.get(remote)))
 
     def put_file(self, local, remote, mode=0o600):
-        """Copy a local file to the server; the file is created private before any byte is written."""
-        self.client.put(_j(Path(local).read_bytes()), remote, mode)
+        """Copy a local file to the server."""
+        self.put_bytes(remote, Path(local).read_bytes(), mode)
+
+    def put_bytes(self, remote, data, mode=0o600):
+        """Write a file on the server; it is created private before any byte is written."""
+        self.client.put(_j(data), remote, mode)
 
     def put_text(self, remote, text, mode=0o755):
         self.client.put(_j(text.encode()), remote, mode)

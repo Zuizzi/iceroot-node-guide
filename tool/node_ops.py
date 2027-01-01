@@ -162,6 +162,7 @@ kv uptime "$(uptime -p)"
 kv reboot "$([ -f /var/run/reboot-required ] && echo yes || echo no)"
 kv health "$([ -x "$HOME/heartwood-health.sh" ] && echo yes || echo no)"
 kv ntp "$(cat <&7)"
+kv payout "$(cat /var/lib/node-payout/status.json 2>/dev/null)"
 """
 
 HEALTH = 'if [ -x "$HOME/heartwood-health.sh" ]; then "$HOME/heartwood-health.sh"; ' \

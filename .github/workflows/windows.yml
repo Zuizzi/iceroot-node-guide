@@ -4,16 +4,24 @@ name: Windows tool (test build)
 # the program is an artifact of the run, for trying it before a release. Releases come from release-tool.yml.
 on:
   pull_request:
-    paths: ["tool/**", ".github/workflows/windows.yml"]
+    paths: ["tool/**", "signer/**", ".github/workflows/windows.yml", ".github/workflows/signer.yml"]
 
 permissions:
   contents: read
 
 jobs:
+  signer:
+    uses: ./.github/workflows/signer.yml
+
   build:
+    needs: signer
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: payout-signer
+          path: tool
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -22,8 +30,9 @@ jobs:
       - name: Build the program
         shell: pwsh
         run: |
+          Copy-Item tool/node_payout.py tool/payout-engine   # its source runs on the relay; the program itself has only bytecode
           python -m PyInstaller --noconfirm --clean --windowed --name "IceRoot Node Tool" `
-            --icon tool/icon.ico --add-data "tool/heartwood-health.sh;." --add-data "tool/icon.ico;." --add-data "tool/CHANGELOG.md;." --add-data "tool/fonts;fonts" `
+            --icon tool/icon.ico --add-data "tool/heartwood-health.sh;." --add-data "tool/icon.ico;." --add-data "tool/CHANGELOG.md;." --add-data "tool/fonts;fonts" --add-data "tool/payout-signer;." --add-data "tool/payout-engine;." `
             --collect-submodules pystray --distpath dist --workpath build tool/iceroot_node_tool.pyw
       - name: Self-test the program
         shell: pwsh

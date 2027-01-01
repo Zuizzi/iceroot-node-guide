@@ -39,16 +39,27 @@ jobs:
             echo "exists=0" >> "$GITHUB_OUTPUT"
           fi
       - name: Check the code
-        run: python3 -m py_compile tool/node_ops.py tool/node_setup.py tool/node_watch.py tool/node_update.py tool/node_forger.py tool/node_draft.py tool/node_slots.py tool/node_rewards.py tool/node_seats.py tool/node_theme.py tool/node_screens.py tool/node_curtain.py tool/node_flows.py tool/node_ssh.py tool/node_validator.py tool/node_sync.py tool/iceroot_node_tool.pyw
+        run: python3 -m py_compile tool/node_ops.py tool/node_setup.py tool/node_watch.py tool/node_update.py tool/node_forger.py tool/node_draft.py tool/node_slots.py tool/node_rewards.py tool/node_seats.py tool/node_theme.py tool/node_screens.py tool/node_curtain.py tool/node_flows.py tool/node_ssh.py tool/node_validator.py tool/node_sync.py tool/node_payout.py tool/node_payout_setup.py tool/iceroot_node_tool.pyw
+
+  signer:
+    needs: check
+    if: needs.check.outputs.exists == '0'
+    uses: ./.github/workflows/signer.yml
+    permissions:
+      contents: read
 
   windows:
-    needs: check
+    needs: [check, signer]
     if: needs.check.outputs.exists == '0'
     runs-on: windows-latest
     env:
       VER: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: payout-signer
+          path: tool
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -60,8 +71,9 @@ jobs:
       - name: Build the program
         shell: pwsh
         run: |
+          Copy-Item tool/node_payout.py tool/payout-engine   # its source runs on the relay; the program itself has only bytecode
           python -m PyInstaller --noconfirm --clean --windowed --name "IceRoot Node Tool" `
-            --icon tool/icon.ico --add-data "tool/heartwood-health.sh;." --add-data "tool/icon.ico;." --add-data "tool/CHANGELOG.md;." --add-data "tool/fonts;fonts" `
+            --icon tool/icon.ico --add-data "tool/heartwood-health.sh;." --add-data "tool/icon.ico;." --add-data "tool/CHANGELOG.md;." --add-data "tool/fonts;fonts" --add-data "tool/payout-signer;." --add-data "tool/payout-engine;." `
             --collect-submodules pystray --distpath dist --workpath build tool/iceroot_node_tool.pyw
       - name: Self-test the program
         shell: pwsh
@@ -91,11 +103,15 @@ jobs:
           if-no-files-found: error
 
   android:
-    needs: check
+    needs: [check, signer]
     if: needs.check.outputs.exists == '0'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: payout-signer
+          path: tool
       - name: Signing key
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -130,13 +146,17 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [check, windows, android]
+    needs: [check, signer, windows, android]
     runs-on: ubuntu-latest
     env:
       VER: ${{ needs.check.outputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: payout-signer
+          path: tool
       - uses: actions/download-artifact@v4
         with:
           name: windows
@@ -150,7 +170,7 @@ jobs:
           d="src/IceRoot Node Tool"
           mkdir -p "$d"
           cp tool/iceroot_node_tool.pyw tool/node_ops.py tool/node_setup.py tool/node_watch.py tool/node_update.py tool/node_forger.py tool/node_draft.py tool/node_slots.py tool/node_rewards.py tool/node_seats.py tool/node_theme.py tool/node_screens.py tool/node_curtain.py \
-             tool/node_flows.py tool/node_ssh.py tool/node_validator.py tool/node_sync.py \
+             tool/node_flows.py tool/node_ssh.py tool/node_validator.py tool/node_sync.py tool/node_payout.py tool/node_payout_setup.py tool/payout-signer \
              tool/heartwood-health.sh tool/icon.ico tool/requirements.txt "tool/Start IceRoot Node Tool.bat" \
              tool/README.md tool/CHANGELOG.md "$d/"
           cp -r tool/fonts "$d/"

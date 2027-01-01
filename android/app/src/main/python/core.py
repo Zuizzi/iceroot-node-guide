@@ -28,6 +28,7 @@ import node_seats as seats
 import node_validator as valid
 import node_watch as watch
 from node_flows import Flows, hm
+from node_payout_setup import PHRASE_TEXT, PayoutFlows
 
 LOG_LINES = 3000
 UPDATE_EVERY = 6 * 3600
@@ -74,7 +75,7 @@ class Output:
             return {"reset": fresh, "next": end, "lines": self.lines[0 if fresh else n - self.first:]}
 
 
-class Core(Flows):
+class Core(PayoutFlows, Flows):
     """host (MainActivity's side): seal(text), unseal(text), notify(level, title, text), work(label or None, seconds),
     watch(on, minutes, text), version()."""
 
@@ -223,9 +224,9 @@ class Core(Flows):
 
     @staticmethod
     def _confirm(title, text, ok, call, danger=False, fields=(), **args):
-        """fields: (key, label, "secret", "text"); their values are added to the arguments of call."""
+        """fields: (key, label, "secret" or "text"), or dicts as in node_payout_setup; their values are added to the arguments of call."""
         return {"confirm": {"title": title, "text": text, "ok": ok, "call": call, "args": args, "danger": danger,
-                            "fields": [{"key": k, "label": lab, "kind": kind} for k, lab, kind in fields]}}
+                            "fields": [f if isinstance(f, dict) else dict(zip(("key", "label", "kind"), f)) for f in fields]}}
 
     # ------------------------------------------------------------ tasks
     def _task(self, label, fn, *a, out=None):
@@ -462,6 +463,7 @@ class Core(Flows):
             text, color = self._relay_words(d) if d else ("Reading the relay...", "mute")
             p.update(head=[text, color], facts=self._relay_facts(d))
             days = watch.disk_forecast(watch.load(n))
+            p["payout"] = self._payout_view(n)
             if days is not None and d.get("reboot") != "yes":
                 value, _sub, c, sc = p["facts"]["disk"]
                 p["facts"]["disk"] = value, f"full in about {days} days" if days < 60 else f"full in about {days // 30} months", c, sc
@@ -816,6 +818,33 @@ class Core(Flows):
             self._drop(where)
             self.log(">> Reboot sent. Press Refresh in about a minute.", "warn")
         self._task("Rebooting", t)
+
+    # ------------------------------------------------------------ voter rewards
+    def api_payout_preview(self, share=None):
+        n = self._node()
+        if share is None:
+            title, text, fields = self._payout_share_form(n)
+            return self._confirm(title, text, "Preview", "payout_preview", fields=fields)
+        self._task("Previewing a payout", self._t_payout_preview, self._where(n), *self._payout_share(n, {"share": share}))
+
+    def api_payout_settings(self, **form):
+        n = self._node()
+        if not form:
+            title, text, fields = self._payout_form(n)
+            return self._confirm(title, text, "Save", "payout_settings", fields=fields)
+        conf, phrase, password = self._payout_conf(n, form)
+        self._task("Setting up voter rewards", self._t_payout_apply, self._where(n), password, conf, phrase)
+
+    def api_payout_phrase(self, password=None):
+        n = self._node()
+        if password is None:
+            return self._confirm("Recovery phrase", f"Shows the recovery phrase of the payout wallet. Enter the password of {n['user']} on "
+                                 "the relay (not stored).", "Show", "payout_phrase", fields=[("password", "Password", "secret")])
+        self._task("Opening the payout wallet", self._t_payout_phrase, self._where(n), password)
+
+    def _payout_done(self, address, phrase):
+        self._tell("Payout wallet", PHRASE_TEXT.format(address=address, phrase=phrase) if phrase else
+                   f"The payout wallet is ready. Send ROOT to this address to fund the payouts:\n\n{address}")
 
     def api_reset_db(self, word=None):
         self._node()

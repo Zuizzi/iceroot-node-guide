@@ -29,6 +29,7 @@ import node_sync as sync  # noqa: E402
 import node_validator as valid  # noqa: E402
 from node_curtain import Curtain  # noqa: E402
 from node_flows import Flows  # noqa: E402
+from node_payout_setup import PayoutFlows, files as payout_files  # noqa: E402
 from node_screens import Screens  # noqa: E402
 from node_theme import C, FONT, MONO, use_theme  # noqa: E402
 
@@ -38,7 +39,7 @@ try:  # tray icon and notifications (Windows); the tool works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.5.0"
+VERSION = "2.6.0"
 
 
 def _tray_icon_class():
@@ -56,7 +57,7 @@ def _tray_icon_class():
     return TrayIcon
 SLOTWATCH = "https://zuizzi.github.io/iceroot-node-guide/dashboard/"
 TOOL_REPO = "Zuizzi/iceroot-node-guide"
-class App(Screens, Flows, tk.Tk):
+class App(Screens, PayoutFlows, Flows, tk.Tk):
     VERSION = VERSION
 
     def __init__(self):
@@ -2344,6 +2345,10 @@ def selftest():
     for f in ("heartwood-health.sh", "icon.ico", "fonts/Saira-Regular.ttf", "fonts/Saira-Bold.ttf"):
         if not (ops.HERE / f).exists():
             problems.append("missing " + f)
+    try:
+        assert all(payout_files().values())
+    except Exception as e:  # noqa: BLE001
+        problems.append(f"voter rewards: {e}")
     if pystray is None and ops.is_windows():
         problems.append("pystray/pillow not importable")
     try:
