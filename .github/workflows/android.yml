@@ -4,7 +4,7 @@ name: Android app
 # stand-in servers. The signed app for users is built by release-tool.yml.
 on:
   pull_request:
-    paths: ["android/**", "tool/**", "dashboard/**", "signer/**", ".github/workflows/android.yml"]
+    paths: ["android/**", "tool/**", "dashboard/**", "signer/**", ".github/workflows/android.yml", ".github/workflows/signer.yml"]
   workflow_dispatch:
 
 permissions:

@@ -4,7 +4,7 @@ name: Windows tool (test build)
 # the program is an artifact of the run, for trying it before a release. Releases come from release-tool.yml.
 on:
   pull_request:
-    paths: ["tool/**", "signer/**", ".github/workflows/windows.yml"]
+    paths: ["tool/**", "signer/**", ".github/workflows/windows.yml", ".github/workflows/signer.yml"]
 
 permissions:
   contents: read

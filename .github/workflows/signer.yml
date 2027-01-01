@@ -4,8 +4,6 @@ name: Payout signer
 # other workflows call this one and put the program into the apps.
 on:
   workflow_call:
-  pull_request:
-    paths: ["signer/**", "tool/node_payout*.py", ".github/workflows/signer.yml"]
 
 permissions:
   contents: read
@@ -23,7 +21,8 @@ jobs:
           cargo test --locked
           cargo build --locked --release --target x86_64-unknown-linux-musl
           cp target/x86_64-unknown-linux-musl/release/payout-signer .
-          file payout-signer && ! ldd payout-signer && sha256sum payout-signer
+          file payout-signer | tee /dev/stderr | grep -qE 'static-pie|statically linked'
+          sha256sum payout-signer
       - uses: actions/upload-artifact@v4
         with:
           name: payout-signer
