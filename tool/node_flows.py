@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import node_forger as forger
+import node_net as net
 import node_ops as ops
 import node_rewards as rewards
 import node_slots as slots
@@ -40,6 +41,7 @@ class Flows:
         with self.pool_locks.setdefault(fields, threading.Lock()):
             n = self.pool.get(fields)
             if not (n and n.alive()):
+                net.need((self._saved(fields) or {}).get("network"))
                 key = (self._saved(fields) or {}).get("key") or self.cfg["key"]
                 if not Path(key).exists():
                     raise RuntimeError("No SSH key yet. Use Set up key login first.")

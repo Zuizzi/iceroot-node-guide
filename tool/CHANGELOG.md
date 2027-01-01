@@ -13,6 +13,7 @@
   by itself.
 - Android: the addresses of your servers no longer show on the start screen, in titles or in notifications.
 - Android: setting up a node goes page by page, with a last check before anything runs. Back returns to where you were.
+- Mainnet is prepared: each node knows its network, and the app shows both. Mainnet cannot be chosen until a later version opens it.
 - The Windows app is unchanged.
 
 ## 2.6.0

@@ -10,9 +10,11 @@ import time
 import urllib.error
 import urllib.request
 
-RELAY = "https://api-testnet.iceroot.com/api"
-INDEXER = "https://api-testnet.iceroot.com/indexer/api"
-NETWORK = {"blockchain": "iceroot", "network": "testnet"}
+import node_net as net
+
+RELAY = net.TESTNET.public_relay
+INDEXER = net.TESTNET.public_indexer
+NETWORK = {"blockchain": "iceroot", "network": net.TESTNET.key}
 STALE = 40            # seconds without a fresh answer before the countdown is no longer trusted
 RESTART_NEEDS = 120   # free seconds wanted before a restart
 UPGRADE_NEEDS = 240   # ... and before an upgrade

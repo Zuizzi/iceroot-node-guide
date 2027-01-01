@@ -15,6 +15,7 @@ import re
 import time
 from pathlib import Path
 
+import node_net as net
 import node_ops as ops
 import node_ssh as ssh
 import node_watch as watch
@@ -109,7 +110,7 @@ def collect(cfg, made_by, with_keys=True):
         keys[kid] = text
         return kid
     for n in cfg.get("nodes", []):
-        nodes.append({**{k: n[k] for k in ("host", "port", "user", "watch", "role", "relay", "address", "link") if k in n},
+        nodes.append({**{k: n[k] for k in ("host", "port", "user", "watch", "role", "relay", "address", "link", "network") if k in n},
                       "name": watch.node_name(n), "key": key_id(n.get("key") or cfg.get("key"))})
     main = key_id(cfg.get("key"))
     hosts = {_host_id(n["host"], n["port"]) for n in nodes}
@@ -136,6 +137,8 @@ def _clean(p):
             c = {"host": host, "port": port, "user": user, "watch": bool(n.get("watch")),
                  "role": "forger" if n.get("role") == "forger" else "relay", "name": _text(n.get("name"), 80),
                  "key": n.get("key") if n.get("key") in p["keys"] else None}
+            if n.get("network"):
+                c["network"] = net.need(n["network"]).key
             if c["role"] == "forger":
                 c.update(relay=_text(n.get("relay"), 80), link="public" if n.get("link") == "public" else "wireguard")
             if n.get("address") and ADDR_RE.fullmatch(n["address"]):
@@ -157,6 +160,8 @@ def _clean(p):
         return {"nodes": nodes, "keys": keys, "main_key": p.get("main_key"), "known_hosts": known, "validator": validator,
                 "alerts": alerts, "backup_db": bool(p.get("backup_db")), "by": _text(p.get("by"), 60),
                 "made": int(p.get("made") or 0)}
+    except net.Closed as e:
+        raise SyncError(str(e)) from None
     except (KeyError, ValueError, TypeError, AttributeError, RuntimeError):
         raise SyncError("The file is damaged.") from None
 
@@ -215,7 +220,7 @@ def apply(cfg, p):
     taken = {watch.node_name(n) for n in cfg["nodes"]}
     for n in p["nodes"]:
         old = next((x for x in cfg["nodes"] if _where(x) == _where(n)), None)
-        fields = {k: n[k] for k in ("role", "relay", "link", "address", "watch") if k in n}
+        fields = {k: n[k] for k in ("role", "relay", "link", "address", "watch", "network") if k in n}
         if old:
             old.update(fields)
             if not (old.get("key") and Path(old["key"]).exists()) and n["key"]:

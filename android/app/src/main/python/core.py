@@ -18,6 +18,7 @@ from pathlib import Path
 
 import node_draft as draft
 import node_forger as forger
+import node_net as net
 import node_ops as ops
 import node_setup as setup
 import node_slots as slots
@@ -475,7 +476,7 @@ class Core(PayoutFlows, Flows):
         s = {"version": self.version, "busy": self.busy, "busy_node": self.busy_node, "theme": self.cfg["theme"], "effects": effects,
              "ask": {k: x for k, x in ask.items() if k not in ("done", "call", "args")} if ask else None,
              "update": self.tool_rel["version"] if self.tool_rel else "", "update_text": self.update_text,
-             "setup_running": self.setup_running}
+             "setup_running": self.setup_running, "nets": net.choices()}
         if screen == "home":
             s.update(**self._home())
         elif screen in NODE_SCREENS and self._current_node() and name in (None, self.open_name):
@@ -628,7 +629,7 @@ class Core(PayoutFlows, Flows):
         ver, day, last = ops.installed_version(d) or "", self._day(n), self.node_last.get(name)
         h, disk = d.get("height"), watch._num(d.get("disk"))
         p = {"name": name, "title": self._title(name), "role": role, "host": n["host"], "port": n["port"], "user": n["user"],
-             "watch": bool(n.get("watch")), "alerts": bool(self.cfg["alerts"].get("enabled")), "relay": n.get("relay") or "",
+             "network": net.of(n).label, "watch": bool(n.get("watch")), "alerts": bool(self.cfg["alerts"].get("enabled")), "relay": n.get("relay") or "",
              "pill": self._pill(n), "guard": self._guard_line(n, v), "version": ver, "latest": self.latest["tag"] if self.latest else "",
              "known": bool(self.latest), "can_upgrade": up, "pair": bool(self._linked()[1]), "reading": self._where(n) in self.reading,
              "checked": hm(last[0]) if last else "", "logs": bool(self.logs and self.logs[0] == name), "day": day,
@@ -715,8 +716,9 @@ class Core(PayoutFlows, Flows):
             raise Stop("Fill in the VPS address, the port and the username.")
         return host, port, user
 
-    def api_add_node(self, host, port, user, role, relay="", password=""):
+    def api_add_node(self, host, port, user, role, relay="", password="", network=None):
         """A node that already runs. With a password the tool's key is installed first."""
+        net.need(network)
         host, port, user = self._address(host, port, user)
         if self._saved((host, port, user)):
             raise Stop("This node is already in the list.")
@@ -729,7 +731,7 @@ class Core(PayoutFlows, Flows):
                 ops.install_key_with_password(host, port, user, password, pub)
                 self.log(">> Key installed. From now on the tool logs in without a password.", "ok")
             ops.Node(host, port, user, self.cfg["key"]).connect().close()
-            extra = {"relay": relay, "link": "wireguard"} if role == "forger" else {}
+            extra = {"network": network, **({"relay": relay, "link": "wireguard"} if role == "forger" else {})}
             n = watch.upsert_node(self.cfg, host, port, user, self.cfg["key"], role=role, **extra)
             ops.save_config(self.cfg)
             self._t_status((host, port, user))
@@ -1234,7 +1236,7 @@ class Core(PayoutFlows, Flows):
             sh.close()
 
     # ------------------------------------------------------------ setup of a new node
-    PLAIN = ("host", "port", "admin", "adminkey", "user", "harden", "link", "f_relay", "f_address", "f_ckey", "f_nkey")
+    PLAIN = ("host", "port", "admin", "adminkey", "user", "harden", "link", "f_relay", "f_address", "f_ckey", "f_nkey", "network")
 
     def _offer_resume(self):
         d = draft.load()
@@ -1255,7 +1257,7 @@ class Core(PayoutFlows, Flows):
             return
         self.engine = self.setup_failed = self.pending_draft = None
         self.setup_role, self.draft_step, self.setup_note = role, 0, ""
-        self.form, self.secrets = {"port": "22", "admin": "root", "link": "wireguard", "harden": False}, {}
+        self.form, self.secrets = {"port": "22", "admin": "root", "link": "wireguard", "harden": False, "network": net.TESTNET.key}, {}
         relays = [watch.node_name(n) for n in self.cfg["nodes"] if watch.role(n) == "relay"]
         if role == "forger":
             self.form.update(f_relay=relays[0] if relays else "", f_address=self.cfg["validator"].get("address") or "")
@@ -1343,6 +1345,7 @@ class Core(PayoutFlows, Flows):
 
     def _setup_params(self):
         f, s = self.form, self.secrets
+        net.need(f.get("network"))
         if s.get("pw1", "") != s.get("pw2", "") or s.get("pw1", "") != s.get("pw1", "").strip():
             raise Stop("The two passwords for the new user are not the same (or have spaces at the start or end).")
         try:
@@ -1427,7 +1430,7 @@ class Core(PayoutFlows, Flows):
             draft.clear()
             shutil.rmtree(self._picked(), ignore_errors=True)   # the key files are on the servers now
             self.secrets, self.draft_step = {}, 0
-            extra = {"role": self.setup_role}
+            extra = {"role": self.setup_role, "network": self.form.get("network")}
             if self.setup_role == "forger":
                 extra.update(relay=p["relay_name"], address=p["address"], link=p["link"])
                 self.cfg["validator"].setdefault("address", p["address"])

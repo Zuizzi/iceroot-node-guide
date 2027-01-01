@@ -31,7 +31,9 @@ function row(title, { value = "", sub = "", act = "", lead = "", color = "", vco
   return act ? `<button class="r" ${act} ${off ? "disabled" : ""}>${inner}${end ? icon(end, "m s") : ""}</button>` : `<div class="r">${inner}</div>`;
 }
 const toggle = (title, on, attrs, sub = "") => `<label class="r"><span class="t">${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ""}</span><input type="checkbox" role="switch" ${on ? "checked" : ""} ${attrs}></label>`;
-const pick = (title, attrs, options, value) => `<label class="r"><span class="t">${esc(title)}</span><select class="in" ${attrs}>${options.map(([v, t]) => `<option value="${esc(v)}" ${v === value ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>${icon("open", "m s")}</label>`;
+const pick = (title, attrs, options, value) => `<label class="r"><span class="t">${esc(title)}</span><select class="in" ${attrs}>${options.map(([v, t, ok]) => `<option value="${esc(v)}" ${v === value ? "selected" : ""} ${ok === false ? "disabled" : ""}>${esc(t)}</option>`).join("")}</select>${icon("open", "m s")}</label>`;
+/** Which network. One that is not open yet is shown, but cannot be chosen. */
+const network = attrs => pick("Network", attrs, S.nets ?? [], "testnet");
 const card = (...rows) => `<div class="card">${rows.filter(Boolean).join("")}</div>`;
 const head = text => `<h2>${esc(text)}</h2>`;
 const num = (name, value, sub = "", cls = "") => `<div class="num"><span>${esc(name)}</span><b class="${cls}">${esc(value)}</b>${sub ? `<span>${esc(sub)}</span>` : ""}</div>`;
@@ -237,7 +239,7 @@ function forgerBlocks(n, _relay, off) {
 function nodeServer(n, relay, off) {
   const fns = n.relay && seen.home?.cards?.find(c => c.name === n.relay);
   return card(seeAddress ? row("Address", { sub: `${n.user}@${n.host}, port ${n.port}`, act: "data-address", end: "eye" }) : row("Address", { sub: "Hidden. Tap to show", act: "data-address", end: "eye" }),
-      fns && row("Its relay", { value: fns.title, act: `data-open="${esc(n.relay)}"` }),
+      row("Network", { value: n.network }), fns && row("Its relay", { value: fns.title, act: `data-open="${esc(n.relay)}"` }),
       toggle("Alerts for this node", n.watch, `data-set="watch_node"`, n.alerts ? "" : "Alerts are off in Settings")) +
     head("Passwords and keys") + card(relay && row("Back up key and passphrase", { act: "data-backup", off }), row("Login password", { value: "Change", act: call("user_password"), off }),
       row("Key passphrase", { value: "Change", act: call("key_passphrase"), off }), row("Key login", { value: "Set up again", act: call("key_login"), off })) +
@@ -314,10 +316,10 @@ function drawAdd() {
     <label class="f"><span>SSH port</span><input id="a-port" inputmode="numeric" value="22"></label></div>
     <label class="f"><span>Password of that user</span><input id="a-pw" type="password" autocomplete="off"></label>
     <p class="hint">Used once, to put this app's key on the server. Not stored. Leave it empty when the key is there already.</p>
-    <div class="card">${pick("It is a", 'id="a-role"', [["relay", "Relay"], ["forger", "Forger"]], "relay")}<div id="a-rel" hidden>${pick("Its relay", 'id="a-relay"', relays.map(r => [r.name, r.title]), "")}</div></div>
+    <div class="card">${network('id="a-net"')}${pick("It is a", 'id="a-role"', [["relay", "Relay"], ["forger", "Forger"]], "relay")}<div id="a-rel" hidden>${pick("Its relay", 'id="a-relay"', relays.map(r => [r.name, r.title]), "")}</div></div>
     <div class="row"><button class="b go" id="a-go">Connect and save</button></div>`;
   $("a-role").onchange = e => $("a-rel").hidden = e.target.value !== "forger";
-  $("a-go").onclick = () => run("add_node", { host: $("a-host").value, port: $("a-port").value, user: $("a-user").value, role: $("a-role").value, relay: $("a-relay").value, password: $("a-pw").value });
+  $("a-go").onclick = () => run("add_node", { host: $("a-host").value, port: $("a-port").value, user: $("a-user").value, role: $("a-role").value, relay: $("a-relay").value, network: $("a-net").value, password: $("a-pw").value });
 }
 
 // ---------------------------------------------------------------- setup: short pages, then the progress
@@ -332,7 +334,7 @@ const file = (key, label, hint) => {
 };
 const PAGES = {
   server: () => ["Your server", "A fresh Ubuntu VPS. Your provider sent you these.", input("host", "Server address") + `<div class="two">${input("admin", "Admin login")}${input("port", "SSH port", "", 'inputmode="numeric"')}</div>` +
-    input("rootpw", "Admin password", "Used during the setup only. The login is root at most providers, ubuntu at some.") + file("adminkey", "Key file instead", "If the provider gave you a .pem or OpenSSH key")],
+    input("rootpw", "Admin password", "Used during the setup only. The login is root at most providers, ubuntu at some.") + file("adminkey", "Key file instead", "If the provider gave you a .pem or OpenSSH key") + card(network('data-f="network"'))],
   relay: s => ["Its relay", "The forger reaches the network only through your relay.", (s.relays.length ? card(pick("Relay", 'data-f="f_relay"', s.relays, s.form.f_relay), pick("Link", 'data-f="link"', [["wireguard", "Private tunnel"], ["public", "Public addresses"]], s.form.link)) :
     `<p class="brick">A forger needs a relay. Set up or add a relay first.</p>`) + input("relaypw", "Password of the relay's user", "For the private WireGuard tunnel (recommended) and its firewall rule. Not needed with public addresses.")],
   validator: () => ["Your validator", "From the Desktop Wallet, where you registered it.", input("f_address", "Validator account address") + file("f_ckey", "Consensus key file", "name-consensus.key. Goes to the forger only") +
@@ -471,7 +473,7 @@ async function vText() { const t = await ask("v_text", { view: S.guide?.views[vV
 // ---------------------------------------------------------------- settings: a list, each with a page of its own
 function drawSettings() {
   const s = S.settings, a = s.alerts;
-  put("settings", card(row("Alerts", { value: a.enabled ? `Every ${a.interval} min` : "Off", act: 'data-go="alerts"' }), row("Slot countdown", { value: s.countdown ? "On" : "Off", act: 'data-go="countdown"' }), row("Tracked validators", { value: s.more.length || "None", act: 'data-go="tracked"' })) +
+  put("settings", card(row("Alerts", { value: a.enabled ? `Every ${a.interval} min` : "Off", act: 'data-go="alerts"' }), row("Slot countdown", { value: s.countdown ? "On" : "Off", act: 'data-go="countdown"' }), row("Tracked validators", { value: s.more.length || "None", act: 'data-go="tracked"' }), network("data-net")) +
     head("This phone") + card(row("Move to another device", { act: 'data-go="move"' }), row("SSH key", { act: 'data-go="sshkey"' }), pick("Theme", 'data-opt="theme"', [["system", "Like the phone"], ["light", "Light"], ["dark", "Dark"]], s.theme)) +
     head("About") + card(row("Version " + S.version, { value: S.update ? `${S.update} is out` : "", vcolor: "warn", act: 'data-go="about"' }), row("Validator guide", { act: 'data-go="guide"' })) +
     `<p class="s m pad0">Unofficial community app by Zuizzi, not affiliated with or endorsed by IceRoot. Use at your own risk.</p>`);

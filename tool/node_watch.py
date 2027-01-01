@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 import node_forger as forger
+import node_net as net
 import node_ops as ops
 import node_payout as payout
 
@@ -52,7 +53,8 @@ def role(n):
 
 def upsert_node(cfg, host, port, user, key, watch=True, name=None, **extra):
     """Add or update a saved node. extra: role ('relay' or 'forger') and, for a forger, relay (the
-    relay's node name), address (validator), link ('wireguard' or 'public')."""
+    relay's node name), address (validator), link ('wireguard' or 'public'); network."""
+    extra["network"] = net.need(extra.get("network")).key
     for n in cfg["nodes"]:
         if (n["host"], int(n["port"]), n["user"]) == (host, int(port), user):
             n.update(key=key, **extra)

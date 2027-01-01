@@ -6,9 +6,10 @@ forger's part of the fees. The sums are exact once every block is read. Slotwatc
 import json
 import time
 
+import node_net as net
 import node_slots as slots
 
-START = 32437                       # blocks before this height paid nothing
+START = net.TESTNET.reward_start                       # blocks before this height paid nothing
 WEEK = 7 * 86400
 KEEP = WEEK + 2 * 86400             # seconds for which single blocks are kept; older ones are only a sum
 ROOT = 10 ** 18

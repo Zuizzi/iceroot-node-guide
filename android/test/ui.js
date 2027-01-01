@@ -151,6 +151,8 @@ let p;
   await p.click('#v-tabs [data-to=text]'); await p.selectOption('#v-view', '3'); await p.waitForFunction(() => document.querySelector('#v-pre').textContent.includes('Upgrade order'));
   // settings: every page, then a file for another device, and back
   await tab('settings'); await pic('settings');
+  assert.deepStrictEqual(await p.evaluate(() => [...document.querySelectorAll('#settings [data-net] option')].map(o => [o.value, o.disabled])), [['testnet', false], ['mainnet', true]]);
+  assert.match((await call('add_node', { host, port: 22, user, role: 'relay', network: 'mainnet' })).error, /not open/);
   for (const t of ['alerts', 'countdown', 'sshkey', 'about']) { await p.click(`#settings [data-go=${t}]`); await p.waitForSelector(`#${t}:not([hidden]) .card`); await pic(t); await p.click('[data-back]'); }
   // no label of the menu runs into the next one, on a small phone with large letters
   if (!device) {
