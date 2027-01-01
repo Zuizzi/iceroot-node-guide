@@ -36,6 +36,18 @@ jobs:
         run: |
           python -m pip install -q -r tool/requirements.txt pyinstaller
           npm install --no-save --silent playwright-core@1
+      - name: A version number just below the real one
+        # so that a test version is offered the release later
+        shell: python
+        run: |
+          import pathlib, re
+          p = pathlib.Path("tool/iceroot_node_tool.pyw")
+          def lower(m):
+              a, b, c = map(int, m.groups())
+              return f'VERSION = "{a}.{b}.{c - 1}"' if c else f'VERSION = "{a}.{b - 1}.99"'
+          s, n = re.subn(r'^VERSION = "(\d+)\.(\d+)\.(\d+)"', lower, p.read_text("utf-8"), flags=re.M)
+          assert n == 1
+          p.write_text(s, "utf-8")
       - name: Build, self-test and pack the program
         shell: pwsh
         run: tool/build.ps1
@@ -51,6 +63,12 @@ jobs:
         run: |
           Get-Content "$env:APPDATA\IceRootNodeTool\app.log" -ErrorAction SilentlyContinue
           Get-ChildItem pictures -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Length)" }
+          # small copies in the log, to look at them without a download
+          python -c "import base64, io, pathlib; from PIL import Image
+          for n in ('window', 'countdown', 'tray', 'failed'):
+              f = pathlib.Path(f'pictures/{n}.png')
+              if f.exists():
+                  b = io.BytesIO(); Image.open(f).convert('RGB').save(b, 'WEBP', quality=45); print('picture', n, base64.b64encode(b.getvalue()).decode())"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
