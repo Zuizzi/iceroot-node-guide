@@ -164,6 +164,7 @@ class App:
     def __init__(self, port=web.PORT, key=None):
         import core
         self.window = self.small = self.tray = self.webview = None
+        self.dark = self.cfg["theme"] != "light"
         self.minutes, self.replan, self.told, self.quitting, self.asking = 0, threading.Event(), False, False, False
         self.core = core.Core(os.environ.get("APPDATA") or Path.home() / ".config", Host(self))
         self.cfg = self.core.cfg
@@ -200,6 +201,7 @@ class App:
         elif name == "picked":
             return json.loads(self.core.call("picked", json.dumps({"field": args[0], "name": args[1], "path": web.private_copy(base64.b64decode(args[2]))})))
         elif name == "bars":
+            self.dark = args[0]
             for w in (self.window, self.small):
                 if w:
                     title_bar(w, args[0])
@@ -268,6 +270,7 @@ class App:
         size = self.cfg.get("window") or {}
         w, h = (max(lo, min(4000, int(size.get(k) or d))) for k, lo, d in (("w", 420, 1180), ("h", 560, 820)))
         place = {k: int(size[k]) for k in ("x", "y") if isinstance(size.get(k), (int, float))} if self._on_screen(webview, size) else {}
+        w, h = self._fit(webview, w, h)
         hidden = hidden and bool(self.tray)
         color = COLORS["light" if self.cfg["theme"] == "light" else "dark"]
         self.window = webview.create_window(NAME, self.server.url(), width=w, height=h, min_size=(420, 560), hidden=hidden, background_color=color,
@@ -278,6 +281,16 @@ class App:
         ev.restored += lambda *_: self.core.set_visible(True)
         ev.shown += lambda *_: self.core.set_visible(not hidden)
         webview.start(self._mini, private_mode=False, storage_path=str(ops.app_dir() / "webview"))
+
+    @staticmethod
+    def _fit(webview, w, h):
+        """No larger than the screen has room for, with its taskbar."""
+        try:
+            import ctypes
+            scale, s = ctypes.windll.user32.GetDpiForSystem() / 96, webview.screens[0]
+            return max(420, min(w, int(s.width / scale) - 24)), max(560, min(h, int(s.height / scale) - 72))
+        except Exception:  # noqa: BLE001
+            return w, h
 
     @staticmethod
     def _on_screen(webview, size):
@@ -367,6 +380,7 @@ class App:
             self.small = m = self.webview.create_window("Your slot", self.server.url("mini.html"), width=340, height=190, resizable=False, on_top=True,
                                                         background_color=COLORS["light" if self.cfg["theme"] == "light" else "dark"], **place)
             m.events.closing += self._mini_closing
+            m.events.shown += lambda *_: title_bar(m, self.dark)
         elif not on and self.small:
             m, self.small = self.small, None
             m.destroy()
