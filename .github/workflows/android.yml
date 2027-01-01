@@ -96,7 +96,7 @@ jobs:
           systemctl is-enabled node-payout.timer && systemctl is-active node-payout.timer
           sudo systemctl start node-payout.service        # waits for the run
           journalctl -u node-payout.service --no-pager -o cat | tail -20
-          jq -e '.mode == "preview" and .problem == null and .balance == "0"' /var/lib/node-payout/status.json
+          jq -e '.mode == "preview" and (.problem == null or .problem[0] == "address") and .balance == "0"' /var/lib/node-payout/status.json
           if sudo -u tnode cat /etc/node-payout/wallet.key || sudo -u tnode cat /var/lib/node-payout/state.json; then echo "::error::readable for the node user"; exit 1; fi
           # the wallet signs inside the service's own limits
           mapfile -t limits < <(grep -E '^(LoadCredential|NoNew|Capab|Protect|Private|Restrict|Lock|SystemCall)' /etc/systemd/system/node-payout.service | sed 's/^/--property=/')

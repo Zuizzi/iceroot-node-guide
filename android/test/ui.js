@@ -122,7 +122,8 @@ let p;
     const [, address, phrase] = /Payout address:\s+(tice1\w+)\s+Recovery phrase:\s+((?:[a-z]+ ){23}[a-z]+)/.exec(await yes());
     await p.waitForFunction(a => document.querySelector('#pay-addr')?.textContent === a, address);
     assert.ok(!(await p.textContent('#n-out')).includes(phrase));
-    assert.doesNotMatch(await p.textContent('#n-pay'), /Not set up|Needs you/);
+    // the validator is a random one: it has declared no share yet, or one with a payout address of its own
+    assert.match(await p.textContent('#n-pay'), /One step left: declare your share|Needs you\s*Your declared payout address is not this payout wallet/);
     await p.waitForFunction(() => !document.querySelector('.busy')); await pic('payout');
   } else console.log('SKIPPED the payout setup: no SUDO_PASSWORD');
   await p.click('text=Save node key'); await p.waitForFunction(() => window.stub?.some(s => s[0] === 'save' && s[2] === 'node.key'));
