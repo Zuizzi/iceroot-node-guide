@@ -16,15 +16,17 @@ function Picture($name) { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Boun
   $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $i.Save("$PWD\pictures\$name.png"); $g.Dispose() }
 function Window($t = "Slotwatch") { $h = [W]::FindWindow([NullString]::Value, $t); ($h -ne [IntPtr]::Zero) -and [W]::IsWindowVisible($h) }
 function Running { @(Get-Process "IceRoot Node Tool" -ErrorAction SilentlyContinue).Count }
+# -Wait would also wait for the app that the installer starts
+function Install($setup) { $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS" -PassThru; if (-not $p.WaitForExit(180000)) { Picture "failed"; throw "FAILED: $setup does not end" } }
 function Page($part) { node tool/tests/windows.js $part; if ($LASTEXITCODE -ne 0) { Picture "failed-$part"; throw "FAILED: $part" } }
 
 "== the last release, with settings of its own"
 gh release download --pattern IceRoot-Node-Tool-Setup.exe --dir old
-Start-Process old\IceRoot-Node-Tool-Setup.exe "/VERYSILENT /SUPPRESSMSGBOXES" -Wait
+Install old\IceRoot-Node-Tool-Setup.exe
 Get-Process "IceRoot Node Tool" -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
 Remove-Item "$data\config.json" -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force $data | Out-Null
 '{"theme": "dark", "nodes": [{"name": "tnode@192.0.2.1", "host": "192.0.2.1", "port": 22, "user": "tnode", "role": "relay", "watch": true}]}' | Set-Content "$data\config.json" -Encoding ascii
-Start-Process dist\IceRoot-Node-Tool-Setup.exe "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS" -Wait      # as the app's own update does
+Install dist\IceRoot-Node-Tool-Setup.exe      # as the app's own update does
 Until "the update opens the app" 60 { Window }
 if ((Test-Path "$menu\IceRoot Node Tool.lnk") -or -not (Test-Path "$menu\Slotwatch.lnk")) { throw "FAILED: the Start menu entry" }
 
