@@ -405,10 +405,14 @@ class Flows:
         out["day"] = "-" if day is None else rewards.text((day, 0, False)), "" if day is None else f"ROOT at rank {rank}", "ink", "mute"
         return out
 
+    def _called(self, name, _title):
+        """How an event names its node."""
+        return f"  ({name})"
+
     def _happened(self, count=6):
         """The newest alerts, actions, blocks and missed slots: ((when, text, color), ...)."""
         s = self.feed.snap if getattr(self, "feed", None) else {}
-        ev = [(e["ts"], e["title"] + (f": {e['text']}" if e["text"] else "") + f"  ({e['node']})",
+        ev = [(e["ts"], e["title"] + (f": {e['text']}" if e["text"] else "") + self._called(e["node"], e["title"]),
                {"bad": "brick", "ok": "ink"}.get(e["level"], "ink")) for e in watch.last_events(count + 2)]
         if s.get("own"):
             t, _r, h = s["own"][0]
@@ -430,6 +434,7 @@ class Flows:
         if rc == 0 and role == "relay":
             self._t_until_synced(fields, t0)
         self._t_status(fields)
+        return rc
 
     def _t_until_synced(self, fields, t0, limit=90, every=3):
         """After a relay restart: wait until its API answers and it is synced, so that a start does not look like a fault."""

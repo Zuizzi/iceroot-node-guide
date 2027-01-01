@@ -47,14 +47,14 @@ class NodeService : Service() {
         val p = getSystemService(PowerManager::class.java)
         checkLock = p.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nodetool:check").apply { setReferenceCounted(false) }
         workLock = p.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nodetool:work").apply { setReferenceCounted(false) }
-        foreground(build("IceRoot Node Tool", app.host.work.ifEmpty { "Starting..." }, 0))
+        foreground(build("Slotwatch", app.host.work.ifEmpty { "Starting..." }, 0))
         main.post(refresh)
         live = this
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // each startForegroundService wants its own startForeground
-        foreground(build("IceRoot Node Tool", app.host.work.ifEmpty { "Watching your nodes" }, 0))
+        foreground(build("Slotwatch", app.host.work.ifEmpty { "Watching your nodes" }, 0))
         shown = ""
         last = startId
         val action = intent?.action

@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.7.0
+
+- Android: the app is now called **Slotwatch**, with a new design. Each screen starts with the one thing you look for, and the
+  rest stands in clear parts: Status, Blocks and Server for a forger, Earned, Seat and Voters for a validator. It installs over
+  the old app and keeps your nodes and settings.
+- Android: every question and every result comes in a panel from below, in plain words: what a restart means for your slot
+  before, and how the node does after it. The log is one tap away, and each node has its own.
+- Android: "reboot needed" is gone. When Ubuntu wants a restart of the whole server, the node says so, with a button that can
+  wait for a safe moment and tells you when the server is back.
+- Android: faster. Screens open at once with the last known figures, Live is read before you open it, and an open page stays fresh
+  by itself.
+- Android: the addresses of your servers no longer show on the start screen, in titles or in notifications.
+- Android: setting up a node goes page by page, with a last check before anything runs. Back returns to where you were.
+- The Windows app is unchanged.
+
 ## 2.6.0
 
 - New: **Voter rewards** on the relay's page, in both apps. Once a day, at the time you choose, your voters get their share of

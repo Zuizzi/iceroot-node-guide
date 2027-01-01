@@ -485,7 +485,7 @@ HOOKS.tick.push(() => {
   put('mini', view === 'live' ? '' : `Round ${fmt(roundOf(slot))}, slot ${placeOf(slot) + 1}: ${nameOf(dueIn(slot)) || 'drawing the order'}`);
 });
 HOOKS.view.push(name => {
-  if (name === 'finality') drawFreeze();
+  if (inView('finality')) drawFreeze();
   if (name !== 'live' && FX.replay) stopReplay();
   if (name === 'live') put('mini', '');
 });
