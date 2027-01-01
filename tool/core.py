@@ -113,7 +113,7 @@ class Core(PayoutFlows, Flows):
         self.reading = set()
         self.pending = None
         self.latest = None
-        self.tool_rel = None
+        self.tool_rel, self.site = None, upd.site()
         self.update_text = ""
         self.logs = None           # (node name, stop event)
         self.local = threading.local()     # .node: whose output a thread writes
@@ -485,7 +485,7 @@ class Core(PayoutFlows, Flows):
         ask = next(iter(list(self.asks.values())), None)
         s = {"version": self.version, "unit": UNIT, "desktop": self.desktop, "busy": self.busy, "busy_node": self.busy_node, "theme": self.cfg["theme"], "effects": effects,
              "ask": {k: x for k, x in ask.items() if k not in ("done", "call", "args")} if ask else None,
-             "update": self.tool_rel["version"] if self.tool_rel else "", "update_text": self.update_text,
+             "update": self.tool_rel["version"] if self.tool_rel else "", "update_text": self.update_text, "site": self.site,
              "setup_running": self.setup_running, "nets": net.choices()}
         if screen == "home":
             s.update(**self._home())
@@ -1730,6 +1730,7 @@ class Core(PayoutFlows, Flows):
             if manual:
                 self.update_text = f"Could not reach GitHub: {e}"
             return
+        self.site = upd.site(rel["url"])
         if rel["version"] and upd.is_newer(rel["version"], self.version) and (self.desktop or upd.APK in rel["assets"]):
             self.tool_rel, self.update_text = rel, f"Version {rel['version']} is available (you have {self.version})."
         elif manual:
@@ -1745,7 +1746,7 @@ class Core(PayoutFlows, Flows):
         if self.setup_running or self.pending:
             raise Stop("Finish the running setup or restart first.")
         if self.desktop and not self.host.can_install():
-            return {"open": upd.PAGE}       # the portable and the Python version are replaced by hand
+            return {"open": self.site + "tool/"}       # the portable and the Python version are replaced by hand
 
         def prog(got, total):
             self.update_text = f"Downloading version {rel['version']}... " + (f"{got * 100 // total}%" if total else f"{got // 1048576} MB")

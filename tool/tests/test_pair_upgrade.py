@@ -1,6 +1,4 @@
-"""Relay and forger are upgraded together from either page. Needs Tk only for the import: no window is opened."""
-import importlib.machinery
-import importlib.util
+"""Relay and forger are upgraded together from either page, in both apps."""
 import sys
 import unittest
 from pathlib import Path
@@ -9,26 +7,27 @@ from unittest import mock
 TOOL = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOL))
 import node_forger as forger  # noqa: E402
+import node_flows as flows  # noqa: E402
 import node_ops as ops  # noqa: E402
 
 try:
-    import tkinter  # noqa: F401
-    loader = importlib.machinery.SourceFileLoader("node_tool", str(TOOL / "iceroot_node_tool.pyw"))
-    app = importlib.util.module_from_spec(importlib.util.spec_from_loader("node_tool", loader))
-    loader.exec_module(app)
-except ImportError:
-    app = None
+    import core
+except ImportError:  # paramiko is not installed
+    core = None
 
 OLD, NEW = "0.2.0-testnet.1", "0.2.1-testnet.1"
 RELAY = {"name": "relay", "host": "192.0.2.1", "port": 22, "user": "node", "role": "relay"}
 FORGER = {"name": "forger", "host": "192.0.2.2", "port": 22, "user": "node", "role": "forger", "relay": "relay"}
 
 
-@unittest.skipUnless(app, "Tk is not installed")
+@unittest.skipUnless(core, "paramiko is not installed")
 class Pair(unittest.TestCase):
     def tool(self, current, relay=OLD, forger_v=OLD, nodes=(RELAY, FORGER), fail=None, synced=True):
-        """An App without a window. fail: (host, step) that returns an error."""
-        a = app.App.__new__(app.App)
+        """The app without its screens. fail: (host, step) that returns an error."""
+        class App(core.Core):
+            installed = relay if current["role"] == "relay" else forger_v
+
+        a = App.__new__(App)
         steps = self.steps = []
         release = {"192.0.2.1": relay, "192.0.2.2": forger_v}
         self.shown = []
@@ -52,20 +51,17 @@ class Pair(unittest.TestCase):
             return {"active": "active", "release": "v" + release[host]}
         a.__dict__.update(
             cfg={"nodes": list(nodes), "backup_db": False}, latest={"tag": "v" + NEW, "version": NEW},
-            installed=relay if current["role"] == "relay" else forger_v, events=[],
+            events=[], desktop=True,
             node_last={"relay": (1, {"release": "v" + relay}), "forger": (1, {"release": "v" + forger_v})},
-            log=lambda *_a: None, _current_node=lambda: current, _ensure_node=lambda f: Server(f[0]),
+            log=lambda *_a: None, _current_node=lambda: current, _node=lambda: current, _ensure_node=lambda f: Server(f[0]),
             _t_status=status, ui=lambda f: f())
-        for name in ("showinfo", "showerror"):
-            m = mock.patch.object(app.messagebox, name, lambda title, text, parent=None, k=name: self.shown.append((k, title, text)))
-            m.start()
-            self.addCleanup(m.stop)
+        a._say_result = lambda good, title, text: self.shown.append((good, title, text))
         a._event = lambda *e: a.events.append(e[:2])
         return a
 
     def run_pair(self, a):
         with mock.patch.object(ops, "run_detached", lambda n, s, on_line=None: n.run(s)[0]), \
-                mock.patch.object(app.time, "sleep"):
+                mock.patch.object(flows.time, "sleep"):
             a._t_pair_upgrade(*a._linked(), "v" + NEW)
         return [s for s in self.steps if s[1] not in ("check", "status")]
 
@@ -89,19 +85,19 @@ class Pair(unittest.TestCase):
 
     def test_the_relay_page_upgrades_both(self):
         a = self.tool(RELAY)
-        a.v_backup = mock.Mock(get=lambda: False)
-        a._slot_view = lambda: None
-        a.task = lambda fn, label: fn(None)
-        with mock.patch.object(app.messagebox, "askyesno", return_value=True), \
-                mock.patch.object(app.slots, "safe", return_value=True), \
-                mock.patch.object(ops, "save_config"), \
+        a._view_of = lambda n: None
+        a._task = lambda label, fn, *args: fn(*args)
+        with mock.patch.object(core.slots, "safe", return_value=True), \
                 mock.patch.object(ops, "run_detached", lambda n, s, on_line=None: n.run(s)[0]):
-            a.upgrade()
+            ask = a.api_upgrade()
+            self.assertEqual(self.steps, [])                # the question comes first
+            self.assertIn("one after the other", ask["confirm"]["text"])
+            a.api_upgrade(sure=True, when="now")
         self.assertEqual([s for s in self.steps if s[1] not in ("check", "status")],
                          [("2", "stop"), ("1", "upgrade"), ("2", "upgrade"), ("2", "start")])
         self.assertEqual(a.events, [("relay", "ok"), ("forger", "ok")])
-        kind, title, text = self.shown[0]
-        self.assertEqual((kind, title), ("showinfo", f"Upgrade to v{NEW} successful"))
+        good, title, text = self.shown[0]
+        self.assertEqual((good, title), (True, f"Upgrade to v{NEW} successful"))
         self.assertEqual(text.count(f"{OLD} -> {NEW}, running"), 2)
 
     def test_a_missing_passphrase_file_stops_nothing(self):
@@ -112,19 +108,19 @@ class Pair(unittest.TestCase):
         a = self.tool(RELAY, fail=("192.0.2.1", "upgrade"))
         self.assertEqual(self.run_pair(a), [("2", "stop"), ("1", "upgrade"), ("2", "start")])
         self.assertEqual(a.events, [("relay", "bad"), ("forger", "bad")])
-        kind, _title, text = self.shown[0]
-        self.assertEqual(kind, "showerror")
+        good, _title, text = self.shown[0]
+        self.assertFalse(good)
         self.assertEqual(text.count(f"still on {OLD}, not upgraded"), 2)
 
     def test_a_forger_that_fails_is_started_again_and_named(self):
         a = self.tool(RELAY, fail=("192.0.2.2", "upgrade"))
         self.assertEqual(self.run_pair(a)[-1], ("2", "start"))
         self.assertEqual(a.events, [("relay", "ok"), ("forger", "bad")])
-        self.assertEqual(self.shown[0][0], "showerror")
+        self.assertFalse(self.shown[0][0])
 
     def test_a_relay_that_already_has_it_is_a_success(self):
         self.run_pair(self.tool(FORGER, relay=NEW))
-        self.assertEqual(self.shown[0][0], "showinfo")
+        self.assertTrue(self.shown[0][0])
         self.assertIn(f"already on {NEW}, running", self.shown[0][2])
 
     def test_a_process_left_on_the_old_release_is_no_success(self):

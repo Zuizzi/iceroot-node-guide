@@ -529,7 +529,7 @@ function drawKey() {
 }
 function drawAbout() {
   put("about", `<div class="hero"><p>Slotwatch</p><div class="big ink mid">${esc(S.version)}</div><p>${esc(S.update_text)}</p></div><div class="row">${S.update ? btn(`Update to ${S.update}`, "update", {}, "go") : btn("Check for updates", "update_check")}</div>` +
-    card(row("What's new", { act: "data-news" })) + head("Guides") + card(...[["Official testnet node guide", "https://docs.iceroot.com/network/run-a-testnet-node/"], ["Our web guide", "https://zuizzi.github.io/iceroot-node-guide/"], ["Live view in the browser", "https://zuizzi.github.io/iceroot-node-guide/dashboard/"]].map(([t, u]) => row(t, { act: `data-url="${u}"` }))));
+    card(row("What's new", { act: "data-news" })) + head("Guides") + card(...[["Official testnet node guide", "https://docs.iceroot.com/network/run-a-testnet-node/"], ["Our web guide", S.site], ["Live view in the browser", S.site + "dashboard/"]].map(([t, u]) => row(t, { act: `data-url="${u}"` }))));
 }
 const DRAW = { home: drawHome, validator: drawValidator, settings: drawSettings, node: drawNode, version: drawVersion, log: drawLog, alerts: drawAlerts, countdown: drawCountdown, tracked: drawTracked, move: drawMove, sshkey: drawKey, about: drawAbout, guide: drawGuide, setup: () => S.setup && drawSetup() };
 

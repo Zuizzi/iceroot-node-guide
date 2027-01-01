@@ -11,19 +11,19 @@
 <meta name="claude:search" content="A step-by-step setup guide for running an IceRoot heartwood testnet relay node on a fresh Ubuntu 24.04 server. Enter a username and server address once and every command updates; copy each command in order with one click and tick steps off as you go. Laid out like a ruled checklist with a step rail and command cards, ending in a health-check script.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Saira:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
 /* VOICE work: a calm, exact runbook for someone at a terminal
    IDEA a ruled site-engineer's checklist: numbered stations, tick marks, nothing skipped
    PICTURE the live checklist itself: your details, the step rail and the current command cards
-   COLOUR stone ground, white sheets, black ink, brick for the next action; night stone-black
-   TYPE Schibsted Grotesk 800 + Schibsted Grotesk; JetBrains Mono for commands
+   COLOUR the palette of Slotwatch: ice blue, deep blue at night, one accent for the next action
+   TYPE Saira; JetBrains Mono for commands
    LAYOUT band with title + details + progress; rail left, step sheet right; phone: chips over sheet */
-:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--sheet:light-dark(#fff,#211e1b);--ink:light-dark(#141210,#ece8e2);--mute:light-dark(#5e5852,#a49d95);--rule:light-dark(#d3cec7,#38332e);--brick:light-dark(#c8371e,#ec5b40);--ok:light-dark(#2d7a4c,#66c18c);--code:light-dark(#f4f2ef,#151311);--hl:light-dark(#fde7c2,#4a3410);--hd:light-dark(#141210,#0d0c0b);--hdink:#ece8e2}
+:root{color-scheme:light dark;--bg:light-dark(#e8f3f7,#062536);--sheet:light-dark(#fbfeff,#0b3247);--ink:light-dark(#062536,#eaf6fa);--mute:light-dark(#456474,#a3c1cf);--rule:light-dark(#c3dae4,#1f4c63);--brick:light-dark(#0b5f86,#ffb633);--on:light-dark(#fff,#062537);--bad:light-dark(#b93620,#ff8d7b);--ok:light-dark(#0b5f87,#7fd6f5);--code:light-dark(#eef6fa,#062536);--hl:light-dark(#ffe3ad,#5a4210);--hd:light-dark(#062536,#041b28);--hdink:#eaf6fa}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:16px}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Saira,system-ui,sans-serif;overflow-x:clip}
 code,pre,input.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
 button{font:inherit;cursor:pointer}
 :focus-visible{outline:3px solid var(--brick);outline-offset:2px}
@@ -34,8 +34,8 @@ button{font:inherit;cursor:pointer}
 <body>
 
 <style>
-.top{background:var(--hd);color:var(--hdink);padding:28px 0 26px}
-.top h1{font-weight:800;font-size:clamp(30px,4.4vw,46px);line-height:1.05;letter-spacing:-.02em;margin:0 0 6px;text-wrap:balance}
+.top{--brick:#ffb633;--on:#062537;--bad:#ff8d7b;background:var(--hd);color:var(--hdink);padding:28px 0 26px}
+.top h1{font-weight:700;font-size:clamp(30px,4.4vw,46px);line-height:1.05;letter-spacing:-.02em;margin:0 0 6px;text-wrap:balance}
 .top .by{margin:8px 0 0;font-size:13px;color:color-mix(in srgb,var(--hdink) 60%,transparent)}
 .top .by a{color:var(--hdink);margin-left:12px;white-space:nowrap}
 .top .sub{margin:0;color:color-mix(in srgb,var(--hdink) 72%,transparent);max-width:62ch}
@@ -43,7 +43,7 @@ button{font:inherit;cursor:pointer}
 .me{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 14px}
 .me label{display:block;font-size:13px;font-weight:600;margin-bottom:4px;color:color-mix(in srgb,var(--hdink) 80%,transparent)}
 .me input{width:100%;height:44px;font-size:16px;padding:0 12px;border-radius:6px;border:1px solid color-mix(in srgb,var(--hdink) 35%,transparent);background:color-mix(in srgb,var(--hdink) 8%,var(--hd));color:var(--hdink)}
-.me input.bad{border-color:var(--brick)}
+.me input.bad{border-color:var(--bad)}
 .me .hint{grid-column:1/-1;font-size:13px;margin:0;color:color-mix(in srgb,var(--hdink) 65%,transparent);min-height:1.4em}
 .sum{margin-top:18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(13em,1fr));gap:2px;border-top:1px solid color-mix(in srgb,var(--hdink) 22%,transparent);padding-top:12px}
 .sum div{font-size:13px;color:color-mix(in srgb,var(--hdink) 65%,transparent)}
@@ -56,7 +56,7 @@ button{font:inherit;cursor:pointer}
 @media(max-width:480px){.me{grid-template-columns:minmax(0,1fr)}}
 .tracks{display:inline-flex;gap:0;margin-top:14px;border:1px solid color-mix(in srgb,var(--hdink) 35%,transparent);border-radius:8px;overflow:hidden}
 .tracks button{border:0;background:none;color:var(--hdink);padding:8px 18px;font-weight:700;font-size:15px}
-.tracks button[aria-selected=true]{background:var(--brick);color:#fff}
+.tracks button[aria-selected=true]{background:var(--brick);color:var(--on)}
 body[data-track=relay] .ff{display:none}
 body[data-track=relay] #rail li[data-track=forger],body[data-track=forger] #rail li[data-track=relay]{display:none}
 body.all[data-track=relay] .pane[data-track=forger],body.all[data-track=forger] .pane[data-track=relay]{display:none}
@@ -69,7 +69,7 @@ body.all[data-track=relay] .pane[data-track=forger],body.all[data-track=forger] 
 <h1>IceRoot testnet node setup</h1>
 <p class="sub">Two tracks, each on its own Ubuntu 24.04 VPS: a verified heartwood <strong>relay</strong>, then the <strong>forger</strong> that signs your validator's blocks through it. Fill in your details once: every command below updates, so what you copy is ready to paste.</p>
 <div class="tracks" role="tablist"><button type="button" role="tab" data-track="relay">Relay node</button><button type="button" role="tab" data-track="forger">Forger node</button></div>
-<p class="by">Unofficial community guide by Zuizzi. Not affiliated with IceRoot. <a href="tool/">Windows tool</a> <a href="dashboard/">Live dashboard</a> <a href="https://github.com/Zuizzi/iceroot-node-guide">Source on GitHub</a></p>
+<p class="by">Unofficial community guide by Zuizzi. Not affiliated with IceRoot. <a href="tool/">Slotwatch app</a> <a href="dashboard/">Live dashboard</a> <a href="https://github.com/Zuizzi/slotwatch">Source on GitHub</a></p>
 </div>
 <form class="me" id="me" autocomplete="off">
 <div><label for="user">Username to create</label><input id="user" class="mono" data-f="user" placeholder="nodeuser" spellcheck="false" autocapitalize="off"></div>
@@ -135,7 +135,7 @@ body.all[data-track=relay] .pane[data-track=forger],body.all[data-track=forger] 
 body:not(.all) .pane{display:none}
 body:not(.all) .pane.cur{display:block}
 .kicker{margin:0 0 2px;font-size:13px;font-weight:600;color:var(--brick)}
-.pane h2{font-weight:800;font-size:clamp(25px,3vw,34px);line-height:1.08;letter-spacing:-.02em;margin:0 0 16px;text-wrap:balance}
+.pane h2{font-weight:700;font-size:clamp(25px,3vw,34px);line-height:1.08;letter-spacing:-.02em;margin:0 0 16px;text-wrap:balance}
 .pane p,.pane li{max-width:70ch}
 .pane ul{padding-left:1.2em}
 .pane :not(pre)>code{font-size:.88em;background:var(--code);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
@@ -143,14 +143,14 @@ body:not(.all) .pane.cur{display:block}
 .v.set{background:none;padding:0}
 .cmd{margin:18px 0;border:1px solid var(--rule);border-radius:8px;overflow:hidden;background:var(--code)}
 .cmdbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 6px 6px 14px;border-bottom:1px solid var(--rule);font-size:13px;font-weight:600;color:var(--mute)}
-.copy{min-height:36px;min-width:92px;padding:0 14px;border-radius:6px;border:0;background:var(--brick);color:#fff;font-weight:700;font-size:14px}
+.copy{min-height:36px;min-width:92px;padding:0 14px;border-radius:6px;border:0;background:var(--brick);color:var(--on);font-weight:700;font-size:14px}
 .cmd.copied .copy{background:var(--ok)}
 .cmd.copied .cmdbar span::after{content:" \00b7  copied";color:var(--ok)}
 .cmd pre{margin:0;padding:14px;overflow-x:auto;font-size:13.5px;line-height:1.55;tab-size:2}
 .note{border-left:4px solid var(--ok);background:color-mix(in srgb,var(--ok) 9%,var(--sheet));padding:10px 14px;border-radius:0 8px 8px 0;margin:14px 0;font-size:15px}
 .note b{display:block;font-size:13px;color:var(--ok)}
 .note ul{margin:4px 0 0;padding-left:1.1em}.note p{margin:4px 0 0}
-.note.warn{border-color:var(--brick);background:color-mix(in srgb,var(--brick) 8%,var(--sheet))}.note.warn b{color:var(--brick)}
+.note.warn{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--sheet))}.note.warn b{color:var(--bad)}
 .note.tip{border-color:var(--mute);background:color-mix(in srgb,var(--mute) 8%,var(--sheet))}.note.tip b{color:var(--mute)}
 .scroll{overflow-x:auto;margin:14px 0}
 table{border-collapse:collapse;width:100%;font-size:14.5px}
@@ -161,7 +161,7 @@ td{border-bottom:1px solid var(--rule);padding:8px 10px 8px 0;vertical-align:top
 .record label{display:block;font-size:13px;font-weight:600;margin:8px 0 4px}
 .record small{font-weight:400;color:var(--mute)}
 .record input{width:100%;height:44px;font:15px "JetBrains Mono",monospace;padding:0 10px;border:1px solid var(--rule);border-radius:6px;background:var(--code);color:var(--ink)}
-.record input.bad{border-color:var(--brick)}
+.record input.bad{border-color:var(--bad)}
 .nav{display:flex;justify-content:space-between;gap:12px;margin-top:26px;padding-top:16px;border-top:1px solid var(--rule)}
 .nav button{min-height:44px;padding:0 18px;border-radius:6px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);font-weight:600}
 .nav .next{background:var(--ink);color:var(--sheet);border-color:var(--ink)}
@@ -468,7 +468,7 @@ systemctl --user start heartwood-testnet-relay.service</code></pre></div>
 <tr><td>A second VPS</td><td>Ubuntu 24.04 x86-64, 2 vCPU, 2 GB RAM, 20 GB local SSD, ideally at another provider</td></tr>
 </tbody></table></div>
 <div class="note warn"><b>One key, one forger</b><p>Run each consensus key on exactly one forger, never two, not even for a moment during a move. Two forgers with one key can sign two blocks for one slot, which leads to jailing and withheld rewards. Missed slots are not punished.</p></div>
-<div class="note tip"><b>Easier with the tool</b><p>The <a href="tool/">Windows tool</a> does every forger step for you (<strong>Set up a forger node</strong>), copies the key files, and removes <code>--never-signed</code> after the first block.</p></div>
+<div class="note tip"><b>Easier with the app</b><p><a href="tool/">Slotwatch</a> for Windows and Android does every forger step for you (<strong>Set up a forger</strong>), copies the key files, and removes <code>--never-signed</code> after the first block.</p></div>
 <p>Fill in the forger fields at the top. The relay's node ID comes from relay step 8 (or forger step 3 if you switch to the registered node key).</p>
 <div class="nav"><button type="button" class="prev">Back</button><button type="button" class="next">Done, next step</button></div></section>
 

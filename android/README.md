@@ -2,15 +2,15 @@
 
 > Unofficial community app by Zuizzi. Not affiliated with or endorsed by IceRoot.
 
-The [Windows tool](../tool/README.md) on a phone (Android 8 or later): set up a relay or a forger on a fresh VPS, see their
+[Slotwatch for Windows](../tool/README.md) on a phone (Android 8 or later): set up a relay or a forger on a fresh VPS, see their
 state, your validators and your slot, follow the network live, restart and upgrade at a safe moment, read logs and reports, use an SSH terminal, open the validator page
 and get alerts.
 
 ## Install
 
-1. On the phone, open [IceRoot-Node-Tool.apk](https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool.apk).
+1. On the phone, open [IceRoot-Node-Tool.apk](https://github.com/Zuizzi/slotwatch/releases/latest/download/IceRoot-Node-Tool.apk).
 2. Android asks to allow installs from your browser: allow it for this once.
-3. Bring your nodes along: in the Windows tool press **Export / import**, move the file to the phone, and import it under
+3. Bring your nodes along: on the PC press **Settings > Export settings**, move the file to the phone, and import it under
    **Settings**. Delete the file afterwards: together with its password it opens your servers.
 
 New versions show up in the app under **Settings**. The app downloads them from the GitHub release and checks the SHA-256;
@@ -30,11 +30,10 @@ Android accepts an update only when it is signed with the same key.
 
 | Part | What it does |
 |---|---|
-| `../tool/node_*.py` | The Windows tool's own node code: setup, upgrades, status, slots, validator, export and import. Copied in by the build, not kept twice |
-| `app/src/main/python/core.py` | What the Windows tool's window does, for the phone: tasks, questions, the state for the screens |
+| `../tool/core.py`, `../tool/node_*.py` | What both apps do: tasks, questions, setup, upgrades, status, slots, validator, export and import. Copied in by the build, not kept twice |
 | `app/src/main/python/node_ssh.py`, `Ssh.kt` | SSH with [JSch](https://github.com/mwiede/jsch) and Bouncy Castle in the place of paramiko |
-| `app/src/main/assets/ui/` | The screens: plain HTML, CSS and JavaScript, all files in the app. Terminal: [xterm.js](https://xtermjs.org) (MIT, `xterm/LICENSE`); font: Saira (OFL, `../tool/fonts`) |
-| `../dashboard/` | The Live screen: the web dashboard itself, in a frame. Copied in by the build; `assets/ui/frame.css` leaves out what the app has already |
+| `../tool/ui/` | The screens of both apps: plain HTML, CSS and JavaScript, all files in the app. Terminal: [xterm.js](https://xtermjs.org) (MIT, `xterm/LICENSE`); font: Saira (OFL, `../tool/ui/fonts`) |
+| `../dashboard/` | The Live screen: the web dashboard itself, in a frame. Copied in by the build; `ui/frame.css` leaves out what the app has already |
 | `MainActivity.kt`, `NodeService.kt`, `App.kt` | Web view, file dialogs, background checks, notifications, key store |
 
 Python runs in the app through [Chaquopy](https://chaquo.com/chaquopy/). The version is `VERSION` in `../tool/iceroot_node_tool.pyw`.
@@ -59,7 +58,7 @@ Before the first build, put `payout-signer` into `../tool/` ([how](../signer/REA
 ## Signing and releases
 
 `release-tool.yml` builds the signed `IceRoot-Node-Tool.apk` with two repository secrets
-([Settings > Secrets and variables > Actions](https://github.com/Zuizzi/iceroot-node-guide/settings/secrets/actions)).
+([Settings > Secrets and variables > Actions](https://github.com/Zuizzi/slotwatch/settings/secrets/actions)).
 Without them it stops and releases nothing.
 
 | Secret | Value |
