@@ -63,8 +63,13 @@ jobs:
           echo 'tnode:stand-in password' | sudo chpasswd
           sudo cp -r android/test tool /home/tnode/ && sudo mkdir -p /home/tnode/x/android && sudo mv /home/tnode/test /home/tnode/x/android/ && sudo mv /home/tnode/tool /home/tnode/x/
           sudo chown -R tnode: /home/tnode && sudo mkdir -p /run/sshd
-          # any validator that makes blocks: the slot pages show public data
-          address=$(curl -fsS --retry 5 -H 'Content-Type: application/json' -d '{"network_identifier":{"blockchain":"iceroot","network":"testnet"},"limit":1}' https://api-testnet.iceroot.com/indexer/api/search/blocks | grep -oE 'tice1[a-z0-9]{50,}' | head -1)
+          # a validator that makes blocks (the slot pages show public data) and has declared no share, so that no payout alert comes
+          api() { curl -fsS --retry 5 -H 'Content-Type: application/json' -d "{\"network_identifier\":{\"blockchain\":\"iceroot\",\"network\":\"testnet\"},$2}" "https://api-testnet.iceroot.com/indexer/api$1"; }
+          address=
+          for a in $(api /search/blocks '"limit":53' | jq -r '[.blocks[].producer] | unique[]'); do
+            if api /validator/terms "\"validator_identifier\":{\"address\":\"$a\"},\"limit\":1" | jq -e '.terms == []' > /dev/null; then address=$a; break; fi
+          done
+          [ -n "$address" ] || { echo "::error::no validator without a declared share found"; exit 1; }
           sudo -iu tnode bash x/android/test/standin.sh "$address" > "$RUNNER_TEMP/tnode.key"
           chmod 600 "$RUNNER_TEMP/tnode.key"
       - name: Start an emulator
@@ -96,7 +101,7 @@ jobs:
           systemctl is-enabled node-payout.timer && systemctl is-active node-payout.timer
           sudo systemctl start node-payout.service        # waits for the run
           journalctl -u node-payout.service --no-pager -o cat | tail -20
-          jq -e '.mode == "preview" and (.problem == null or .problem[0] == "address") and .balance == "0"' /var/lib/node-payout/status.json
+          jq -e '.mode == "preview" and .problem == null and .balance == "0"' /var/lib/node-payout/status.json
           if sudo -u tnode cat /etc/node-payout/wallet.key || sudo -u tnode cat /var/lib/node-payout/state.json; then echo "::error::readable for the node user"; exit 1; fi
           # the wallet signs inside the service's own limits
           mapfile -t limits < <(grep -E '^(LoadCredential|NoNew|Capab|Protect|Private|Restrict|Lock|SystemCall)' /etc/systemd/system/node-payout.service | sed 's/^/--property=/')

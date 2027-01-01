@@ -137,8 +137,8 @@ let p;
     const [, address, phrase] = /Payout address:\s+(tice1\w+)\s+Recovery phrase:\s+((?:[a-z]+ ){23}[a-z]+)/.exec(await yes());
     await p.waitForFunction(a => document.querySelector('#pay-addr')?.textContent === a, address);
     assert.ok(!(await p.evaluate(() => ask('state', { screen: 'log' }).then(s => JSON.stringify(s.out)))).includes(phrase));
-    // the validator is a random one: it has declared no share yet, or one with a payout address of its own
-    assert.match(await p.textContent('#validator'), /One step left: declare your share|Needs you\s*Your declared payout address is not this payout wallet/);
+    // the stand-in's validator has declared no share (android.yml picks such a one)
+    assert.match(await p.textContent('#validator'), /One step left: declare your share/);
     await idle(); await pic('payout');
   } else console.log('SKIPPED the payout setup: no SUDO_PASSWORD');
   await open('Relay'); await part('server'); await p.click('[data-backup]'); await p.click('dialog >> text="Node key"');
