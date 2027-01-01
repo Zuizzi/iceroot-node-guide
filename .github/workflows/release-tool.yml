@@ -39,7 +39,7 @@ jobs:
             echo "exists=0" >> "$GITHUB_OUTPUT"
           fi
       - name: Check the code
-        run: python3 -m py_compile tool/node_ops.py tool/node_net.py tool/node_setup.py tool/node_watch.py tool/node_update.py tool/node_forger.py tool/node_draft.py tool/node_slots.py tool/node_rewards.py tool/node_seats.py tool/node_theme.py tool/node_screens.py tool/node_curtain.py tool/node_flows.py tool/node_ssh.py tool/node_validator.py tool/node_sync.py tool/node_payout.py tool/node_payout_setup.py tool/iceroot_node_tool.pyw
+        run: python3 -m py_compile tool/*.py tool/iceroot_node_tool.pyw
 
   signer:
     needs: check
@@ -52,8 +52,6 @@ jobs:
     needs: [check, signer]
     if: needs.check.outputs.exists == '0'
     runs-on: windows-latest
-    env:
-      VER: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -68,32 +66,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r tool/requirements.txt pyinstaller
-      - name: Build the program
+      - name: Build, self-test and pack the program
         shell: pwsh
-        run: |
-          Copy-Item tool/node_payout.py tool/payout-engine   # its source runs on the relay; the program itself has only bytecode
-          python -m PyInstaller --noconfirm --clean --windowed --name "IceRoot Node Tool" `
-            --icon tool/icon.ico --add-data "tool/heartwood-health.sh;." --add-data "tool/icon.ico;." --add-data "tool/CHANGELOG.md;." --add-data "tool/fonts;fonts" --add-data "tool/payout-signer;." --add-data "tool/payout-engine;." `
-            --collect-submodules pystray --distpath dist --workpath build tool/iceroot_node_tool.pyw
-      - name: Self-test the program
-        shell: pwsh
-        run: |
-          $env:APPDATA = "$env:RUNNER_TEMP\selftest"
-          New-Item -ItemType Directory -Force $env:APPDATA | Out-Null
-          $p = Start-Process -FilePath "dist\IceRoot Node Tool\IceRoot Node Tool.exe" -ArgumentList "--selftest" -Wait -PassThru
-          Get-Content "$env:APPDATA\IceRootNodeTool\selftest.txt"
-          if ($p.ExitCode -ne 0) { throw "self-test failed" }
-      - name: Build the installer
-        shell: pwsh
-        run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
-          if (-not (Test-Path $iscc)) { $iscc = (Get-Command iscc.exe).Source }
-          & $iscc "/DAppVer=$env:VER" tool\installer.iss
-          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
-      - name: Portable zip
-        shell: pwsh
-        run: Compress-Archive -Path "dist\IceRoot Node Tool" -DestinationPath dist\IceRoot-Node-Tool-Portable.zip
+        run: tool/build.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -169,11 +144,11 @@ jobs:
         run: |
           d="src/IceRoot Node Tool"
           mkdir -p "$d"
-          cp tool/iceroot_node_tool.pyw tool/node_ops.py tool/node_net.py tool/node_setup.py tool/node_watch.py tool/node_update.py tool/node_forger.py tool/node_draft.py tool/node_slots.py tool/node_rewards.py tool/node_seats.py tool/node_theme.py tool/node_screens.py tool/node_curtain.py \
-             tool/node_flows.py tool/node_ssh.py tool/node_validator.py tool/node_sync.py tool/node_payout.py tool/node_payout_setup.py tool/payout-signer \
+          cp tool/iceroot_node_tool.pyw tool/*.py tool/payout-signer \
              tool/heartwood-health.sh tool/icon.ico tool/requirements.txt "tool/Start IceRoot Node Tool.bat" \
              tool/README.md tool/CHANGELOG.md "$d/"
-          cp -r tool/fonts "$d/"
+          cp -r tool/ui "$d/"
+          mkdir "$d/slotwatch" && cp dashboard/index.html dashboard/app.js dashboard/more.js dashboard/style.css "$d/slotwatch/"
           (cd src && zip -qr ../dist/IceRoot-Node-Tool.zip "IceRoot Node Tool")
           awk -v h="## $VER" '$0==h {f=1; next} /^## / {f=0} f' tool/CHANGELOG.md > notes.md
           cat >> notes.md <<'EOF'
@@ -190,4 +165,4 @@ jobs:
           ls -la dist
       - name: Create release
         run: |
-          gh release create "v$VER" dist/IceRoot-Node-Tool* dist/SHA256SUMS.txt --title "IceRoot Node Tool $VER" --notes-file notes.md --target "$GITHUB_SHA"
+          gh release create "v$VER" dist/IceRoot-Node-Tool* dist/SHA256SUMS.txt --title "Slotwatch $VER" --notes-file notes.md --target "$GITHUB_SHA"

@@ -1,21 +1,27 @@
-name: Windows tool (test build)
+name: Windows app
 
-# Builds and self-tests the portable Windows program for every pull request that changes the tool. Nothing is published:
-# the program is an artifact of the run, for trying it before a release. Releases come from release-tool.yml.
+# Builds the Windows app and uses it on a real desktop: an update from the last release with its settings, the window, the
+# tray, files, and Start with Windows. The screens themselves are tested with servers in android.yml. Releases: release-tool.yml.
 on:
   pull_request:
-    paths: ["tool/**", "signer/**", ".github/workflows/windows.yml", ".github/workflows/signer.yml"]
+    paths: ["tool/**", "dashboard/**", "signer/**", ".github/workflows/windows.yml", ".github/workflows/signer.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   signer:
     uses: ./.github/workflows/signer.yml
 
-  build:
+  test:
     needs: signer
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -26,25 +32,28 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install packages
-        run: python -m pip install -r tool/requirements.txt pyinstaller
-      - name: Build the program
         shell: pwsh
         run: |
-          Copy-Item tool/node_payout.py tool/payout-engine   # its source runs on the relay; the program itself has only bytecode
-          python -m PyInstaller --noconfirm --clean --windowed --name "IceRoot Node Tool" `
-            --icon tool/icon.ico --add-data "tool/heartwood-health.sh;." --add-data "tool/icon.ico;." --add-data "tool/CHANGELOG.md;." --add-data "tool/fonts;fonts" --add-data "tool/payout-signer;." --add-data "tool/payout-engine;." `
-            --collect-submodules pystray --distpath dist --workpath build tool/iceroot_node_tool.pyw
-      - name: Self-test the program
+          python -m pip install -q -r tool/requirements.txt pyinstaller
+          npm install --no-save --silent playwright-core@1
+      - name: Build, self-test and pack the program
+        shell: pwsh
+        run: tool/build.ps1
+      - name: Use it
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tool/tests/windows.ps1
+      - name: What the app wrote down
+        if: always()
         shell: pwsh
         run: |
-          $env:APPDATA = "$env:RUNNER_TEMP\selftest"
-          New-Item -ItemType Directory -Force $env:APPDATA | Out-Null
-          $p = Start-Process -FilePath "dist\IceRoot Node Tool\IceRoot Node Tool.exe" -ArgumentList "--selftest" -Wait -PassThru
-          Get-Content "$env:APPDATA\IceRootNodeTool\selftest.txt"
-          if ($p.ExitCode -ne 0) { throw "self-test failed" }
+          Get-Content "$env:APPDATA\IceRootNodeTool\app.log" -ErrorAction SilentlyContinue
+          Get-ChildItem pictures -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Length)" }
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: IceRoot-Node-Tool-Portable-test
-          path: dist
-          if-no-files-found: error
-          retention-days: 14
+          name: windows-test
+          path: |
+            dist/IceRoot-Node-Tool-Setup.exe
+            pictures

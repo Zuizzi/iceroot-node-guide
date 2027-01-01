@@ -1,4 +1,4 @@
-/* The Slotwatch look, as in the Windows tool (tool/node_theme.py has the same colours). */
+/* The Slotwatch look, for Windows and Android. */
 @font-face{font-family:Saira;src:url(fonts/Saira-Regular.ttf);font-weight:400}
 @font-face{font-family:Saira;src:url(fonts/Saira-Bold.ttf);font-weight:700}
 :root,:root[data-theme=dark]{
@@ -169,3 +169,44 @@ main>section>#l-head:not([hidden]){flex-direction:row;align-items:center}#l-head
 body.slotwatch header{display:none}
 body.slotwatch main{padding:env(safe-area-inset-top) 0 calc(72px + env(safe-area-inset-bottom))}
 #slotwatch iframe{flex:1;width:100%;border:0;background:var(--bg)}
+
+/* ---------- A wide window: the menu stands on the left, and lists stand side by side ---------- */
+.pc ::-webkit-scrollbar{width:12px;height:12px}.pc ::-webkit-scrollbar-thumb{border:3px solid transparent;border-radius:99px;background:var(--ring) content-box}
+@media (hover:hover){
+  button:not(:disabled){cursor:pointer}
+  button.card:hover,.r:is(button,label):hover,nav button:hover,.ib:hover,.chips button:hover{background:var(--hi)}
+  .b:hover:not(:disabled){background:var(--press)}.b.go:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 88%,#fff)}
+  .quick button:hover span{background:var(--hi)}.seg button:hover,.quiet:hover{color:var(--ink)}
+}
+@media (min-width:860px){
+  body{padding-left:212px}
+  nav{inset:0 auto 0 0;width:212px;flex-direction:column;justify-content:flex-start;gap:4px;padding:72px 12px 16px;border:0;border-right:1px solid var(--rule)}
+  nav::before{content:"Slotwatch";position:absolute;left:26px;top:22px;font-size:20px;font-weight:700}
+  nav button{flex:none;max-width:none;min-height:48px;flex-direction:row;justify-content:flex-start;gap:12px;padding:0 14px;border-radius:12px;font-size:16px}
+  nav [aria-current]{background:var(--hi)}
+  header,main,#busy{max-width:1040px;padding-left:32px;padding-right:32px}
+  header{padding-top:16px}
+  main{padding-bottom:40px}
+  .hero .big{font-size:76px}.hero .big:not(.slot,.mid){font-size:64px}
+  main>#home:not([hidden]){display:grid;grid-template-columns:1fr;gap:20px}
+  main>section>div#h-body:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:16px 20px;align-items:start}
+  #h-body>.h2,#h-body>.list,#h-body>p,#h-body>.note{grid-column:1/-1}
+  #h-body>:is(.own,.card):only-child{grid-column:1/-1}
+  .strip{gap:3px;height:38px}.strip i{height:26px;border-radius:2px}.strip i.mine{height:38px}
+  .seg{align-self:flex-start;min-width:420px}
+  main>#node[data-tab=status]:not([hidden]){display:grid;grid-template-columns:minmax(300px,5fr) 7fr;gap:20px 32px;align-items:start}
+  #node[data-tab=status]>#n-tabs,#node[data-tab=status]>#n-note{grid-column:1/-1}
+  .ring{width:min(100%,360px)}.ring b{font-size:60px}.ring .long{font-size:38px}
+  #alerts,#countdown,#tracked,#move,#sshkey,#about,#add,#setup,#settings,#version,#guide{max-width:720px}
+  #validator,#node:not([data-tab=status]),#events{max-width:860px}
+  main .row{justify-content:flex-start}main .row>.b,.note .b{flex:0 1 auto;width:auto;min-width:220px}.checks .b{width:auto}
+  dialog{margin:auto;border-radius:20px;padding:28px 28px 24px;max-width:520px}
+  dialog::before{display:none}
+  dialog .row{justify-content:flex-end}dialog .row .b{flex:0 1 auto;min-width:130px}
+  #toast{left:228px;bottom:24px}
+  body.slotwatch main{padding:0;max-width:none}
+  body.terminal nav{display:flex}body.terminal main{padding:0;max-width:none}
+  body.log main{padding-bottom:28px}
+}
+body.mini{min-height:0;padding:12px 16px;overflow:hidden;user-select:none}
+.mini .hero{gap:0;padding:0}.mini .strip{margin-top:10px;gap:1px}.mini .hero .mid{font-size:40px}

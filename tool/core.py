@@ -1,10 +1,11 @@
-"""Slotwatch for Android - everything behind the screens.
+"""Slotwatch - everything behind the screens, for Windows and Android.
 
-The page (assets/ui/app.js) asks for state() about once a second and calls the methods named api_* when a button is
-pressed. What the tool does on the servers is the Windows tool's own code (node_*.py from tool/).
+The page (ui/app.js) asks for state() about once a second and calls the methods named api_* when a button is
+pressed. What happens on the servers is in node_*.py. What the two systems do in different ways is in host: App.kt on Android,
+iceroot_node_tool.pyw on Windows.
 
 An api_* method returns None or a dict. {"confirm": {...}} makes the page ask first and then call another method,
-{"error": text} shows a message, {"save": {...}} hands a file to Android's save dialog, {"open": url} opens a page.
+{"error": text} shows a message, {"save": {...}} lets the user save a file, {"open": url} opens a page.
 """
 import base64
 import json
@@ -45,7 +46,7 @@ class Stop(Exception):
 
 
 def _tag(text):
-    """Color of an output line, as in the Windows tool."""
+    """Color of an output line."""
     low = text.lower()
     return ("ok" if "[ ok ]" in low or text.startswith(">> ") and "done" in low or text.startswith("OK ") or "setup complete" in low else
             "bad" if text.startswith(("!!", "FAIL")) or "[fail]" in low or " error" in low else
@@ -86,13 +87,15 @@ class Output:
 
 
 class Core(PayoutFlows, Flows):
-    """host (MainActivity's side): seal(text), unseal(text), notify(level, title, text), work(label or None, seconds),
-    watch(on, minutes, text), version()."""
+    """host: seal(text), unseal(text), notify(level, title, text), work(label or ""), watch(on, minutes, checks), version().
+    On a PC also desktop = True, autostart(on), install(path) and can_install()."""
 
     def __init__(self, folder, host):
         os.environ["APPDATA"] = str(folder)
         self.host = host
         self.version = str(host.version())
+        self.desktop = bool(getattr(host, "desktop", False))
+        self.device = "PC" if self.desktop else "phone"
         # When the key store refuses, the draft is kept without its secrets (OSError is what node_draft expects)
         draft.seal = lambda secrets: str(self._key_store(host.seal, json.dumps(secrets)))
         draft.unseal = lambda text: json.loads(str(self._key_store(host.unseal, text)))
@@ -285,7 +288,7 @@ class Core(PayoutFlows, Flows):
 
     # ------------------------------------------------------------ tasks
     def _task(self, label, fn, *a, out=None, done=None, show=False):
-        """Run fn in a thread. One at a time, as in the Windows tool.
+        """Run fn in a thread. One at a time.
         done(what fn returned) gives (good, title, text) to say at the end. show: its output is the result, the page opens it."""
         here = self._here()
         with self.lock:
@@ -329,7 +332,7 @@ class Core(PayoutFlows, Flows):
         return {"go": "log"} if show else None
 
     def _work(self):
-        """Tell Android whether something runs that must go on with the screen off."""
+        """Tell the system whether something runs that must go on with the screen off."""
         label = "Setting up a node" if self.setup_running else self.busy or \
             (f"{self.pending['label']} waits for a safe moment" if self.pending else None)
         if label != self.working:
@@ -408,6 +411,11 @@ class Core(PayoutFlows, Flows):
                 self.checked = time.time()
                 self._thread(self.background_check, True)
 
+    def api_mini(self):
+        """The small window of the slot countdown on a PC."""
+        bad = [self._title(name) for name, pr in list(self.node_problems.items()) if pr]
+        return {"hero": self._hero(self._slot_view()), "theme": self.cfg["theme"], "bad": f"{', '.join(bad)}: needs a look" if bad else ""}
+
     def ongoing(self):
         """[title, text, due]: the lasting notification. due: time of your slot, or 0."""
         v = self._slot_view() if self.cfg.get("countdown") else None
@@ -475,7 +483,7 @@ class Core(PayoutFlows, Flows):
         if who is not None:
             self.v_who = who
         ask = next(iter(list(self.asks.values())), None)
-        s = {"version": self.version, "unit": UNIT, "busy": self.busy, "busy_node": self.busy_node, "theme": self.cfg["theme"], "effects": effects,
+        s = {"version": self.version, "unit": UNIT, "desktop": self.desktop, "busy": self.busy, "busy_node": self.busy_node, "theme": self.cfg["theme"], "effects": effects,
              "ask": {k: x for k, x in ask.items() if k not in ("done", "call", "args")} if ask else None,
              "update": self.tool_rel["version"] if self.tool_rel else "", "update_text": self.update_text,
              "setup_running": self.setup_running, "nets": net.choices()}
@@ -764,7 +772,7 @@ class Core(PayoutFlows, Flows):
     def api_remove(self, sure=False):
         n = self._node()
         if not sure:
-            return self._confirm(f"Remove the {watch.role(n)}?", f"Remove this {watch.role(n)} from the phone? Nothing changes on the server, and "
+            return self._confirm(f"Remove the {watch.role(n)}?", f"Remove this {watch.role(n)} from this {self.device}? Nothing changes on the server, and "
                                  "its history is kept.", "Remove", "remove", True, sure=True)
         self._drop(self._where(n))
         self.cfg["nodes"].remove(n)
@@ -903,7 +911,7 @@ class Core(PayoutFlows, Flows):
                 text = (f"From {self.installed} to {tag}.\n\nThe app runs heartwood update: it checks the release "
                         "signature, " + ("backs up the database, " if backup else "") + "swaps the binary, waits for the relay's "
                         "sync and rolls back if the relay does not start.")
-            text += "\n\nRead the release notes first. The upgrade goes on when the phone's screen is off."
+            text += "\n\nRead the release notes first. " + ("Keep the app open until it is done." if self.desktop else "The upgrade goes on when the phone's screen is off.")
             c = self._confirm(f"Upgrade to {tag}?", text, "Upgrade", "upgrade", sure=True, when="now")
             if fns and not slots.safe(self._view_of(n), slots.UPGRADE_NEEDS):
                 c["confirm"]["text"] += ("\n\nYour slot could come while the forger is stopped. The app can wait until "
@@ -1312,7 +1320,7 @@ class Core(PayoutFlows, Flows):
                 "node_id": res.get("node_id") or "", "stopping": bool(self.setup_stop and self.setup_stop.is_set())}
 
     def api_setup_form(self, fields):
-        """What was typed. Secrets are kept sealed by the phone's key store."""
+        """What was typed. Secrets are kept sealed by the system's key store."""
         if self.setup_running:
             return
         before = {k: self.form.get(k) for k in ("harden", "link", "f_nkey")}
@@ -1329,8 +1337,8 @@ class Core(PayoutFlows, Flows):
     def _key_store(fn, text):
         try:
             return fn(text)
-        except Exception as e:      # any Java exception
-            raise OSError(f"the phone's key store: {e}") from e
+        except Exception as e:      # on Android any Java exception
+            raise OSError(f"the key store: {e}") from e
 
     def _save_draft(self):
         if self.form.get("host") or self.form.get("user") or self.draft_step or any(self.secrets.values()):
@@ -1346,7 +1354,7 @@ class Core(PayoutFlows, Flows):
         return d
 
     def api_picked(self, field, path, name):
-        """A file chosen on the phone; path is a private copy of it. Key files keep their names."""
+        """A file that was chosen; path is a private copy of it. Key files keep their names."""
         if field == "settings":
             return self._confirm("Import settings", f"Password of {name} (the one chosen at the export).", "Open", "import_read",
                                  fields=[("password", "Password", "secret")], path=path)
@@ -1385,7 +1393,7 @@ class Core(PayoutFlows, Flows):
                      node_key=f.get("f_nkey") or "", key_pass=s.get("kpass", ""))
             for k in ("consensus_key", "node_key"):
                 if p[k] and not Path(p[k]).is_file():
-                    raise Stop("Choose the key file again: the copy on this phone is gone.")
+                    raise Stop(f"Choose the key file again: the copy on this {self.device} is gone.")
         return p
 
     def api_setup_start(self, fields=None, sure=False):
@@ -1606,7 +1614,7 @@ class Core(PayoutFlows, Flows):
 
     def api_v_proof(self):
         def fn(n, node):
-            proof, nid = valid.sync_proof(n, node, int(self.cfg["validator"].get("p2p") or 17668), self.vout.add, "this phone")
+            proof, nid = valid.sync_proof(n, node, int(self.cfg["validator"].get("p2p") or 17668), self.vout.add, f"this {self.device}")
             if nid:
                 self.cfg["validator"]["node_id"] = nid
             if proof:
@@ -1639,7 +1647,8 @@ class Core(PayoutFlows, Flows):
     def _settings_page(self):
         al = self.cfg["alerts"]
         pub = Path(self.cfg["key"] + ".pub")
-        return {"alerts": {k: al.get(k) for k in ("enabled", "interval", "behind", "disk", "release", "disk_pct")},
+        return {"alerts": {k: al.get(k) for k in ("enabled", "interval", "behind", "disk", "release", "disk_pct")} | {
+                    "tray": al.get("tray", True), "autostart": bool(al.get("autostart"))},
                 "validator": bool(al.get("validator")), "v_line": self._v_watch_line(), "behind_blocks": watch.BEHIND_BLOCKS, "countdown": bool(self.cfg.get("countdown")), "theme": self.cfg["theme"],
                 "key": pub.read_text().strip() if pub.exists() else "",
                 "nodes": [[watch.node_name(n), self._title(watch.node_name(n)), bool(n.get("watch"))] for n in self.cfg["nodes"]],
@@ -1649,8 +1658,13 @@ class Core(PayoutFlows, Flows):
         al = self.cfg["alerts"]
         for k, v in values.items():
             if k == "interval":
-                al[k] = min(60, max(5, int(v)))
+                al[k] = min(60, max(2 if self.desktop else 5, int(v)))
             elif k in ("enabled", "behind", "disk", "release"):
+                al[k] = bool(v)
+            elif k == "tray" and self.desktop:
+                al[k] = bool(v)
+            elif k == "autostart" and self.desktop:
+                self.host.autostart(bool(v))
                 al[k] = bool(v)
             elif k == "countdown":
                 self.cfg["countdown"] = bool(v)
@@ -1686,7 +1700,7 @@ class Core(PayoutFlows, Flows):
                                                              ("again", "Repeat the password", "secret")], keys=keys)
         if password != again:
             raise Stop("The two passwords are not the same.")
-        blob = sync.pack(sync.collect(self.cfg, f"the Android app {self.version}", keys), password)
+        blob = sync.pack(sync.collect(self.cfg, f"the {'Windows' if self.desktop else 'Android'} app {self.version}", keys), password)
         f = self._temp(sync.file_name())
         f.write_bytes(blob)
         return {"save": {"path": str(f), "name": f.name}}
@@ -1716,7 +1730,7 @@ class Core(PayoutFlows, Flows):
             if manual:
                 self.update_text = f"Could not reach GitHub: {e}"
             return
-        if rel["version"] and upd.is_newer(rel["version"], self.version) and upd.APK in rel["assets"]:
+        if rel["version"] and upd.is_newer(rel["version"], self.version) and (self.desktop or upd.APK in rel["assets"]):
             self.tool_rel, self.update_text = rel, f"Version {rel['version']} is available (you have {self.version})."
         elif manual:
             self.update_text = f"You have the latest version ({self.version})."
@@ -1730,6 +1744,8 @@ class Core(PayoutFlows, Flows):
             return
         if self.setup_running or self.pending:
             raise Stop("Finish the running setup or restart first.")
+        if self.desktop and not self.host.can_install():
+            return {"open": upd.PAGE}       # the portable and the Python version are replaced by hand
 
         def prog(got, total):
             self.update_text = f"Downloading version {rel['version']}... " + (f"{got * 100 // total}%" if total else f"{got // 1048576} MB")
@@ -1737,9 +1753,13 @@ class Core(PayoutFlows, Flows):
         def run():
             try:
                 tempfile.tempdir = str(self._temp("x").parent)
-                apk = upd.fetch_installer(rel, prog, name=upd.APK)
+                got = upd.fetch_installer(rel, prog, name=upd.SETUP if self.desktop else upd.APK)
+                if self.desktop:
+                    self.update_text = "Checksum OK. Installing. The app opens again in a moment."
+                    self.host.install(str(got))
+                    return
                 self.update_text = "Checksum OK. Android asks you to install it."
-                self.effects.append({"install": str(apk)})
+                self.effects.append({"install": str(got)})
             except Exception as e:  # noqa: BLE001
                 self.update_text = f"Update failed: {e}"
             finally:

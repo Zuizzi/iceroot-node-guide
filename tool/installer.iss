@@ -1,4 +1,4 @@
-; Inno Setup script for IceRoot Node Tool. Built by .github/workflows/release-tool.yml:
+; Inno Setup script for Slotwatch (called IceRoot Node Tool before 2.7.0; its files and folders keep that name). Built by .github/workflows/release-tool.yml:
 ; PyInstaller first writes dist\IceRoot Node Tool\, then ISCC /DAppVer=<version> installer.iss
 ; Per-user install (no administrator rights), Start menu shortcut, normal uninstall.
 
@@ -8,15 +8,15 @@
 
 [Setup]
 AppId={{8F3A6C2E-1B7D-4E59-9A0C-5D2E7F41B6A3}
-AppName=IceRoot Node Tool
+AppName=Slotwatch
 AppVersion={#AppVer}
-AppVerName=IceRoot Node Tool {#AppVer}
+AppVerName=Slotwatch {#AppVer}
 AppPublisher=Zuizzi (unofficial community tool)
 AppPublisherURL=https://zuizzi.github.io/iceroot-node-guide/tool/
 AppSupportURL=https://github.com/Zuizzi/iceroot-node-guide/issues
 AppUpdatesURL=https://zuizzi.github.io/iceroot-node-guide/tool/
 DefaultDirName={localappdata}\Programs\IceRoot Node Tool
-DefaultGroupName=IceRoot Node Tool
+DefaultGroupName=Slotwatch
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 PrivilegesRequired=lowest
@@ -24,7 +24,7 @@ OutputDir=..\dist
 OutputBaseFilename=IceRoot-Node-Tool-Setup
 SetupIconFile=icon.ico
 UninstallDisplayIcon={app}\IceRoot Node Tool.exe
-UninstallDisplayName=IceRoot Node Tool
+UninstallDisplayName=Slotwatch
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -42,13 +42,16 @@ Source: "..\dist\IceRoot Node Tool\*"; DestDir: "{app}"; Flags: recursesubdirs c
 [InstallDelete]
 ; remove files of an older version before copying the new ones
 Type: filesandordirs; Name: "{app}\_internal"
+; and the shortcuts with the old name
+Type: files; Name: "{userprograms}\IceRoot Node Tool.lnk"
+Type: files; Name: "{userdesktop}\IceRoot Node Tool.lnk"
 
 [Icons]
-Name: "{userprograms}\IceRoot Node Tool"; Filename: "{app}\IceRoot Node Tool.exe"
-Name: "{userdesktop}\IceRoot Node Tool"; Filename: "{app}\IceRoot Node Tool.exe"; Tasks: desktopicon
+Name: "{userprograms}\Slotwatch"; Filename: "{app}\IceRoot Node Tool.exe"
+Name: "{userdesktop}\Slotwatch"; Filename: "{app}\IceRoot Node Tool.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\IceRoot Node Tool.exe"; Description: "Start IceRoot Node Tool"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\IceRoot Node Tool.exe"; Description: "Start Slotwatch"; Flags: nowait postinstall skipifsilent
 ; after an update started from inside the tool (silent install): open the new version again
 Filename: "{app}\IceRoot Node Tool.exe"; Parameters: "--updated"; Flags: nowait; Check: WizardSilent
 

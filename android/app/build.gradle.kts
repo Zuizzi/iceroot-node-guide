@@ -48,27 +48,31 @@ android {
 
 kotlin { jvmToolchain(21); compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
-// The node code is the Windows tool's own; only the window (Tk) and paramiko stay behind.
+// Everything but the window of Windows, its small web server and paramiko.
 val shared = tasks.register<Sync>("sharedPython") {
     from(tool) {
-        include("node_ops.py", "node_net.py", "node_setup.py", "node_forger.py", "node_watch.py", "node_slots.py", "node_rewards.py", "node_seats.py",
+        include("core.py", "node_ops.py", "node_net.py", "node_setup.py", "node_forger.py", "node_watch.py", "node_slots.py", "node_rewards.py", "node_seats.py",
                 "node_update.py", "node_flows.py", "node_validator.py", "node_sync.py", "node_draft.py",
                 "node_payout.py", "node_payout_setup.py", "payout-signer",
                 "heartwood-health.sh", "CHANGELOG.md")
     }
     from(tool.resolve("node_payout.py")) { rename { "payout-engine" } }    // the source, for the relay's server: the app itself gets bytecode
     into(layout.buildDirectory.dir("shared-python"))
-    doLast { check(destinationDir.list()!!.size == 19) { "A shared file is missing in ../tool (payout-signer: see signer/README.md)" } }
+    doLast { check(destinationDir.list()!!.size == 20) { "A shared file is missing in ../tool (payout-signer: see signer/README.md)" } }
 }
 
-// The Slotwatch screen is the web dashboard itself (../dashboard), with the app's fonts and frame.css for Google's fonts.
+// The screens (../tool/ui), and for Live the web dashboard itself (../dashboard) with the app's fonts and frame.css for Google's fonts.
 val slotwatch = tasks.register<Sync>("slotwatchAssets") {
-    from(rootProject.file("../dashboard")) { include("index.html", "app.js", "more.js", "style.css") }
-    filesMatching("index.html") {
-        filter { if ("rel=\"preconnect\"" in it) null else if ("googleapis.com/css" in it) "<link rel=\"stylesheet\" href=\"../ui/frame.css\">" else it }
+    from(rootProject.file("../dashboard")) {
+        include("index.html", "app.js", "more.js", "style.css")
+        into("slotwatch")
+        filesMatching("**/index.html") {
+            filter { if ("rel=\"preconnect\"" in it) null else if ("googleapis.com/css" in it) "<link rel=\"stylesheet\" href=\"../ui/frame.css\">" else it }
+        }
     }
-    into(layout.buildDirectory.dir("slotwatch/slotwatch"))
-    doLast { check("frame.css" in destinationDir.resolve("index.html").readText()) { "dashboard/index.html loads its font in another way" } }
+    from(tool.resolve("ui")) { into("ui") }
+    into(layout.buildDirectory.dir("slotwatch"))
+    doLast { check("frame.css" in destinationDir.resolve("slotwatch/index.html").readText()) { "dashboard/index.html loads its font in another way" } }
 }
 android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("slotwatch"))
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach { dependsOn(slotwatch) }

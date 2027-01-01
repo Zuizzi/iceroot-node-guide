@@ -6,7 +6,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import node_slots as sl  # noqa: E402
-import node_theme as theme  # noqa: E402
 
 ME = "me"
 EPOCH = 1_000_000
@@ -95,12 +94,6 @@ class Slots(unittest.TestCase):
         self.assertEqual(len(d), 7)
         self.assertEqual(sum(len(x[2]) for x in d), 1)
         self.assertTrue(all(a[1] == b[0] for a, b in zip(d, d[1:])))
-
-    def test_theme_colours_are_distinct(self):
-        self.assertEqual(set(theme.THEMES["dark"]), set(theme.THEMES["light"]))
-        for name, t in theme.THEMES.items():
-            keys = [k for k in t if not k.startswith("t")]
-            self.assertEqual(len({t[k] for k in keys}), len(keys), name)
 
 
 if __name__ == "__main__":

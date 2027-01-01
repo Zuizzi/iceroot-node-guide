@@ -3,15 +3,35 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
 
-// ---------------------------------------------------------------- Android, or the stand-in of dev/serve.py
+// ---------------------------------------------------------------- Android, a PC (node_web.py), or the stand-in of dev/serve.py
+const KEY = location.hash.slice(1) || sessionStorage.key_ || "";     // what lets this window, and nothing else, call the app
+if (KEY) { sessionStorage.key_ = KEY; history.replaceState(null, "", location.pathname); }
+const post = (path, args) => fetch(path, { method: "POST", headers: { "X-Key": KEY }, body: JSON.stringify(args) }).then(r => r.json());
 const waiting = new Map();
 let callNo = 0;
 window.__done = (id, json) => { waiting.get(id)?.(JSON.parse(json)); waiting.delete(id); };
 function ask(name, args = {}) {
-  if (!window.Native) return fetch("/call/" + name, { method: "POST", body: JSON.stringify(args) }).then(r => r.json());
+  if (!window.Native) return post("/call/" + name, args);
   return new Promise(ok => { waiting.set(++callNo, ok); Native.call(callNo, name, JSON.stringify(args)); });
 }
-const native = (name, ...a) => window.Native ? Native[name](...a) : (window.stub ??= []).push([name, ...a]);
+const native = (name, ...a) => window.Native ? Native[name](...a) : S.desktop && !window.stub ? PC[name]?.(...a) : (window.stub ??= []).push([name, ...a]);
+let barsNow = null;
+const PC = {
+  open: url => post("/native/open", [url]),
+  copy: text => navigator.clipboard.writeText(text),
+  bars: dark => dark !== barsNow && post("/native/bars", [barsNow = dark]),
+  save: async (path, name) => { const r = await post("/native/save", [path, name]); Object.assign(document.createElement("a"), { href: r.download, download: name }).click(); },
+  pick: field => {
+    const i = Object.assign(document.createElement("input"), { type: "file" });
+    i.onchange = async () => {
+      const f = i.files[0];
+      if (f.size > 2e6) return toast("This file is too large.");
+      const data = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1] ?? ""); r.readAsDataURL(f); });
+      handle(await post("/native/picked", [field, f.name, data]));
+    };
+    i.click();
+  },
+};
 
 // ---------------------------------------------------------------- parts
 const ICONS = {
@@ -118,6 +138,7 @@ document.addEventListener("visibilitychange", () => tick());
 function draw() {
   const light = S.theme === "system" ? matchMedia("(prefers-color-scheme:light)").matches : S.theme === "light";
   document.documentElement.dataset.theme = light ? "light" : "dark";
+  document.documentElement.classList.toggle("pc", !!S.desktop);
   native("bars", !light);
   header();
   DRAW[screen]?.();
@@ -152,7 +173,7 @@ function drawHome() {
   put("h-hero", none ? `<div class="hero"><p>Look after your heartwood relay and forger, and see when your slot comes.</p></div>` :
     `<div class="hero"><p>${esc(h.top)}</p><div class="big ${h.color}">${esc(h.big)}</div><p>${esc(h.line)}</p>${strip(h.view)}</div>`);
   put("h-body", (S.update ? notice(`Version ${S.update} is here`, `You have ${S.version}.`, btn("Update", "update", {}, "go")) : "") +
-    (none ? card(row("Bring your settings", { sub: "A file from the Windows app or another phone", act: 'data-pick="settings"', lead: "file" }), ...ADD()) : "") +
+    (none ? card(row("Bring your settings", { sub: S.desktop ? "A file from the Android app or another PC" : "A file from the Windows app or another phone", act: 'data-pick="settings"', lead: "file" }), ...ADD()) : "") +
     S.own.map(o => `<button class="card pad own" data-who="${esc(o.address)}"><span class="ttl"><b>${esc(o.name)}</b><span class="${o.color === "ok" ? "" : o.color}">${o.color === "ok" && o.facts.rank ? `Rank ${esc(o.facts.rank[0])} of ${esc(o.facts.rank[1].split(" ")[0])}` : esc(o.word)}</span>${icon("next", "m s")}</span>
       <span class="nums">${num("Earned today", o.facts.earned?.[0] ?? "-", S.unit)}${num("Missed slots", o.facts.missed?.[0] ?? "-", "last 24 hours", o.facts.missed?.[2] === "miss" ? "miss" : "")}</span>${["brick", "ok"].includes(o.ncolor) && o.note ? `<span class="${o.ncolor}">${esc(o.note)}</span>` : ""}</button>`).join("") +
     (S.cards.length ? card(...S.cards.map(c => row(c.title, { sub: c.line, act: `data-open="${esc(c.name)}"`, lead: c.role, color: ["brick", "warn"].includes(c.color) ? c.color : "" }))) : "") +
@@ -208,6 +229,7 @@ function drawNode() {
   const n = S.node;
   if (!n) return;
   const relay = n.role === "relay", off = !!S.busy, tab = tabOf.node;
+  $("node").dataset.tab = tab;
   put("n-tabs", seg("node", [["status", "Status"], ["history", relay ? "History" : "Blocks"], ["server", "Server"]]));
   put("n-note", tab !== "status" ? "" :
     (n.pill[2] ? notice(n.pill[0], n.pill[2], n.stopped && !relay ? btn("Start the forger", "start_forger", {}, "go", off) : n.stopped ? btn("Start the relay", "restart", { sure: true }, "go", off) : "") : "") +
@@ -238,7 +260,7 @@ function forgerBlocks(n, _relay, off) {
 }
 function nodeServer(n, relay, off) {
   const fns = n.relay && seen.home?.cards?.find(c => c.name === n.relay);
-  return card(seeAddress ? row("Address", { sub: `${n.user}@${n.host}, port ${n.port}`, act: "data-address", end: "eye" }) : row("Address", { sub: "Hidden. Tap to show", act: "data-address", end: "eye" }),
+  return card(seeAddress ? row("Address", { sub: `${n.user}@${n.host}, port ${n.port}`, act: "data-address", end: "eye" }) : row("Address", { sub: `Hidden. ${S.desktop ? "Click" : "Tap"} to show`, act: "data-address", end: "eye" }),
       row("Network", { value: n.network }), fns && row("Its relay", { value: fns.title, act: `data-open="${esc(n.relay)}"` }),
       toggle("Alerts for this node", n.watch, `data-set="watch_node"`, n.alerts ? "" : "Alerts are off in Settings")) +
     head("Passwords and keys") + card(relay && row("Back up key and passphrase", { act: "data-backup", off }), row("Login password", { value: "Change", act: call("user_password"), off }),
@@ -246,7 +268,7 @@ function nodeServer(n, relay, off) {
     head("Maintenance") + card(relay ? row("Health check", { act: call("health"), off }) : row("Run doctor", { act: call("doctor"), off }), relay && row("Install the health command", { sub: "For the terminal: type health", act: call("install_health"), off }),
       relay ? toggle("Back up before an upgrade", n.backup_db, `data-opt="backup_db"`, "The database, on the server") : n.never_signed && toggle("Remove --never-signed by itself", n.auto_drop, `data-opt="auto_drop"`, "After the first block"),
       row("Update Ubuntu", { act: call("update_ubuntu"), off }), row("Restart the server", { act: call("reboot"), off })) +
-    card(relay && row("Reset the database", { act: call("reset_db"), color: "brick", off }), row("Remove from this phone", { act: call("remove"), color: "brick", off }));
+    card(relay && row("Reset the database", { act: call("reset_db"), color: "brick", off }), row(`Remove from this ${HERE()}`, { act: call("remove"), color: "brick", off }));
 }
 function relayHistory(n) {
   return seg("days", [["1", "24 hours"], ["7", "7 days"], ["30", "30 days"]]) + chart();
@@ -475,28 +497,30 @@ async function vText() { const t = await ask("v_text", { view: S.guide?.views[vV
 function drawSettings() {
   const s = S.settings, a = s.alerts;
   put("settings", card(row("Alerts", { value: a.enabled ? `Every ${a.interval} min` : "Off", act: 'data-go="alerts"' }), row("Slot countdown", { value: s.countdown ? "On" : "Off", act: 'data-go="countdown"' }), row("Tracked validators", { value: s.more.length || "None", act: 'data-go="tracked"' }), network("data-net")) +
-    head("This phone") + card(row("Move to another device", { act: 'data-go="move"' }), row("SSH key", { act: 'data-go="sshkey"' }), pick("Theme", 'data-opt="theme"', [["system", "Like the phone"], ["light", "Light"], ["dark", "Dark"]], s.theme)) +
+    head(`This ${HERE()}`) + card(row("Move to another device", { act: 'data-go="move"' }), row("SSH key", { act: 'data-go="sshkey"' }), pick("Theme", 'data-opt="theme"', [["system", `Like the ${HERE()}`], ["light", "Light"], ["dark", "Dark"]], s.theme)) +
     head("About") + card(row("Version " + S.version, { value: S.update ? `${S.update} is out` : "", vcolor: "warn", act: 'data-go="about"' }), row("Validator guide", { act: 'data-go="guide"' })) +
     `<p class="s m pad0">Unofficial community app by Zuizzi, not affiliated with or endorsed by IceRoot. Use at your own risk.</p>`);
 }
+const HERE = () => S.desktop ? "PC" : "phone";
 const PHONE = [["battery", "Battery settings", "Let the app run without limits, or alerts can be late"], ["notifications", "Notification settings", ""]];
 function drawAlerts() {
   const s = S.settings, a = s.alerts;
   put("alerts", card(toggle("Check my nodes in the background", a.enabled, 'data-a="enabled"', "A message when a node stops, a server is not reachable, the chain is wrong or peers are gone, and when it recovers"),
-      pick("How often", 'data-a="interval"', [5, 10, 15, 30, 60].map(m => [m, `Every ${m} min`]), a.interval)) +
+      pick("How often", 'data-a="interval"', [...(S.desktop ? [2] : []), 5, 10, 15, 30, 60].map(m => [m, `Every ${m} min`]), a.interval)) +
     (s.nodes.length ? head("Nodes") + card(...s.nodes.map(([n, t, on]) => toggle(t, on, `data-wn="${esc(n)}"`))) : "") +
     head("Also tell me about") + card(toggle("Relay falling behind", a.behind, 'data-a="behind"', `More than ${s.behind_blocks} blocks`), toggle("Disk almost full", a.disk, 'data-a="disk"', `From ${a.disk_pct}%`), toggle("New heartwood release", a.release, 'data-a="release"'),
       toggle("Changes of my validator", s.validator, 'data-v="watch"', s.v_line)) +
-    head("On this phone") + card(...PHONE.map(([k, t, sub]) => row(t, { sub, act: `data-native="${k}"` }))) + `<p class="s m pad0">While the phone sleeps, Android can delay a check by about 10 minutes.</p>`);
+    head(`On this ${HERE()}`) + (S.desktop ? card(toggle("Keep running when the window is closed", a.tray, 'data-a="tray"', "As an icon beside the clock, while the checks are on"), toggle("Start with Windows", a.autostart, 'data-a="autostart"', "Without a window")) + `<p class="s m pad0">The checks run only while the app runs.</p>` :
+      card(...PHONE.map(([k, t, sub]) => row(t, { sub, act: `data-native="${k}"` }))) + `<p class="s m pad0">While the phone sleeps, Android can delay a check by about 10 minutes.</p>`));
 }
 function drawCountdown() {
-  put("countdown", card(toggle("Show the time to my slot", S.settings.countdown, 'data-a="countdown"', "In a lasting notification")) + `<p class="m pad0">It reads the round about every 8 seconds, so it uses more battery and data.</p>` + card(...PHONE.map(([k, t, sub]) => row(t, { sub, act: `data-native="${k}"` }))));
+  put("countdown", card(toggle("Show the time to my slot", S.settings.countdown, 'data-a="countdown"', S.desktop ? "In a small window that stays on top" : "In a lasting notification")) + (S.desktop ? "" : `<p class="m pad0">It reads the round about every 8 seconds, so it uses more battery and data.</p>` + card(...PHONE.map(([k, t, sub]) => row(t, { sub, act: `data-native="${k}"` })))));
 }
 function drawTracked() {
   put("tracked", `<p class="m pad0">The validators of your forgers are tracked by themselves. These are the others.</p>` + (S.settings.more.length ? card(...S.settings.more.map(([a, n]) => row(n, { value: "Stop tracking", act: call("untrack", { address: a }), end: "" }))) : "") + `<div class="row">${btn("Track a validator", "track")}</div>`);
 }
 function drawMove() {
-  put("move", `<p class="m pad0">One encrypted file with your nodes, SSH keys, validator details and alert rules. It works on phones and in the Windows app.</p>` +
+  put("move", `<p class="m pad0">One encrypted file with your nodes, SSH keys, validator details and alert rules. It works in the Android app and in the Windows app.</p>` +
     card(row("Export settings", { sub: "With the SSH keys: the other device can log in at once", act: call("export", { keys: true }) }), row("Export without SSH keys", { act: call("export", { keys: false }) })) + card(row("Import settings", { sub: "Adds to what is here. Removes nothing", act: 'data-pick="settings"' })));
 }
 function drawKey() {
@@ -519,7 +543,7 @@ async function openTerm() {
   t.x.loadAddon(t.fit);
   t.x.open($("term"));
   t.fit.fit();
-  put("keys", ""); put("keys", KEYS.map(([k], i) => `<button data-key="${i}">${k}</button>`).join(""));
+  put("keys", ""); if (!S.desktop) put("keys", KEYS.map(([k], i) => `<button data-key="${i}">${k}</button>`).join(""));
   const got = await ask("term_open", { cols: t.x.cols, rows: t.x.rows });
   if (term !== t) { if (got.id) ask("term_close", { id: got.id }); return; }
   if (got.error) { t.x.write(got.error); return; }
@@ -648,5 +672,10 @@ document.addEventListener("change", e => {
   else if (d.wn) run("watch_named", { name: d.wn, on: v });
   else if (d.v) run("v_set", { key: d.v, value: v }).then(() => screen === "guide" && vText());
 });
+// a PC's ways back
+document.addEventListener("keydown", e => {
+  if (e.key === "ArrowLeft" && e.altKey || e.key === "Escape" && !$("ask").open && screen !== "terminal" && !e.target.matches?.("input,select")) { e.preventDefault(); if (trail.length) window.back(); }
+});
+document.addEventListener("mouseup", e => { if (e.button === 3 && trail.length) { e.preventDefault(); window.back(); } });
 screen = "";
 go("home");

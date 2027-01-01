@@ -2,23 +2,25 @@
 
 ## 2.7.0
 
-- Android: the app is now called **Slotwatch**, with a new design. Each screen starts with the one thing you look for, and the
-  rest stands in clear parts: Status, Blocks and Server for a forger, Earned, Seat and Voters for a validator. It installs over
-  the old app and keeps your nodes and settings.
-- Android: every question and every result comes in a panel from below, in plain words: what a restart means for your slot
-  before, and how the node does after it. The log is one tap away, and each node has its own.
-- Android: "reboot needed" is gone. When Ubuntu wants a restart of the whole server, the node says so, with a button that can
-  wait for a safe moment and tells you when the server is back.
-- Android: faster. Screens open at once with the last known figures, Live is read before you open it, and an open page stays fresh
-  by itself.
-- Android: the addresses of your servers no longer show on the start screen, in titles or in notifications.
-- Android: setting up a node goes page by page, with a last check before anything runs. Back returns to where you were.
+- The app is now called **Slotwatch**, with a new design that is the same on Windows and Android. Each screen starts with the one
+  thing you look for, and the rest stands in clear parts: Status, Blocks and Server for a forger, Earned, Seat and Voters for a
+  validator. It installs over the old app and keeps your nodes and settings.
+- Every question and every result comes in a panel, in plain words: what a restart means for your slot before, and how the node
+  does after it. The log is one click away, and each node has its own.
+- "Reboot needed" is gone. When Ubuntu wants a restart of the whole server, the node says so, with a button that can wait for a
+  safe moment and tells you when the server is back.
+- Faster: screens open at once with the last known figures, Live is read before you open it, and an open page stays fresh by itself.
+- The addresses of your servers no longer show on the start screen, in titles or in notifications.
+- Setting up a node goes page by page, with a last check before anything runs.
 - Voter rewards: you get a message when the payout wallet holds less than an amount you choose, 100 tROOT at first. Change it under
   the payout settings; 0 turns it off. This replaces the fixed warning below three payouts.
-- Android: **Check again** on the Voters page reads the relay, the payout wallet and your declared share at once.
-- Amounts on the testnet are called **tROOT** everywhere: both apps, the messages and the live page.
+- **Check again** on the Voters page reads the relay, the payout wallet and your declared share at once.
+- Amounts on the testnet are called **tROOT** everywhere: in the apps, the messages and the live page.
+- Windows: Live and the terminal open in the app's own window. The slot countdown is a small window that stays on top; turn it on
+  under Settings. The app starts only once: opening it again brings its window back.
+- Windows: the window uses Microsoft's WebView2, which is part of Windows 11 and comes with Edge on Windows 10. Without it, the same
+  screens open in your browser.
 - Mainnet is prepared: each node knows its network, and the app shows both. Mainnet cannot be chosen until a later version opens it.
-- The Windows app keeps its design; it has the wallet alert and tROOT too.
 
 ## 2.6.0
 
