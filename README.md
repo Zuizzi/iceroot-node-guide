@@ -11,7 +11,7 @@ Run an IceRoot heartwood **testnet relay** and the **forger** of your validator,
 | **Web guide** | https://zuizzi.github.io/iceroot-node-guide/ (enter your username and VPS IP once, then copy each command in order) |
 | **Windows tool** | https://zuizzi.github.io/iceroot-node-guide/tool/ ([installer](https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Setup.exe), Python included): **Set up a relay node** and **Set up a forger node** turn fresh VPSs into a verified relay and its forger (WireGuard link, wallet key files copied, first block with `--never-signed` handled); every deployed node gets its own page with status, alerts in the tray, verified upgrades and more. Everything runs on your own computer. |
 | **Android app** | [IceRoot-Node-Tool.apk](https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool.apk) for Android 8 and later: the same setup, status, upgrades, terminal and alerts on the phone. Settings move between both apps as one encrypted file ([more](android/README.md)) |
-| **Live dashboard** | https://zuizzi.github.io/iceroot-node-guide/dashboard/ (Slotwatch: the current forging round, missed slots, finality, the race for the last seats, ROOT paid and burned, delegate tracking with alerts, and replay, straight from the public testnet API) |
+| **Live dashboard** | https://zuizzi.github.io/iceroot-node-guide/dashboard/ (Slotwatch: the current forging round, missed slots, finality, the race for the last seats, tROOT paid and burned, delegate tracking with alerts, and replay, straight from the public testnet API) |
 
 ## What the guide covers
 

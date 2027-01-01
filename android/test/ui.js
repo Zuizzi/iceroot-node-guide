@@ -95,7 +95,7 @@ let p;
   await p.click('#n-body [data-call=blocks]'); await out('finished', 60000).catch(() => {}); await idle(); await p.click('[data-back]');
   // the forger's validator, and one more; both in the live view (live testnet data)
   await tab('home');
-  await p.waitForFunction(() => /Rank \d+ of \d+\s*Earned today(Est. )?[\d,.]+ROOT\s*Missed slots\d+/.test(document.querySelector('.own')?.textContent), null, { timeout: 45000 });
+  await p.waitForFunction(() => /Rank \d+ of \d+\s*Earned today(Est. )?[\d,.]+tROOT\s*Missed slots\d+/.test(document.querySelector('.own')?.textContent), null, { timeout: 45000 });
   assert.ok(!(await p.textContent('#home')).includes(host)); await pic('home');
   const mine = await p.textContent('.own b');
   await p.click('.own'); await p.waitForSelector('#validator:not([hidden]) .days', { timeout: 30000 }); await pic('validator');
@@ -124,13 +124,14 @@ let p;
   await part('server'); await p.click('#n-body [data-call=health]'); await out('finished (exit'); await idle(); await p.click('[data-back]');
   // voter rewards: a preview from live data, then the real installation when the stand-in's user may use sudo
   await tab('validator'); await p.click('[data-tab=validator][data-to=voters]'); await p.waitForSelector('text=Not set up');
+  await p.click('#validator [data-call=payout_refresh]'); await p.waitForFunction(() => S.validator.pay.reading); await p.waitForFunction(() => !S.validator.pay.reading && /^Checked \d/.test(document.querySelector('#validator [data-again]').textContent), null, { timeout: 30000 });
   await p.click('[data-call=payout_preview]'); await p.waitForSelector('dialog input'); assert.strictEqual(await p.inputValue('dialog input'), '25'); await p.click('dialog [data-yes]');
   await out('25% for the voters', 90000); await out('From the payout wallet'); await idle(); await pic('payout-preview'); await p.click('[data-back]');
   if (process.env.SUDO_PASSWORD) {
     await p.click('[data-call=payout_settings]'); await p.fill('[data-k=password]', process.env.SUDO_PASSWORD);
     await p.fill('[data-k=limit]', 'much'); await p.click('dialog [data-yes]');
-    assert.match(await (await p.waitForSelector('dialog .err:not([hidden])')).textContent(), /number of ROOT/);
-    await p.fill('[data-k=limit]', '200'); await p.selectOption('[data-k=mode]', 'live'); await p.click('dialog [data-yes]');
+    assert.match(await (await p.waitForSelector('dialog .err:not([hidden])')).textContent(), /number of tROOT/);
+    await p.fill('[data-k=limit]', '200'); assert.strictEqual(await p.inputValue('[data-k=alert]'), '100'); await p.fill('[data-k=alert]', '150'); await p.selectOption('[data-k=mode]', 'live'); await p.click('dialog [data-yes]');
     await p.waitForFunction(() => /declared with this payout wallet/.test(document.querySelector('dialog .err').textContent));
     await p.selectOption('[data-k=mode]', 'preview'); await pic('payout-settings'); await p.click('dialog [data-yes]');
     await p.waitForSelector('dialog >> text=/Recovery phrase:/', { timeout: 90000 });

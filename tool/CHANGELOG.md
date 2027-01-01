@@ -13,8 +13,12 @@
   by itself.
 - Android: the addresses of your servers no longer show on the start screen, in titles or in notifications.
 - Android: setting up a node goes page by page, with a last check before anything runs. Back returns to where you were.
+- Voter rewards: you get a message when the payout wallet holds less than an amount you choose, 100 tROOT at first. Change it under
+  the payout settings; 0 turns it off. This replaces the fixed warning below three payouts.
+- Android: **Check again** on the Voters page reads the relay, the payout wallet and your declared share at once.
+- Amounts on the testnet are called **tROOT** everywhere: both apps, the messages and the live page.
 - Mainnet is prepared: each node knows its network, and the app shows both. Mainnet cannot be chosen until a later version opens it.
-- The Windows app is unchanged.
+- The Windows app keeps its design; it has the wallet alert and tROOT too.
 
 ## 2.6.0
 

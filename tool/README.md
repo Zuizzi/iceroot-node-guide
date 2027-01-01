@@ -7,7 +7,7 @@ A Windows tool for an IceRoot heartwood **testnet relay** and its **forger**, ea
 The start screen shows:
 
 - the countdown to your validator's slot, on the running round of 53 slots
-- your validators, one or more: seat, rank, vote margin, slot, missed slots, record, ROOT earned and the next seat check.
+- your validators, one or more: seat, rank, vote margin, slot, missed slots, record, tROOT earned and the next seat check.
   Those of your forgers appear by themselves; **Track another validator** adds any other by name or address
 - your relay and forger with their state; **Open relay** and **Open forger** lead to their pages
 - **What happened**: the latest alerts, restarts, upgrades and missed slots
@@ -178,7 +178,7 @@ A round is 53 slots of 8 seconds, one for each seated validator, in an order tha
 - **Earned today / last 7 days / in total** adds up the payout recorded in each of your blocks since height 32,437, where
   rewards began: the block reward without the 10% for the network funds, plus your part of the fees. What you share with
   voters is not taken off. **Est.** marks an estimate: a day at your current rank, and sums while older blocks are still
-  being read. These are testnet ROOT without value.
+  being read. These are tROOT without value.
 
 ## Voter rewards
 
@@ -189,8 +189,8 @@ itself. **Voter rewards** on the relay's page does that once a day, from the rel
 2. **Set up** installs the payout program on the relay and makes a separate payout wallet there. Write down its recovery phrase.
    It starts as **Preview only**: every day is worked out, nothing is sent.
 3. In the Desktop Wallet, under **Validator profile**, declare your share, every day, with the address of the payout wallet.
-   A declaration costs 25 ROOT and counts from the first reward day that starts at least 24 hours later.
-4. Send ROOT to the payout wallet. It holds only what you put there.
+   A declaration costs 25 tROOT and counts from the first reward day that starts at least 24 hours later.
+4. Send tROOT to the payout wallet. It holds only what you put there.
 5. Under **Settings**, choose **Send the payouts**.
 
 Good to know:
@@ -199,11 +199,12 @@ Good to know:
   moves by an hour on your clock between winter and summer.
 - The amounts are the public indexer's own figures for each voter, and are paid only when they add up to its total for the day. Who
   voted for a part of the day gets that part.
-- One transaction pays up to 256 voters and costs about 0.2 ROOT. The fees come on top of the share.
+- One transaction pays up to 256 voters and costs about 0.2 tROOT. The fees come on top of the share.
 - **No double payments**: what the indexer has counted already is not paid again. A signed payment is stored before it is sent,
   and only the same payment is sent again until it is final.
 - It stops and tells you (on the relay's page, and as an alert) when a day is above your limit, when the wallet cannot pay everybody,
-  when the declared address is another one, or when a payout did not go out. It warns below 3 payouts.
+  when the declared address is another one, or when a payout did not go out. It also tells you when the wallet holds
+  less than the amount you set under Settings (100 tROOT at first).
 - The key of your validator is never needed. The payout wallet's key is encrypted; the key and its passphrase are readable for
   root only and are handed to a service with its own user. Whoever gets root on the relay can take what is in the payout wallet, so keep
   only some days' worth there.

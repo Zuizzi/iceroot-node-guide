@@ -14,6 +14,7 @@ class Net:
     open: bool                  # may the apps use it?
     chain_id: int
     prefix: str                 # of account addresses, without the "1"
+    unit: str                   # what an amount is called in the apps; the API says ROOT on both
     p2p: int
     api: int
     indexer: int
@@ -24,11 +25,12 @@ class Net:
     seeds: bool                 # node_setup.SEEDS and the built-in files of a release are for this network
 
 
-TESTNET = Net("testnet", "Testnet", True, 17668, "tice", 17668, 17669, 17670,
+TESTNET = Net("testnet", "Testnet", True, 17668, "tice", "tROOT", 17668, 17669, 17670,
               "355df584875be7a1f2d5c581afc3e6cb161e70fc9ea114922336139c16a9f454",
               "https://api-testnet.iceroot.com/api", "https://api-testnet.iceroot.com/indexer/api", 32437, True)
 # Documented on docs.iceroot.com (validator hardening, ports). Genesis, public API and first paid block are not published yet.
-MAINNET = Net("mainnet", "Mainnet", False, 7668, "ice", 7668, 7669, 7670, None, None, None, None, False)
+MAINNET = Net("mainnet", "Mainnet", False, 7668, "ice", "ROOT", 7668, 7669, 7670, None, None, None, None, False)
+UNIT = TESTNET.unit         # for texts; take the node's own network once mainnet opens
 NETS = {n.key: n for n in (TESTNET, MAINNET)}
 
 

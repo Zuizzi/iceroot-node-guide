@@ -11,6 +11,7 @@ const CONFIG = {
   seats: 53,
   rings: 7, // the current round and six before it
 };
+const UNIT = CONFIG.network.network === 'testnet' ? 'tROOT' : 'ROOT'; // the API says ROOT on both
 const PARAMS = new URLSearchParams(location.search);
 const DEMO = PARAMS.has('demo');
 const APP = PARAMS.has('app'); // a screen of the Android app (android/README.md)
@@ -904,7 +905,7 @@ async function openDelegate(addr) {
   body.replaceChildren(title, el('p', 'addr', addr), pairs([
     ['Rank', v.ranking?.rank ? String(v.ranking.rank) : 'none'],
     ['Seat this round', S.seated?.has(addr) ? 'Yes' : 'No'],
-    ['Vote weight', `${weight(v.ranking?.vote_weight)} ROOT`],
+    ['Vote weight', `${weight(v.ranking?.vote_weight)} ${UNIT}`],
     ['Voters', fmt(v.ranking?.voters ?? 0)],
     ['Shares with voters', v.terms ? `${v.terms.share_basis_points / 100}% every ${v.terms.interval_days} d` : 'Nothing declared'],
     ['Forger version', versionOf(v) || 'Not reported'],

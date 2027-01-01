@@ -16,6 +16,7 @@ import node_ops as ops
 import node_rewards as rewards
 import node_slots as slots
 import node_watch as watch
+from node_net import UNIT
 
 
 def hm(ts):
@@ -400,11 +401,11 @@ class Flows:
         sums, out = s.get("earned") if ok else None, {}
         for k in ("today", "week", "total"):
             n = sums[k][1] if sums else 0
-            out[k] = (rewards.text(sums[k]) if sums else "-", f"ROOT for {n:,} block{'' if n == 1 else 's'}" if sums else
+            out[k] = (rewards.text(sums[k]) if sums else "-", f"{UNIT} for {n:,} block{'' if n == 1 else 's'}" if sums else
                       "reading the blocks..." if ok and k == "today" else "", "ink", "mute")
         rank = s.get("ranks", {}).get(s["address"]) if ok else None
         day = rewards.per_day(*s.get("reward") or (None, 0), rank, s.get("filled")) if ok else None
-        out["day"] = "-" if day is None else rewards.text((day, 0, False)), "" if day is None else f"ROOT at rank {rank}", "ink", "mute"
+        out["day"] = "-" if day is None else rewards.text((day, 0, False)), "" if day is None else f"{UNIT} at rank {rank}", "ink", "mute"
         return out
 
     def _called(self, name, _title):

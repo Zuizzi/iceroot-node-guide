@@ -29,6 +29,7 @@ import node_seats as seats
 import node_validator as valid
 import node_watch as watch
 from node_flows import Flows, hm, when
+from node_net import UNIT
 from node_payout_setup import PHRASE_TEXT, PayoutFlows
 
 LOG_LINES = 3000
@@ -128,6 +129,7 @@ class Core(PayoutFlows, Flows):
         self.setup_running, self.setup_role, self.draft_step = False, "relay", 0
         self.setup_note, self.form, self.secrets, self.steps = "", {}, {}, []
         self.visible, self.working, self.checked = False, None, 0
+        self.pay_reading = False
         self.feed_addr = ""
         api = seats.one_at_a_time(slots.ask)
         self.feed = slots.Feed(lambda: self.feed_addr, lambda: self._feed_wanted(), ask=api, cache=ops.app_dir() / "slot-days.json",
@@ -473,7 +475,7 @@ class Core(PayoutFlows, Flows):
         if who is not None:
             self.v_who = who
         ask = next(iter(list(self.asks.values())), None)
-        s = {"version": self.version, "busy": self.busy, "busy_node": self.busy_node, "theme": self.cfg["theme"], "effects": effects,
+        s = {"version": self.version, "unit": UNIT, "busy": self.busy, "busy_node": self.busy_node, "theme": self.cfg["theme"], "effects": effects,
              "ask": {k: x for k, x in ask.items() if k not in ("done", "call", "args")} if ask else None,
              "update": self.tool_rel["version"] if self.tool_rel else "", "update_text": self.update_text,
              "setup_running": self.setup_running, "nets": net.choices()}
@@ -1093,6 +1095,24 @@ class Core(PayoutFlows, Flows):
             f"{limit // 60} minutes have passed. Look at it in your provider's web console."
 
     # ------------------------------------------------------------ voter rewards
+    def api_payout_refresh(self):
+        """Read the relay, and the wallet and the declaration from the chain, which the relay itself does every 5 minutes."""
+        n = self._pay_relay() if self.v_who else None
+        if not n or self.pay_reading:
+            return
+        self.pay_reading = True
+
+        def go():
+            try:
+                self._read_status(watch.node_name(n))
+                self._payout_look(n)
+            except Exception as e:  # noqa: BLE001
+                self.log(f"!! The wallet could not be read: {e}", "bad")
+                self._say_result(False, "Wallet not read", f"The IceRoot API did not answer, so the figures are the relay's own. {e}")
+            finally:
+                self.pay_reading = False
+        self._thread(go)
+
     def api_payout_preview(self, share=None):
         n = self._pay_node()
         if share is None:
@@ -1119,7 +1139,7 @@ class Core(PayoutFlows, Flows):
 
     def _payout_done(self, address, phrase):
         self._tell("Payout wallet", PHRASE_TEXT.format(address=address, phrase=phrase) if phrase else
-                   f"The payout wallet is ready. Send ROOT to this address to fund the payouts:\n\n{address}")
+                   f"The payout wallet is ready. Send {UNIT} to this address to fund the payouts:\n\n{address}")
 
     def api_reset_db(self, word=None):
         self._node()
@@ -1512,7 +1532,9 @@ class Core(PayoutFlows, Flows):
                  day="" if day is None else rewards.text((day, 0, False)))
         rn = self._pay_relay()
         if rn:
-            p["pay"] = {**self._payout_view(rn), "reading": self._where(rn) in self.reading}
+            at, d = self.node_last.get(watch.node_name(rn)) or (0, None)
+            p["pay"] = {**self._payout_view(rn), "reading": self.pay_reading or self._where(rn) in self.reading,
+                        "checked": hm(at) if at else "", "down": bool(at) and d is None}
         return p
 
     def _pay_relay(self):

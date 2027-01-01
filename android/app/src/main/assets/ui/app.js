@@ -154,7 +154,7 @@ function drawHome() {
   put("h-body", (S.update ? notice(`Version ${S.update} is here`, `You have ${S.version}.`, btn("Update", "update", {}, "go")) : "") +
     (none ? card(row("Bring your settings", { sub: "A file from the Windows app or another phone", act: 'data-pick="settings"', lead: "file" }), ...ADD()) : "") +
     S.own.map(o => `<button class="card pad own" data-who="${esc(o.address)}"><span class="ttl"><b>${esc(o.name)}</b><span class="${o.color === "ok" ? "" : o.color}">${o.color === "ok" && o.facts.rank ? `Rank ${esc(o.facts.rank[0])} of ${esc(o.facts.rank[1].split(" ")[0])}` : esc(o.word)}</span>${icon("next", "m s")}</span>
-      <span class="nums">${num("Earned today", o.facts.earned?.[0] ?? "-", "ROOT")}${num("Missed slots", o.facts.missed?.[0] ?? "-", "last 24 hours", o.facts.missed?.[2] === "miss" ? "miss" : "")}</span>${["brick", "ok"].includes(o.ncolor) && o.note ? `<span class="${o.ncolor}">${esc(o.note)}</span>` : ""}</button>`).join("") +
+      <span class="nums">${num("Earned today", o.facts.earned?.[0] ?? "-", S.unit)}${num("Missed slots", o.facts.missed?.[0] ?? "-", "last 24 hours", o.facts.missed?.[2] === "miss" ? "miss" : "")}</span>${["brick", "ok"].includes(o.ncolor) && o.note ? `<span class="${o.ncolor}">${esc(o.note)}</span>` : ""}</button>`).join("") +
     (S.cards.length ? card(...S.cards.map(c => row(c.title, { sub: c.line, act: `data-open="${esc(c.name)}"`, lead: c.role, color: ["brick", "warn"].includes(c.color) ? c.color : "" }))) : "") +
     (S.cards.length && !S.alerts ? card(row("Alerts are off", { sub: "Get a message when a node stops", act: 'data-go="alerts"' })) : "") +
     (none ? "" : `<div class="h2"><h2>Recent</h2>${S.events.length ? `<button class="link" data-events>See all</button>` : ""}</div>` + (events(S.events) || `<p class="m pad0">Nothing yet.</p>`)));
@@ -421,16 +421,16 @@ function drawValidator() {
 const blocks = n => `${n.toLocaleString("en")} block${n === 1 ? "" : "s"}`;
 function vEarned(v) {
   const e = v.earned, d = v.days, top = Math.max(1, ...(d?.rows ?? []).map(r => r[1]));
-  return `<div class="hero"><p>Earned today</p><div class="big ink">${esc(e?.today[0] ?? "-")} <small>ROOT</small></div><p>${e ? blocks(e.today[1]) : "Reading the blocks..."}</p></div>` +
+  return `<div class="hero"><p>Earned today</p><div class="big ink">${esc(e?.today[0] ?? "-")} <small>${esc(S.unit)}</small></div><p>${e ? blocks(e.today[1]) : "Reading the blocks..."}</p></div>` +
     `<div class="nums">${num("Last 7 days", e?.week[0] ?? "-", e ? blocks(e.week[1]) : "")}${num("In total", e?.total[0] ?? "-", e ? blocks(e.total[1]) : "")}</div>` +
     (d ? `<div class="card pad"><div class="ttl s"><span class="m">Slots, 7 days</span><span class="${d.missed ? "miss" : ""}">${esc(d.text)}</span></div>${d.rows.length ? `<div class="days">${d.rows.map(([t, n, ms], i) => `<div><span class="miss">${ms.length || ""}</span><i style="height:${Math.round(n / top * 72)}px" class="${i === d.rows.length - 1 ? "now" : ""}"></i><b>${n}</b><span>${esc(t)}</span></div>`).join("")}</div>` : ""}
       ${d.rows.filter(r => r[2].length).map(([t, , ms]) => `<p class="s m">Missed ${esc(t)}: ${ms.slice(-6).join(", ")}</p>`).join("")}</div>` : "") +
-    card(v.day && row("A full day at this rank", { value: v.day + " ROOT" }), row("Validator guide", { act: 'data-go="guide"' }));
+    card(v.day && row("A full day at this rank", { value: `${v.day} ${S.unit}` }), row("Validator guide", { act: 'data-go="guide"' }));
 }
 function vSeat(v) {
   const f = v.card.facts, gap = f.margin ?? f.short;
   return `<div class="hero"><p>Rank</p><div class="big ${v.card.color === "ok" ? "ink" : v.card.color}">${esc(f.rank?.[0] ?? "-")} <small>${f.rank ? "of " + esc(f.rank[1]) : ""}</small></div><p class="${v.card.ncolor === "mute" ? "" : v.card.ncolor}">${esc(v.card.note)}</p></div>` +
-    card(gap && row(f.margin ? "Votes ahead" : "Votes short", { value: gap[0] + " ROOT", sub: gap[1].replace(/^ROOT /, ""), vcolor: gap[2] === "brick" ? "brick" : "" }), f.filled && row("Slots filled", { value: f.filled[0], sub: f.filled[1] }),
+    card(gap && row(f.margin ? "Votes ahead" : "Votes short", { value: `${gap[0]} ${S.unit}`, sub: gap[1].replace(S.unit + " ", ""), vcolor: gap[2] === "brick" ? "brick" : "" }), f.filled && row("Slots filled", { value: f.filled[0], sub: f.filled[1] }),
       f.missed && row("Missed slots", { value: f.missed[0], sub: f.missed[1], vcolor: f.missed[2] === "miss" ? "miss" : "" })) +
     card(row("Show it in the live view", { act: `data-watch="${esc(v.card.name)}"` }), v.tracked && row("Stop tracking it", { act: call("untrack", { address: v.who }), color: "brick" }));
 }
@@ -438,9 +438,10 @@ function vSeat(v) {
 function vVoters(v, off) {
   const p = v.pay;
   if (!p) return `<div class="hero"><p>Your voters can get their share of your rewards once a day, paid by your relay. That works for a validator whose forger and relay are in this app.</p></div>`;
-  if (!p.head) return `<p class="m pad0">Reading the relay...</p>`;
+  const again = `<p class="s" data-again>${p.reading ? "Checking..." : p.checked ? "Checked " + esc(p.checked) : ""} <button class="link" ${call("payout_refresh")}>Check again</button></p>`;
+  if (!p.head) return `<p class="m pad0">${p.down && !p.reading ? "Your relay did not answer." : "Reading the relay..."}</p>` + again;
   const f = p.facts;
-  return `<div class="hero"><p>Voter rewards</p><div class="big mid ${p.color === "mute" || p.color === "ok" ? "ink" : p.color}">${esc(p.head)}</div><p>${esc(p.text)}</p></div>` +
+  return `<div class="hero"><p>Voter rewards</p><div class="big mid ${p.color === "mute" || p.color === "ok" ? "ink" : p.color}">${esc(p.head)}</div><p>${esc(p.text)}</p>${again}</div>` +
     (p.on ? card(row("Your share", { value: f.share[0], sub: f.share[1], vcolor: f.share[3] }), row("Payout wallet", { value: f.balance[0], sub: f.balance[1], vcolor: f.balance[3] }), row("Next payout", { value: f.next[0], sub: f.next[1] }), row("Last payout", { value: f.last[0], sub: f.last[1] })) +
       `<div class="card pad"><p class="s m">Payout address</p><pre id="pay-addr">${esc(p.wallet)}</pre><button class="link" data-copy="pay-addr">Copy</button></div>` : `<div class="row">${btn("Set up", "payout_settings", {}, "go", off)}</div>`) +
     card(row("Preview a payout", { sub: "From live figures. Sends nothing", act: call("payout_preview"), off }), p.on && row("Payout settings", { act: call("payout_settings"), off }), p.on && row("Recovery phrase", { act: call("payout_phrase"), off })) +

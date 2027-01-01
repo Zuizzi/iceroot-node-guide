@@ -55,8 +55,8 @@ function drawRace() {
   if (!last) return;
   const gap = first ? votesOf(last) - votesOf(first) : 0;
   put('raceLead', !first ? 'Nobody is waiting for a seat right now.'
-    : gap >= 0 ? `${last.name} holds the last seat. ${first.name} needs ${roots(gap)} more ROOT in votes to pass it.`
-      : `${first.name} has ${roots(-gap)} ROOT more in votes than ${last.name} and can take its seat.`);
+    : gap >= 0 ? `${last.name} holds the last seat. ${first.name} needs ${roots(gap)} more ${UNIT} in votes to pass it.`
+      : `${first.name} has ${roots(-gap)} ${UNIT} more in votes than ${last.name} and can take its seat.`);
   const shown = [...inside.slice(-7), ...outside.slice(0, 6)];
   const top = Math.max(...shown.map(votesOf), 1);
   $('ladder').replaceChildren(...shown.map(v => {
@@ -244,7 +244,7 @@ async function loadVotes() {
 async function loadAssets() {
   const page = await relay('/asset/list', { limit: 100 });
   const own = page.assets.filter(a => a.supply_policy !== 'protocol');
-  put('assetsN', `${fmt(page.total_count - 1)} created besides ROOT. Anyone can create one, so a familiar name proves nothing.`);
+  put('assetsN', `${fmt(page.total_count - 1)} created besides ${UNIT}. Anyone can create one, so a familiar name proves nothing.`);
   $('assets').replaceChildren(...own.slice(-6).reverse().map(a => {
     const li = el('li');
     const units = Number(BigInt(a.supply)) / 10 ** a.currency.decimals;
@@ -296,9 +296,9 @@ function drawEarned(addr) {
   if (daily) items.push(['Per day at this rank', `Est. ${daily.toFixed(0)}`]);
   const note = e?.failed ? 'Not every block could be read, so figures marked Est. are estimates.'
     : !e?.done ? 'Adding up its blocks.'
-      : e.blocks.length ? `From ${fmt(e.blocks.length)} blocks, after the part for the network funds. Testnet ROOT has no value.`
+      : e.blocks.length ? `From ${fmt(e.blocks.length)} blocks, after the part for the network funds. ${UNIT} is testnet money without value.`
         : 'No rewarded blocks yet.';
-  box.replaceChildren(el('h3', '', 'ROOT earned'), pairs(items), el('p', 'n', note));
+  box.replaceChildren(el('h3', '', `${UNIT} earned`), pairs(items), el('p', 'n', note));
 }
 async function loadEarned(addr) {
   let e = EARNED.get(addr);
@@ -363,7 +363,7 @@ function saveCard(addr) {
   do { k.font = `700 ${size}px Saira, sans-serif`; size -= 4; } while (k.measureText(v.name).width > 500);
   k.fillStyle = COLOR.ink; k.fillText(v.name, 60, 150);
   text(S.seated?.has(addr) ? 'Seated on the IceRoot testnet' : 'Delegate on the IceRoot testnet', 60, 200, 28, COLOR.mute);
-  const facts = [['Rank', v.ranking?.rank ?? '–'], ['Slots filled, 30 days', percent(filledOf(addr))], ['Voters', fmt(v.ranking?.voters ?? 0)], ['Votes', `${roots(votesOf(v))} ROOT`]];
+  const facts = [['Rank', v.ranking?.rank ?? '–'], ['Slots filled, 30 days', percent(filledOf(addr))], ['Voters', fmt(v.ranking?.voters ?? 0)], ['Votes', `${roots(votesOf(v))} ${UNIT}`]];
   facts.forEach(([a, b], i) => {
     const x = 60 + (i % 2) * 260; const y = 300 + Math.floor(i / 2) * 120;
     text(a, x, y, 22, COLOR.mute); text(String(b), x, y + 48, 44, COLOR.ink, 600);

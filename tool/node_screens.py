@@ -17,6 +17,7 @@ import node_seats as seats
 import node_slots as slots
 import node_watch as watch
 from node_flows import hm
+from node_net import UNIT
 from node_theme import C, FONT, MONO
 
 try:  # smooth ring; without pillow it is drawn on the canvas
@@ -471,7 +472,7 @@ class Screens:
         self._home_events()
 
     OWN = (("rank", "Rank"), ("margin", "Votes ahead"), ("slot", "Slot this round"), ("missed", "Missed"),
-           ("filled", "Slots filled"), ("earned", "ROOT today"))
+           ("filled", "Slots filled"), ("earned", f"{UNIT} today"))
 
     def _render_own(self):
         """Panels of your validators; called every second, so it changes only what is new."""
@@ -543,7 +544,7 @@ class Screens:
             facts.pack(fill="x", pady=(self.px(10), self.px(10)))
             f = self._facts(facts, (("height", "Height"), ("peers", "Peers"), ("disk", "Disk")) if role == "relay" else
                             (("block", "Last block"), ("link", "Relay link")) if known else
-                            (("block", "Last block"), ("missed", "Missed"), ("earned", "ROOT today"), ("link", "Relay link")), 90)
+                            (("block", "Last block"), ("missed", "Missed"), ("earned", f"{UNIT} today"), ("link", "Relay link")), 90)
             bar = tk.Canvas(card, height=self.px(12), bg=C["strip"], highlightthickness=0, bd=0, width=100)
             bar.pack(fill="x")
             bar.rows, bar.key = [], None
@@ -874,7 +875,7 @@ class Screens:
     def _payout_done(self, address, phrase):
         """Show the payout address, and the recovery phrase unless the user typed it in."""
         d = self._dialog("Payout wallet")
-        text = payouts.PHRASE_TEXT.split("\n\n")[0] if phrase else "The payout wallet is ready. Send ROOT to this address to fund the payouts."
+        text = payouts.PHRASE_TEXT.split("\n\n")[0] if phrase else f"The payout wallet is ready. Send {UNIT} to this address to fund the payouts."
         ttk.Label(d, text=text, style="Panel.TLabel", justify="left", wraplength=self.px(520)).pack(anchor="w")
         for head, value, lines in (("Payout address", address, 2), ("Recovery phrase", phrase, 4)):
             if value:
