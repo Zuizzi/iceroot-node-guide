@@ -164,10 +164,10 @@ class App:
     def __init__(self, port=web.PORT, key=None):
         import core
         self.window = self.small = self.tray = self.webview = None
-        self.dark = self.cfg["theme"] != "light"
         self.minutes, self.replan, self.told, self.quitting, self.asking = 0, threading.Event(), False, False, False
         self.core = core.Core(os.environ.get("APPDATA") or Path.home() / ".config", Host(self))
         self.cfg = self.core.cfg
+        self.dark = self.cfg["theme"] != "light"
         self.server = web.Server(self.core.call, self.native, port, key).start()
         self.core.start()
         threading.Thread(target=self._checks, daemon=True).start()
