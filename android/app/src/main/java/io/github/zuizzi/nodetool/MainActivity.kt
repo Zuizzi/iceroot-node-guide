@@ -20,7 +20,6 @@ import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -191,10 +190,7 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun notifications() =
             show(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
 
-        /** Android itself refuses an APK that is not signed with the same key as this app. */
-        @JavascriptInterface fun install(path: String) = show(Intent(Intent.ACTION_VIEW)
-            .setDataAndType(FileProvider.getUriForFile(this@MainActivity, "$packageName.files", File(path)), "application/vnd.android.package-archive")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        @JavascriptInterface fun install(path: String) { Installer.intent(this@MainActivity, path)?.let { show(it) } }
 
         @JavascriptInterface fun bars(dark: Boolean) = runOnUiThread {
             window.decorView.setBackgroundColor(if (dark) 0xFF062536.toInt() else 0xFFE8F3F7.toInt())

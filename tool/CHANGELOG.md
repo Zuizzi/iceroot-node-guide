@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.7.1
+
+- Android: a version for Google Play. It is the same app with the same settings, but Google Play updates it. The APK from GitHub
+  keeps its own updates.
+- The privacy policy is under **Settings > About**.
+
 ## 2.7.0
 
 - The app is now called **Slotwatch**, with a new design that is the same on Windows and Android. Each screen starts with the one

@@ -28,7 +28,7 @@ try:  # tray icon and notifications; the app works without them
 except Exception:  # noqa: BLE001
     pystray = None
 
-VERSION = "2.7.0"
+VERSION = "2.7.1"
 NAME = "Slotwatch"
 GONE = 90                   # seconds without a call after which a page in a browser counts as closed
 COLORS = {"dark": "#062536", "light": "#E8F3F7"}

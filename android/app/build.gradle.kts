@@ -37,6 +37,10 @@ android {
             signingConfig = signingConfigs.findByName("release")
         }
     }
+    // github: the APK of the releases, updates itself. play: the bundle for Google Play, which updates it instead.
+    // Same application ID and same key, so either one installs over the other.
+    flavorDimensions += "from"
+    productFlavors { create("github") { isDefault = true }; create("play") }
     buildFeatures { buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

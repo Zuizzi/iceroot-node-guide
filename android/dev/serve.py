@@ -6,6 +6,7 @@ print what they would do. It listens on 127.0.0.1 only and has no password: do n
 """
 import base64
 import json
+import os
 import re
 import sys
 import tempfile
@@ -30,6 +31,9 @@ class Host:
 
     def version(self):
         return re.search(r'^VERSION = "(.*)"$', (ROOT / "tool/iceroot_node_tool.pyw").read_text("utf-8"), re.M).group(1)
+
+    def store(self):
+        return os.environ.get("STORE") == "play"      # STORE=play: as the version from Google Play
 
     def seal(self, text):
         return "sealed:" + base64.b64encode(text.encode()).decode()
@@ -59,7 +63,7 @@ def main():
 
     port = int(sys.argv[2]) if len(sys.argv) > 2 else 8765
     server = web.Server(c.call, port=port, key="")
-    print(json.dumps({"url": f"http://127.0.0.1:{server.server_port}/"}), flush=True)
+    print(json.dumps({"url": server.url()}), flush=True)
     server.serve_forever()
 
 

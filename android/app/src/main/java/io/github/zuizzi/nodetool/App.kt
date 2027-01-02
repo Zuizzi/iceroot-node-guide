@@ -60,6 +60,9 @@ class Host(private val app: App) {
 
     fun version(): String = BuildConfig.VERSION_NAME
 
+    /** From Google Play, which also updates the app: core.py then does not look for updates on GitHub. */
+    fun store(): Boolean = BuildConfig.FLAVOR == "play"
+
     fun notify(level: String, title: String, text: String) {
         val n = NotificationCompat.Builder(app, ALERTS).setSmallIcon(R.drawable.ic_note)
             .setColor(if (level == "bad") 0xFFFF7A66.toInt() else 0xFF3B9CC6.toInt())

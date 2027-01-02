@@ -40,7 +40,7 @@ Python runs in the app through [Chaquopy](https://chaquo.com/chaquopy/). The ver
 
 ```
 cd android
-./gradlew :app:assembleDebug        # needs JDK 21, Python 3.12 and the Android SDK (platform 36)
+./gradlew :app:assembleGithubDebug        # needs JDK 21, Python 3.12 and the Android SDK (platform 36)
 ```
 
 Before the first build, put `payout-signer` into `../tool/` ([how](../signer/README.md)): the app copies it to the relay for the voter rewards.
@@ -51,7 +51,7 @@ Before the first build, put `payout-signer` into `../tool/` ([how](../signer/REA
 
 | Test | What it covers |
 |---|---|
-| `SshTest.kt` | The SSH part against a real sshd: `SSH_TEST=$(test/sshd.sh /tmp/x 2297) ./gradlew :app:testDebugUnitTest` |
+| `SshTest.kt` | The SSH part against a real sshd: `SSH_TEST=$(test/sshd.sh /tmp/x 2297) ./gradlew :app:testGithubDebugUnitTest` |
 | `test/ui.js` | Walks through the screens against stand-in servers (`test/standin.sh`), in a browser with `dev/serve.py` or in the app |
 | `test/device.sh` | The app on an emulator: `ui.js`, Android's file dialogs, a file each way with the Windows code, alerts in the background, an update |
 
@@ -70,4 +70,17 @@ Keep the keystore safe and never commit it. Without it no update can be installe
 uninstall first and lose the settings in it.
 
 A signed build on your own computer: set `ANDROID_KEYSTORE` (path) and `ANDROID_KEYSTORE_PASSWORD`, then
-`./gradlew :app:assembleRelease`.
+`./gradlew :app:assembleGithubRelease`.
+
+## Google Play
+
+The app is built in two versions from the same code, with the same application ID and key:
+
+| Version | Updates | Made by |
+|---|---|---|
+| `github` | By the app itself, from the GitHub release | `:app:assembleGithubRelease` (APK) |
+| `play` | By Google Play. It has no permission to install apps and does not look for updates | `:app:bundlePlayRelease` (bundle) |
+
+`release-tool.yml` builds both. The bundle is not in the release: download **google-play** from the workflow run's artifacts and
+upload it in the [Play Console](https://play.google.com/console). The Play Console must sign with the key of this keystore
+(Play App Signing, "export and upload a key"), or neither version can be installed over the other.

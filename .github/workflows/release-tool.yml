@@ -111,13 +111,18 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           export ANDROID_KEYSTORE="$RUNNER_TEMP/release.jks"
-          ./gradlew --console=plain :app:assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/IceRoot-Node-Tool.apk"
+          ./gradlew --console=plain :app:assembleGithubRelease :app:bundlePlayRelease
+          cp app/build/outputs/apk/github/release/app-github-release.apk "$RUNNER_TEMP/IceRoot-Node-Tool.apk"
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$RUNNER_TEMP/IceRoot-Node-Tool.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: android
           path: ${{ runner.temp }}/IceRoot-Node-Tool.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: google-play       # not part of the release: to be uploaded in the Play Console
+          path: android/app/build/outputs/bundle/playRelease/app-play-release.aab
           if-no-files-found: error
 
   release:

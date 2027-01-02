@@ -87,7 +87,7 @@ jobs:
         working-directory: android
         run: |
           export SSH_TEST=$(test/sshd.sh "$RUNNER_TEMP/sshd" 2297)
-          ./gradlew --console=plain :app:assembleDebug :app:testDebugUnitTest
+          ./gradlew --console=plain :app:assembleGithubDebug :app:testGithubDebugUnitTest :app:assemblePlayDebug
       - name: The app on an emulator
         timeout-minutes: 12
         run: |
@@ -95,7 +95,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/node"
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --silent --prefix "$RUNNER_TEMP/node" playwright@1.56.1
           export NODE_PATH="$RUNNER_TEMP/node/node_modules" SUDO_PASSWORD='stand-in password'
-          android/test/device.sh "$PWD/android/app/build/outputs/apk/debug/app-debug.apk" tnode "$RUNNER_TEMP/tnode.key"
+          VIDEO="$RUNNER_TEMP/background.mp4" android/test/device.sh "$PWD/android/app/build/outputs/apk/github/debug/app-github-debug.apk" tnode "$RUNNER_TEMP/tnode.key"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: background-video      # for the foreground service form of the Play Console
+          path: ${{ runner.temp }}/background.mp4
+          if-no-files-found: ignore
       - name: The voter rewards that the app installed
         run: |
           systemctl is-enabled node-payout.timer && systemctl is-active node-payout.timer
