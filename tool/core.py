@@ -89,13 +89,14 @@ class Output:
 
 class Core(PayoutFlows, Flows):
     """host: seal(text), unseal(text), notify(level, title, text), work(label or ""), watch(on, minutes, checks), version().
-    On a PC also desktop = True, autostart(on), install(path) and can_install()."""
+    On a phone also store(): True when Google Play updates the app. On a PC also desktop = True, autostart(on), install(path) and can_install()."""
 
     def __init__(self, folder, host):
         os.environ["APPDATA"] = str(folder)
         self.host = host
         self.version = str(host.version())
         self.desktop = bool(getattr(host, "desktop", False))
+        self.store = not self.desktop and bool(host.store())      # Google Play updates this app
         self.device = "PC" if self.desktop else "phone"
         # When the key store refuses, the draft is kept without its secrets (OSError is what node_draft expects)
         draft.seal = lambda secrets: str(self._key_store(host.seal, json.dumps(secrets)))
@@ -485,7 +486,7 @@ class Core(PayoutFlows, Flows):
         if who is not None:
             self.v_who = who
         ask = next(iter(list(self.asks.values())), None)
-        s = {"version": self.version, "unit": UNIT, "desktop": self.desktop, "busy": self.busy, "busy_node": self.busy_node, "theme": self.cfg["theme"], "effects": effects,
+        s = {"version": self.version, "unit": UNIT, "desktop": self.desktop, "store": self.store, "busy": self.busy, "busy_node": self.busy_node, "theme": self.cfg["theme"], "effects": effects,
              "ask": {k: x for k, x in ask.items() if k not in ("done", "call", "args")} if ask else None,
              "update": self.tool_rel["version"] if self.tool_rel else "", "update_text": self.update_text, "site": self.site,
              "setup_running": self.setup_running, "nets": net.choices()}
@@ -1750,6 +1751,8 @@ class Core(PayoutFlows, Flows):
     # ------------------------------------------------------------ updates of the app
     def _look_for_updates(self, manual=False):
         self.looked = time.time()
+        if self.store:
+            return
         try:
             rel = upd.latest()
         except Exception as e:  # noqa: BLE001  offline or no release

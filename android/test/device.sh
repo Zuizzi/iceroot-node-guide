@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs the debug app on a connected emulator (android-34 google_apis, for adb root) against test/standin.sh.
-# Usage: test/device.sh APK USER KEY [PICTURES]. Needs node with playwright, and python with paramiko.
+# Usage: [VIDEO=FILE.mp4] test/device.sh APK USER KEY [PICTURES]. Needs node with playwright, and python with paramiko.
 set -Eeuo pipefail      # so no grep -q behind adb: it ends early and adb fails
 APK=$1; ACCOUNT=$2; KEY=$3; PICS=${4:-}
 cd "$(dirname "$0")/.."
@@ -49,13 +49,25 @@ tap "text=\"$f\""
 try 20 eval "page 'document.querySelector(\"dialog[open] h2\")?.textContent' | grep -i import >/dev/null"
 
 echo "== alerts with the app in the background"
-page 'ask("alerts", { enabled: true })'
+# VIDEO=FILE.mp4 films this part: Google Play wants to see why the app runs in the background
+film() { [ -z "${VIDEO:-}" ] || "$@"; }
+if [ -n "${VIDEO:-}" ]; then adb shell screenrecord --time-limit 90 --bit-rate 4000000 /sdcard/film.mp4 & FILM=$!; sleep 2; fi
+page 'document.querySelector("nav [data-go=settings]").click()'; film sleep 2
+page 'document.querySelector("#settings [data-go=alerts]").click()'; film sleep 3
+page 'document.querySelector("#alerts [data-a=enabled]").click()'
 try 20 service; try 20 says "Watching 2 nodes"
 try 10 alarm
+film sleep 3
 adb shell input keyevent KEYCODE_HOME; sleep 2
+film adb shell cmd statusbar expand-notifications; film sleep 4
 sudo -u "$ACCOUNT" touch "/home/$ACCOUNT/.standin/forger-off"
 for _ in 1 2 3; do adb shell am broadcast -n $PKG/.Wake -a check >/dev/null; sleep 6; done
 notes; try 20 says "Forger stopped"
+if [ -n "${VIDEO:-}" ]; then
+  sleep 5; adb shell cmd statusbar collapse; sleep 1
+  adb shell pkill -INT screenrecord || true; wait "$FILM" || true; sleep 1
+  adb pull /sdcard/film.mp4 "$VIDEO" >/dev/null
+fi
 sudo -u "$ACCOUNT" rm "/home/$ACCOUNT/.standin/forger-off"
 
 echo "== an update of the app: the checks go on by themselves"

@@ -1,5 +1,5 @@
 // Clicks through the app's screens, with test/standin.sh as the servers.
-// In a browser, against dev/serve.py:  node test/ui.js http://127.0.0.1:8765/ 127.0.0.1 USER SETTINGS [PICTURES]
+// In a browser, against dev/serve.py:  node test/ui.js http://127.0.0.1:8765/ui/index.html 127.0.0.1 USER SETTINGS [PICTURES]
 // The same for the PC app, with the address that `iceroot_node_tool.pyw --serve PORT` prints.
 // In the app on an emulator:           node test/ui.js device 10.0.2.2 USER SETTINGS [PICTURES]
 // SETTINGS is a file from test/seed.py (password "a long password") that brings the SSH key; the app reads its own

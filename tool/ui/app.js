@@ -558,8 +558,8 @@ function drawKey() {
   put("sshkey", `<p class="m pad0">With this key the app logs in to your servers. This is its public half: you can show it to anyone.</p>` + (k ? `<div class="card pad"><pre id="pub">${esc(k)}</pre></div><div class="row"><button class="b" data-copy="pub">Copy</button></div>` : `<div class="row">${btn("Make the key now", "make_key")}</div>`));
 }
 function drawAbout() {
-  put("about", `<div class="hero"><p>Slotwatch</p><div class="big ink mid">${esc(S.version)}</div><p>${esc(S.update_text)}</p></div><div class="row">${S.update ? btn(`Update to ${S.update}`, "update", {}, "go") : btn("Check for updates", "update_check")}</div>` +
-    card(row("What's new", { act: "data-news" })) + head("Guides") + card(...[["Official testnet node guide", "https://docs.iceroot.com/network/run-a-testnet-node/"], ["Our web guide", S.site], ["Live view in the browser", S.site + "dashboard/"]].map(([t, u]) => row(t, { act: `data-url="${u}"` }))));
+  put("about", `<div class="hero"><p>Slotwatch</p><div class="big ink mid">${esc(S.version)}</div><p>${S.store ? "Google Play keeps the app up to date." : esc(S.update_text)}</p></div>${S.store ? "" : `<div class="row">${S.update ? btn(`Update to ${S.update}`, "update", {}, "go") : btn("Check for updates", "update_check")}</div>`}` +
+    card(row("What's new", { act: "data-news" })) + head("Guides") + card(...[["Official testnet node guide", "https://docs.iceroot.com/network/run-a-testnet-node/"], ["Our web guide", S.site], ["Live view in the browser", S.site + "dashboard/"], ["Privacy policy", S.site + "privacy/"]].map(([t, u]) => row(t, { act: `data-url="${u}"` }))));
 }
 const DRAW = { home: drawHome, validator: drawValidator, settings: drawSettings, node: drawNode, version: drawVersion, log: drawLog, alerts: drawAlerts, countdown: drawCountdown, tracked: drawTracked, move: drawMove, sshkey: drawKey, about: drawAbout, guide: drawGuide, payouts: () => {}, setup: () => S.setup && drawSetup() };
 
