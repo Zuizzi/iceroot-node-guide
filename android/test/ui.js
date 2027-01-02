@@ -142,6 +142,7 @@ let p;
     // the stand-in's validator has declared no share (android.yml picks such a one)
     assert.match(await p.textContent('#validator'), /One step left: declare your share/);
     await idle(); await pic('payout');
+    await p.click('[data-payouts]'); await p.waitForSelector('#p-head >> text=/No payout yet/', { timeout: 30000 }); await p.click('[data-back]');
   } else console.log('SKIPPED the payout setup: no SUDO_PASSWORD');
   await open('Relay'); await part('server'); await p.click('[data-backup]'); await p.click('dialog >> text="Node key"');
   await p.waitForFunction(() => window.stub?.some(s => s[0] === 'save' && s[2] === 'node.key')); await idle();

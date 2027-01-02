@@ -172,7 +172,8 @@ itself. **Validator > Voters** does that once a day, from the relay's server, in
 4. Send tROOT to the payout wallet. It holds only what you put there.
 5. Under **Payout settings**, switch to sending.
 
-**Check again** on the same page reads the wallet and your declared share at once.
+**Check again** on the same page reads the wallet and your declared share at once. **Payout history** shows what each voter got on each
+of the last 7 days, and the total for each voter. It counts the final payments on the chain that carry the payout's memo.
 
 Good to know:
 

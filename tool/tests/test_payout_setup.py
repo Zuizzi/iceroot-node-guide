@@ -102,7 +102,9 @@ class Words(unittest.TestCase):
         self.assertEqual(head(state(balance="99" + "0" * 18)), "Running low")
         self.assertEqual(head(state(problem=["low", "x"])), "On")       # the fixed warning of 2.6.0: the amount decides now
         self.assertEqual(head(state(at=NOW - 3600)), "Needs you")
-        self.assertEqual(ps.view(state(days=[day("paid")]), NOW)["facts"]["last"][0], "1.00")
+        last = lambda *days: ps.view(state(days=list(days)), NOW)["facts"]["last"][:2]  # noqa: E731
+        self.assertEqual(last(day("preview")), ("-", "nothing sent yet"))
+        self.assertEqual(last({**day("paid", 2 * 10 ** 18), "sent": str(2 * 10 ** 18)}, day("missed"))[0], "2.00 tROOT")
 
     def test_alerts(self):
         d = {"active": "active", "api_ok": True, "synced": True, "payout": json.dumps(state(at=time.time(), problem=["limit", "Too much."]))}

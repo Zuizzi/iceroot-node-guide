@@ -59,7 +59,7 @@ const head = text => `<h2>${esc(text)}</h2>`;
 const num = (name, value, sub = "", cls = "") => `<div class="num"><span>${esc(name)}</span><b class="${cls}">${esc(value)}</b>${sub ? `<span>${esc(sub)}</span>` : ""}</div>`;
 const notice = (title, text, button = "") => `<div class="card pad note"><h3>${esc(title)}</h3><p>${esc(text)}</p>${button}</div>`;
 const seg = (of, list) => `<div class="seg" role="tablist">${list.map(([k, t]) => `<button role="tab" data-tab="${of}" data-to="${k}" aria-selected="${tabOf[of] === k}">${t}</button>`).join("")}</div>`;
-const tabOf = { node: "status", validator: "earned", guide: "steps", days: "1" };
+const tabOf = { node: "status", validator: "earned", guide: "steps", days: "1", payouts: "day" };
 /** Change a part of the page only when it is different, so that nothing flickers and no input loses its text. */
 const shown = {};
 function put(id, html) {
@@ -69,7 +69,7 @@ function put(id, html) {
 // ---------------------------------------------------------------- where we are
 const TABS = { home: "Home", validator: "Validator", slotwatch: "Live", settings: "Settings" };
 const TITLES = { home: "Slotwatch", validator: "Validator", slotwatch: "Live", settings: "Settings", add: "Add a node", text: "What's new", events: "What happened", alerts: "Alerts",
-  countdown: "Slot countdown", tracked: "Tracked validators", move: "Move to another device", sshkey: "SSH key", about: "About", guide: "Validator guide", version: "Heartwood" };
+  countdown: "Slot countdown", tracked: "Tracked validators", move: "Move to another device", sshkey: "SSH key", about: "About", guide: "Validator guide", payouts: "Payout history", version: "Heartwood" };
 const NODE = ["node", "version", "log"];
 let screen = "home", trail = [], S = {}, outAt = 0, term = null, history_ = null, timer = 0, busyLoop = false, again = false;
 let nodeName = "", who = null, opened = false, seeAddress = false;
@@ -112,7 +112,7 @@ function header() {
     (pill ? `<span class="pill ${pill[1]}">${esc(pill[0])}</span>` : "") +
     (screen === "home" && S.cards?.length ? `<button class="quiet" ${call("refresh_all")} aria-label="Check again">${S.checked ? "Checked " + esc(S.checked) : "Checking..."}</button>` : "") +
     (screen === "home" ? `<button class="ib box" data-menu-open="add" aria-label="Add">${icon("plus")}</button>` : ""));
-  const on = TABS[screen] ? screen : ["guide"].includes(screen) ? "validator" : ["alerts", "countdown", "tracked", "move", "sshkey", "about", "text"].includes(screen) ? "settings" : "home";
+  const on = TABS[screen] ? screen : ["guide", "payouts"].includes(screen) ? "validator" : ["alerts", "countdown", "tracked", "move", "sshkey", "about", "text"].includes(screen) ? "settings" : "home";
   put("tabs", Object.entries(TABS).map(([k, t]) => `<button data-go="${k}" ${k === on ? 'aria-current="page"' : ""}>${icon(k)}<span>${t}</span></button>`).join(""));
   put("busy", S.setup_running && screen !== "setup" ? `<button class="busy" data-go="setup">Setting up a node</button>` :
     S.busy && !["log", "terminal"].includes(screen) ? `<button class="busy" ${S.busy_node ? `data-log="${esc(S.busy_node)}"` : ""}>${esc(S.busy)}</button>` : "");
@@ -464,11 +464,41 @@ function vVoters(v, off) {
   if (!p.head) return `<p class="m pad0">${p.down && !p.reading ? "Your relay did not answer." : "Reading the relay..."}</p>` + again;
   const f = p.facts;
   return `<div class="hero"><p>Voter rewards</p><div class="big mid ${p.color === "mute" || p.color === "ok" ? "ink" : p.color}">${esc(p.head)}</div><p>${esc(p.text)}</p>${again}</div>` +
-    (p.on ? card(row("Your share", { value: f.share[0], sub: f.share[1], vcolor: f.share[3] }), row("Payout wallet", { value: f.balance[0], sub: f.balance[1], vcolor: f.balance[3] }), row("Next payout", { value: f.next[0], sub: f.next[1] }), row("Last payout", { value: f.last[0], sub: f.last[1] })) +
+    (p.on ? card(row("Your share", { value: f.share[0], sub: f.share[1], vcolor: f.share[3] }), row("Payout wallet", { value: f.balance[0], sub: f.balance[1], vcolor: f.balance[3] }), row("Next payout", { value: f.next[0], sub: f.next[1] }), row("Last payout", { value: f.last[0], sub: f.last[1] }), row("Payout history", { sub: "The last 7 days, and each voter's total", act: "data-payouts" })) +
       `<div class="card pad"><p class="s m">Payout address</p><pre id="pay-addr">${esc(p.wallet)}</pre><button class="link" data-copy="pay-addr">Copy</button></div>` : `<div class="row">${btn("Set up", "payout_settings", {}, "go", off)}</div>`) +
-    card(row("Preview a payout", { sub: "From live figures. Sends nothing", act: call("payout_preview"), off }), p.on && row("Payout settings", { act: call("payout_settings"), off }), p.on && row("Recovery phrase", { act: call("payout_phrase"), off })) +
-    (p.days.length ? head("Payouts") + `<ul class="list">${p.days.map(([at, total, text, c]) => `<li><span>${esc(total)}<small class="${c}">${esc(text)}</small></span><span class="m">${esc(at)}</span></li>`).join("")}</ul>` : "");
+    card(row("Preview a payout", { sub: "From live figures. Sends nothing", act: call("payout_preview"), off }), p.on && row("Payout settings", { act: call("payout_settings"), off }), p.on && row("Recovery phrase", { act: call("payout_phrase"), off }));
 }
+/** What each voter got: a tab for each day, and one for all time. */
+let payouts = null, payDay = "";
+async function loadPayouts(look) {
+  const r = await ask("payout_history", { look });
+  if (screen !== "payouts") return;
+  if (r.error) { window.back(); return handle(r); }
+  payouts = r;
+  drawPayouts();
+  if (r.reading) setTimeout(() => screen === "payouts" && loadPayouts(false), 700);
+}
+function openPayouts() {
+  payouts = null; tabOf.payouts = "day"; payDay = $("p-find").value = "";
+  go("payouts"); drawPayouts(); loadPayouts(true);
+}
+const NO_DAY = { label: "Last 7 days", total: "0.00", color: "mute", text: "No payout in this time", note: "", rows: [] };
+function drawPayouts() {
+  const p = payouts, reading = !p || p.reading;
+  if (p && !p.days.length && !p.all.rows.length) {
+    $("p-find").hidden = true; put("p-list", "");
+    return put("p-head", `<p class="m pad0 ${p.problem ? "brick" : ""}">${esc(p.problem || (reading ? "Reading the payments..." : "No payout yet. The first one shows here when it is done, with what each voter got."))}</p>`);
+  }
+  if (!p) { $("p-find").hidden = true; put("p-list", ""); return put("p-head", `<p class="m pad0">Reading the payments...</p>`); }
+  const all = tabOf.payouts === "all", t = all ? p.all : p.days.find(x => x.key === payDay) ?? p.days[0] ?? NO_DAY, find = $("p-find").value.trim().toLowerCase();
+  put("p-head", seg("payouts", [["day", "By day"], ["all", "All time"]]) + (all || !p.days.length ? "" : `<div class="chips">${p.days.map(x => `<button data-pday="${x.key}" aria-pressed="${x === t}">${esc(x.tab)}</button>`).join("")}</div>`) + `
+    <div class="hero"><p>${esc(t.label)}</p><div class="big ink">${esc(t.total)} <small>${esc(S.unit)}</small></div><p class="${t.color}">${esc(t.text)}</p>${reading ? `<p class="s">Reading new payments...</p>` : p.problem ? `<p class="s brick">${esc(p.problem)}</p>` : ""}</div>` + (t.note ? `<p class="m">${esc(t.note)}</p>` : ""));
+  document.querySelector("#p-head .chips [aria-pressed=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  $("p-find").hidden = t.rows.length < 12;
+  const hits = find && t.rows.length >= 12 ? t.rows.filter(([a, n]) => a.includes(find) || n.toLowerCase().includes(find)) : t.rows;
+  put("p-list", hits.length ? `<div class="card">${hits.map(([a, n, x, count]) => row(n || `${a.slice(0, 12)}...${a.slice(-6)}`, { value: x, sub: [n && `${a.slice(0, 12)}...${a.slice(-6)}`, all && `${count} payout${count === 1 ? "" : "s"}`].filter(Boolean).join(", "), act: `data-url="${esc(p.explorer.replace("ADDRESS", a))}"` })).join("")}</div>` : t.rows.length ? `<p class="m pad0">No voter found.</p>` : "");
+}
+$("p-find").addEventListener("input", drawPayouts);
 
 // ---------------------------------------------------------------- the way to a validator
 let vKey = "", vView = 0;
@@ -531,7 +561,7 @@ function drawAbout() {
   put("about", `<div class="hero"><p>Slotwatch</p><div class="big ink mid">${esc(S.version)}</div><p>${esc(S.update_text)}</p></div><div class="row">${S.update ? btn(`Update to ${S.update}`, "update", {}, "go") : btn("Check for updates", "update_check")}</div>` +
     card(row("What's new", { act: "data-news" })) + head("Guides") + card(...[["Official testnet node guide", "https://docs.iceroot.com/network/run-a-testnet-node/"], ["Our web guide", S.site], ["Live view in the browser", S.site + "dashboard/"]].map(([t, u]) => row(t, { act: `data-url="${u}"` }))));
 }
-const DRAW = { home: drawHome, validator: drawValidator, settings: drawSettings, node: drawNode, version: drawVersion, log: drawLog, alerts: drawAlerts, countdown: drawCountdown, tracked: drawTracked, move: drawMove, sshkey: drawKey, about: drawAbout, guide: drawGuide, setup: () => S.setup && drawSetup() };
+const DRAW = { home: drawHome, validator: drawValidator, settings: drawSettings, node: drawNode, version: drawVersion, log: drawLog, alerts: drawAlerts, countdown: drawCountdown, tracked: drawTracked, move: drawMove, sshkey: drawKey, about: drawAbout, guide: drawGuide, payouts: () => {}, setup: () => S.setup && drawSetup() };
 
 // ---------------------------------------------------------------- terminal
 const KEYS = [["Esc", "\x1b"], ["Tab", "\t"], ["Ctrl", null], ["↑", "\x1b[A"], ["↓", "\x1b[B"], ["←", "\x1b[D"], ["→", "\x1b[C"], ["|", "|"], ["/", "/"], ["-", "-"], ["~", "~"], ["^C", "\x03"], ["Paste", "paste"]];
@@ -631,6 +661,7 @@ document.addEventListener("click", async e => {
   else if (d.menuOpen) menu("Add", ADD());
   else if (d.tab) {
     tabOf[d.tab] = d.to;
+    if (d.tab === "payouts") { scrollTo(0, 0); return drawPayouts(); }
     DRAW[screen]();
     if (d.tab === "node" && d.to === "history" || d.tab === "days") { if (d.tab === "days") history_ = null; drawNode(); if (S.node?.role === "relay") loadHistory(); }
   }
@@ -649,6 +680,8 @@ document.addEventListener("click", async e => {
   else if (d.checks !== undefined) { checksOpen = !checksOpen; drawNode(); }
   else if (d.address !== undefined) { seeAddress = !seeAddress; drawNode(); }
   else if (d.backup !== undefined) menu("Save to two different places", [row("Node key", { sub: "Who has the key and its passphrase can act as your node", act: call("download", { what: "node.key" }) }), row("Passphrase", { act: call("download", { what: "pass" }) })]);
+  else if (d.pday) { payDay = d.pday; drawPayouts(); }
+  else if (d.payouts !== undefined) openPayouts();
   else if (d.events !== undefined) { const r = await ask("events"); put("events", events(r.events)); go("events"); }
   else if (d.call) run(d.call, JSON.parse(d.args));
   else if (d.pick) { await sendForm(); native("pick", d.pick); }

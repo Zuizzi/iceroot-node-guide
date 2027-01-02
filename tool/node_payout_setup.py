@@ -194,10 +194,10 @@ STATE = {"due": ("not paid yet", "warn"), "sending": ("on its way", "warn"), "pa
 
 
 def view(s, now):
-    """What the Voter rewards page shows: head, color, text, facts (as in node_flows), days [(when, amount, text, color)]."""
+    """What the Voter rewards page shows: head, color, text, facts (as in node_flows)."""
     blank = ("-", "", "ink", "mute")
     if not s:
-        return {"head": "Not set up", "color": "mute", "facts": dict.fromkeys(("share", "balance", "next", "last"), blank), "days": [],
+        return {"head": "Not set up", "color": "mute", "facts": dict.fromkeys(("share", "balance", "next", "last"), blank),
                 "text": "Once a day, your voters can get their share of your rewards from a separate payout wallet on this relay. "
                         "Your PC or phone does not have to be on. Preview a payout first: it sends nothing."}
     t, low, mode = s.get("terms"), payout.low(s), s["mode"]
@@ -233,14 +233,12 @@ def view(s, now):
                             "brick" if low else "mute")
     if s.get("next") and mode != "off":
         facts["next"] = moment(s["next"], now), "preview, nothing is sent" if mode == "preview" else "payout starts", "ink", "mute"
-    days = []
-    for d in reversed(s.get("days") or []):
-        word, col = STATE.get(d["state"], (d["state"], "mute"))
-        days.append((moment(d["end"], now), payout.amount(int(d["total"])) + f" {UNIT}",
-                     f"{d['voters']} voters, fees {payout.amount(int(d['fee']))} {UNIT}, {word}", col))
-    if days:
-        facts["last"] = days[0][1].split()[0], f"{UNIT}, {STATE.get(s['days'][-1]['state'], ('',))[0]}", "ink", days[0][3]
-    return {"head": head, "color": color, "text": text, "facts": facts, "days": days}
+    sent = next((d for d in reversed(s.get("days") or []) if int(d.get("sent", 0))), None)
+    if sent:
+        facts["last"] = f"{payout.amount(int(sent['sent']))} {UNIT}", f"{moment(sent.get('at', sent['end']), now)}, to {sent['voters']:,} voters", "ink", "mute"
+    else:
+        facts["last"] = "-", "nothing sent yet", "ink", "mute"
+    return {"head": head, "color": color, "text": text, "facts": facts}
 
 
 PHRASE_TEXT = ("Write these words down on paper, in this order, and keep them safe. Whoever has them can spend what is in the "

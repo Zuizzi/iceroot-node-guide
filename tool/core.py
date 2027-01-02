@@ -31,6 +31,7 @@ import node_validator as valid
 import node_watch as watch
 from node_flows import Flows, hm, when
 from node_net import UNIT
+from node_payout_history import History, view as payout_history
 from node_payout_setup import PHRASE_TEXT, PayoutFlows
 
 LOG_LINES = 3000
@@ -133,6 +134,7 @@ class Core(PayoutFlows, Flows):
         self.setup_note, self.form, self.secrets, self.steps = "", {}, {}, []
         self.visible, self.working, self.checked = False, None, 0
         self.pay_reading = False
+        self.pay_history, self.pay_looking, self.pay_error = None, False, ""
         self.feed_addr = ""
         api = seats.one_at_a_time(slots.ask)
         self.feed = slots.Feed(lambda: self.feed_addr, lambda: self._feed_wanted(), ask=api, cache=ops.app_dir() / "slot-days.json",
@@ -1120,6 +1122,30 @@ class Core(PayoutFlows, Flows):
             finally:
                 self.pay_reading = False
         self._thread(go)
+
+    def api_payout_history(self, look=False):
+        """What each voter got. look: read new payments from the chain too, which goes on after this answer."""
+        n = self._pay_relay() if self.v_who else None
+        s = self._payout_state(n)
+        if not s:
+            raise Stop("Voter rewards are not set up on this relay.")
+        h = self.pay_history
+        if not h or h.wallet != s["wallet"]:
+            h = self.pay_history = History(s["wallet"], ops.app_dir() / "payouts.json")
+        if look and not self.pay_looking:
+            self.pay_looking, self.pay_error = True, ""
+
+            def go():
+                try:
+                    h.read(time.time())
+                except Exception as e:  # noqa: BLE001
+                    self.pay_error = f"The payments could not be read: {e}"
+                finally:
+                    self.pay_looking = False
+            self._thread(go)
+        all_ = self.seats.snap.get("all") or {}
+        return {**payout_history(h, s, time.time(), lambda a: (all_.get(a) or {}).get("name") or ""), "wallet": h.wallet, "reading": self.pay_looking,
+                "error": "", "problem": self.pay_error, "explorer": valid.explorer("", "ADDRESS")}
 
     def api_payout_preview(self, share=None):
         n = self._pay_node()

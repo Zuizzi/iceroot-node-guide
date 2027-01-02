@@ -14,6 +14,8 @@
 - Setting up a node goes page by page, with a last check before anything runs.
 - Voter rewards: you get a message when the payout wallet holds less than an amount you choose, 100 tROOT at first. Change it under
   the payout settings; 0 turns it off. This replaces the fixed warning below three payouts.
+- **Payout history** on the Voters page: a tab for each of the last 7 days with what each voter got, and the total paid to each voter
+  since the start, with a search. It is read from the chain, so earlier payouts show too. **Last payout** shows the total that was sent.
 - **Check again** on the Voters page reads the relay, the payout wallet and your declared share at once.
 - Amounts on the testnet are called **tROOT** everywhere: in the apps, the messages and the live page.
 - Windows: Live and the terminal open in the app's own window. The slot countdown is a small window that stays on top; turn it on

@@ -210,3 +210,5 @@ body.slotwatch main{padding:env(safe-area-inset-top) 0 calc(72px + env(safe-area
 }
 body.mini{min-height:0;padding:12px 16px;overflow:hidden;user-select:none}
 .mini .hero{gap:0;padding:0}.mini .strip{margin-top:10px;gap:1px}.mini .hero .mid{font-size:40px}
+#p-find{width:100%;min-height:48px;padding:10px 14px;border:1px solid var(--border);border-radius:12px;background:var(--panel)}
+#p-list .r>.v{color:var(--ink)}
