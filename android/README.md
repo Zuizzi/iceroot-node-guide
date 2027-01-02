@@ -84,3 +84,6 @@ The app is built in two versions from the same code, with the same application I
 `release-tool.yml` builds both. The bundle is not in the release: download **google-play** from the workflow run's artifacts and
 upload it in the [Play Console](https://play.google.com/console). The Play Console must sign with the key of this keystore
 (Play App Signing, "export and upload a key"), or neither version can be installed over the other.
+
+Google Play takes each version code only once, even for a file that was uploaded and discarded. To upload the same version again, build it
+with `-Prebuild=1` (up to 9). The code is the version without dots and a build digit: 2.7.1 is 207010, with `-Prebuild=1` 207011.
