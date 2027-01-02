@@ -18,7 +18,7 @@ const assert = require('assert');
       assert.strictEqual(await p.evaluate(() => S.desktop), true);
       assert.ok(!p.url().includes('#'), 'the key stays in the address');
       assert.ok(await p.evaluate(() => document.fonts.check('16px Saira') && getComputedStyle(document.querySelector('nav')).flexDirection === 'column'));
-      assert.ok(await p.evaluate(() => outerWidth <= window.screen.availWidth && outerHeight <= window.screen.availHeight), 'larger than the screen');
+      assert.ok(await p.evaluate(() => outerWidth <= window.screen.availWidth && outerHeight <= window.screen.availHeight && screenX >= 0 && screenX + outerWidth <= window.screen.availWidth + 1), 'not all of it is on the screen');
       await pic('home');
       await p.click('[data-menu-open=add]'); await p.click('dialog [data-call=track]'); await p.fill('dialog input', 'zuizzi'); await p.click('dialog [data-yes]');
       await p.waitForFunction(() => screen === 'validator' && S.validator?.card?.name === 'zuizzi', null, { timeout: 60000 });

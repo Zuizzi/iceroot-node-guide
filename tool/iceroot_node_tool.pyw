@@ -154,6 +154,11 @@ def title_bar(window, dark):
         hwnd = ctypes.c_void_p(window.native.Handle.ToInt64())
         for attr in (20, 19):
             ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(val), ctypes.sizeof(val))
+        user = ctypes.windll.user32         # a frame that is on the screen already is drawn again only when it changes its state
+        user.GetForegroundWindow.restype = ctypes.c_void_p
+        front = int(user.GetForegroundWindow() == hwnd.value)
+        for active in (1 - front, front):
+            user.SendMessageW(hwnd, 0x86, ctypes.c_void_p(active), ctypes.c_void_p(0))      # WM_NCACTIVATE
     except Exception as e:  # noqa: BLE001
         log(f"title bar: {e}")
 
@@ -270,7 +275,8 @@ class App:
         size = self.cfg.get("window") or {}
         w, h = (max(lo, min(4000, int(size.get(k) or d))) for k, lo, d in (("w", 420, 1180), ("h", 560, 820)))
         place = {k: int(size[k]) for k in ("x", "y") if isinstance(size.get(k), (int, float))} if self._on_screen(webview, size) else {}
-        w, h = self._fit(webview, w, h)
+        w, h, middle = self._fit(webview, w, h)
+        place = place or middle
         hidden = hidden and bool(self.tray)
         color = COLORS["light" if self.cfg["theme"] == "light" else "dark"]
         self.window = webview.create_window(NAME, self.server.url(), width=w, height=h, min_size=(420, 560), hidden=hidden, background_color=color,
@@ -284,13 +290,15 @@ class App:
 
     @staticmethod
     def _fit(webview, w, h):
-        """No larger than the screen has room for, with its taskbar."""
+        """(width, height, place): in the middle, and no larger than the screen has room for with its taskbar."""
         try:
             import ctypes
             scale, s = ctypes.windll.user32.GetDpiForSystem() / 96, webview.screens[0]
-            return max(420, min(w, int(s.width / scale) - 24)), max(560, min(h, int(s.height / scale) - 72))
+            sw, sh = int(s.width / scale), int(s.height / scale)
+            w, h = max(420, min(w, sw - 24)), max(560, min(h, sh - 72))
+            return w, h, {"x": int(s.x / scale) + (sw - w) // 2, "y": int(s.y / scale) + max(0, sh - 48 - h) // 2}
         except Exception:  # noqa: BLE001
-            return w, h
+            return w, h, {}
 
     @staticmethod
     def _on_screen(webview, size):
