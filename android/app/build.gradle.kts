@@ -19,8 +19,8 @@ android {
         applicationId = "io.github.zuizzi.nodetool"
         minSdk = 26
         targetSdk = 36
-        // Google Play takes each code only once: -Pbuild=1 to 9 makes another file of the same version.
-        versionCode = (toolVersion[0] * 10000 + toolVersion[1] * 100 + toolVersion[2]) * 10 + (findProperty("build") as String? ?: "0").toInt().also { require(it in 0..9) }
+        // Google Play takes each code only once: -Prebuild=1 to 9 makes another file of the same version.
+        versionCode = (toolVersion[0] * 10000 + toolVersion[1] * 100 + toolVersion[2]) * 10 + providers.gradleProperty("rebuild").getOrElse("0").toInt().also { require(it in 0..9) }
         versionName = toolVersion.joinToString(".")
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
