@@ -1,10 +1,11 @@
-"""IceRoot Node Tool for Android - everything behind the screens.
+"""Slotwatch - everything behind the screens, for Windows and Android.
 
-The page (assets/ui/app.js) asks for state() about once a second and calls the methods named api_* when a button is
-pressed. What the tool does on the servers is the Windows tool's own code (node_*.py from tool/).
+The page (ui/app.js) asks for state() about once a second and calls the methods named api_* when a button is
+pressed. What happens on the servers is in node_*.py. What the two systems do in different ways is in host: App.kt on Android,
+iceroot_node_tool.pyw on Windows.
 
 An api_* method returns None or a dict. {"confirm": {...}} makes the page ask first and then call another method,
-{"error": text} shows a message, {"save": {...}} hands a file to Android's save dialog, {"open": url} opens a page.
+{"error": text} shows a message, {"save": {...}} lets the user save a file, {"open": url} opens a page.
 """
 import base64
 import json
@@ -18,6 +19,7 @@ from pathlib import Path
 
 import node_draft as draft
 import node_forger as forger
+import node_net as net
 import node_ops as ops
 import node_setup as setup
 import node_slots as slots
@@ -27,10 +29,15 @@ import node_rewards as rewards
 import node_seats as seats
 import node_validator as valid
 import node_watch as watch
-from node_flows import Flows, hm
+from node_flows import Flows, hm, when
+from node_net import UNIT
+from node_payout_history import History, view as payout_history
 from node_payout_setup import PHRASE_TEXT, PayoutFlows
 
 LOG_LINES = 3000
+REREAD = 20               # seconds after which an open node page reads its node again
+REREAD_HOME = 60
+NODE_SCREENS = ("node", "version", "log")
 UPDATE_EVERY = 6 * 3600
 RESUME_TEXT = "Open it again with everything you filled in, and continue from that step?"
 
@@ -40,11 +47,16 @@ class Stop(Exception):
 
 
 def _tag(text):
-    """Color of an output line, as in the Windows tool."""
+    """Color of an output line."""
     low = text.lower()
     return ("ok" if "[ ok ]" in low or text.startswith(">> ") and "done" in low or text.startswith("OK ") or "setup complete" in low else
             "bad" if text.startswith(("!!", "FAIL")) or "[fail]" in low or " error" in low else
             "warn" if "[warn]" in low or text.startswith("WARN") else "me" if text.lstrip().startswith(">> ") else "")
+
+
+def about(seconds):
+    """A time to read in a sentence."""
+    return f"{seconds} seconds" if seconds < 100 else f"{round(seconds / 60)} minutes"
 
 
 class Output:
@@ -76,13 +88,15 @@ class Output:
 
 
 class Core(PayoutFlows, Flows):
-    """host (MainActivity's side): seal(text), unseal(text), notify(level, title, text), work(label or None, seconds),
-    watch(on, minutes, text), version()."""
+    """host: seal(text), unseal(text), notify(level, title, text), work(label or ""), watch(on, minutes, checks), version().
+    On a PC also desktop = True, autostart(on), install(path) and can_install()."""
 
     def __init__(self, folder, host):
         os.environ["APPDATA"] = str(folder)
         self.host = host
         self.version = str(host.version())
+        self.desktop = bool(getattr(host, "desktop", False))
+        self.device = "PC" if self.desktop else "phone"
         # When the key store refuses, the draft is kept without its secrets (OSError is what node_draft expects)
         draft.seal = lambda secrets: str(self._key_store(host.seal, json.dumps(secrets)))
         draft.unseal = lambda text: json.loads(str(self._key_store(host.unseal, text)))
@@ -100,14 +114,17 @@ class Core(PayoutFlows, Flows):
         self.reading = set()
         self.pending = None
         self.latest = None
-        self.tool_rel = None
+        self.tool_rel, self.site = None, upd.site()
         self.update_text = ""
         self.logs = None           # (node name, stop event)
+        self.local = threading.local()     # .node: whose output a thread writes
+        self.outs, self.tasks, self.stats = {}, {}, {}
+        self.screen, self.v_who, self.busy_node = "home", "", ""
         self.asks = {}
         self.ask_no = 0
         self.effects = []
         self.lock = threading.RLock()
-        self.out, self.sout, self.vout = Output(), Output(), Output()
+        self.sout, self.vout = Output(), Output()
         self.node_last, self.node_old, self.node_problems = {}, self._load_last(), {}
         self.v_proof, self.v_line = None, ""
         self.terms = {}
@@ -116,6 +133,8 @@ class Core(PayoutFlows, Flows):
         self.setup_running, self.setup_role, self.draft_step = False, "relay", 0
         self.setup_note, self.form, self.secrets, self.steps = "", {}, {}, []
         self.visible, self.working, self.checked = False, None, 0
+        self.pay_reading = False
+        self.pay_history, self.pay_looking, self.pay_error = None, False, ""
         self.feed_addr = ""
         api = seats.one_at_a_time(slots.ask)
         self.feed = slots.Feed(lambda: self.feed_addr, lambda: self._feed_wanted(), ask=api, cache=ops.app_dir() / "slot-days.json",
@@ -137,8 +156,17 @@ class Core(PayoutFlows, Flows):
         threading.Thread(target=fn, args=a, daemon=True).start()
 
     # ------------------------------------------------------------ what node_flows expects
+    def _here(self):
+        """Name of the node that this thread works on."""
+        name = getattr(self.local, "node", None)
+        return self.open_name if name is None else name
+
+    def _out(self, name):
+        """Each node has its own output, so that lines of two nodes never mix."""
+        return self.outs.setdefault(name, Output())
+
     def log(self, text, tag=None):
-        self.out.add(text, tag)
+        self._out(self._here()).add(text, tag)
 
     def ui(self, fn, *a):
         fn(*a)
@@ -159,13 +187,29 @@ class Core(PayoutFlows, Flows):
     def installed(self):
         return ops.installed_version(self.node_last.get(self.open_name, (0, None))[1])
 
-    def _my_address(self):
-        n = self._current_node()
+    def _address_of(self, n):
+        """The validator whose slots count for a restart of n: the forger's own, or that of the relay's forger."""
         if n and watch.role(n) == "relay":
-            n = self._linked_forger()
-        n = n or next((x for x in self.cfg["nodes"] if watch.role(x) == "forger"), None)
-        # a tracked validator only without any forger: for a forger it would give the wrong moment for a restart
-        return (n or {}).get("address") or self.cfg["validator"].get("address") or ("" if n else next(iter(self._more()), ""))
+            n = next((x for x in self.cfg["nodes"] if watch.role(x) == "forger" and self._is_relay_of(n, x)), None)
+        return (n or {}).get("address") or ""
+
+    def _is_relay_of(self, rn, fn):
+        try:
+            return self._relay_of(fn)["host"] == rn["host"]
+        except RuntimeError:
+            return False
+
+    def _my_address(self):
+        """The validator whose history the feed reads."""
+        if self.visible and self.screen == "validator" and self.v_who in self._own():
+            return self.v_who
+        n = self._current_node()
+        return self._address_of(n) or next((x["address"] for x in self.cfg["nodes"] if x.get("address")), "") or \
+            self.cfg["validator"].get("address") or next(iter(self._more()), "")
+
+    def _view_of(self, n):
+        """The slot view for a restart of n. It does not depend on what the screen shows."""
+        return slots.view({**self.feed.snap, "address": self._address_of(n)}, time.time())
 
     def _got_status(self, fields, role, d):
         n = self._saved(fields)
@@ -178,10 +222,26 @@ class Core(PayoutFlows, Flows):
     def _home_events(self):
         pass
 
+    def _title(self, name):
+        """What the app calls a node. Its address stays out of titles, messages and the start screen."""
+        n = self._by_name(name)
+        if not n:
+            return name
+        same = [watch.node_name(x) for x in self.cfg["nodes"] if watch.role(x) == watch.role(n)]
+        return watch.role(n).capitalize() + (f" {same.index(name) + 1}" if len(same) > 1 else "")
+
+    def _plain(self, text):
+        """text with the nodes' titles instead of their addresses."""
+        for n in self.cfg["nodes"]:
+            name = watch.node_name(n)
+            for was in (f"{watch.role(n).capitalize()} {name}", f"{watch.role(n)} {name}", name):
+                text = text.replace(was, self._title(name))
+        return text
+
     def _say_result(self, good, title, text):
-        self._tell(title, text)
+        self._post({"title": title, "text": self._plain(text), "ok": "Done", "cancel": "", "good": bool(good), "log": self._here()})
         if not self.visible:
-            self.host.notify("ok" if good else "bad", title, text)
+            self.host.notify("ok" if good else "bad", title, self._plain(text))
 
     # ------------------------------------------------------------ questions to the user
     def _tell(self, title, text):
@@ -229,38 +289,52 @@ class Core(PayoutFlows, Flows):
                             "fields": [f if isinstance(f, dict) else dict(zip(("key", "label", "kind"), f)) for f in fields]}}
 
     # ------------------------------------------------------------ tasks
-    def _task(self, label, fn, *a, out=None):
-        """Run fn in a thread. One at a time, as in the Windows tool."""
+    def _task(self, label, fn, *a, out=None, done=None, show=False):
+        """Run fn in a thread. One at a time.
+        done(what fn returned) gives (good, title, text) to say at the end. show: its output is the result, the page opens it."""
+        here = self._here()
         with self.lock:
             if self.busy:
                 raise Stop(f"{self.busy} is still running.")
-            self.busy = label
-        say = (out or self.out).add
+            self.busy, self.busy_node = label, here if out is None else ""
+        say = (out or self._out(here)).add
         say(f"\n== {label}  {time.strftime('%H:%M:%S')}", "dim")
+        self.tasks[here] = {"label": label, "state": "run", "at": time.time()}
         self._work()
 
         def run():
+            self.local.node = here
+            why = told = None
             try:
                 for _ in range(4):      # an upgrade of a pair can meet more than one new server
                     try:
-                        fn(*a)
+                        got = fn(*a)
+                        told = done(got) if done else None
                         break
                     except ops.UnknownHost as e:
                         if not self._trust(e):
-                            say("!! Server key not trusted.", "bad")
+                            why = "The server's key was not trusted, so nothing was done."
                             break
             except Exception as e:  # noqa: BLE001
-                msg = str(e) or e.__class__.__name__
-                if "Authentication failed" in msg:
-                    msg += " Check the user name, or use Server > Set up key login."
-                say("!! " + msg, "bad")
+                why = str(e) or e.__class__.__name__
+                if "Authentication failed" in why:
+                    why += " Check the user name, or use Key login on the server page."
             finally:
-                self.busy = ""
+                if why:
+                    say("!! " + why, "bad")
+                self.tasks[here] = {"label": label, "state": "bad" if why or (told and not told[0]) else "ok", "at": time.time()}
+                self.busy = self.busy_node = ""
                 self._work()
+            seen = self.visible and self.screen in ("log", "guide", "setup") if show or out else False
+            if why and not seen:
+                self._say_result(False, f"{label}: not done", why)
+            elif told and not seen:
+                self._say_result(*told)
         self._thread(run)
+        return {"go": "log"} if show else None
 
     def _work(self):
-        """Tell Android whether something runs that must go on with the screen off."""
+        """Tell the system whether something runs that must go on with the screen off."""
         label = "Setting up a node" if self.setup_running else self.busy or \
             (f"{self.pending['label']} waits for a safe moment" if self.pending else None)
         if label != self.working:
@@ -272,8 +346,9 @@ class Core(PayoutFlows, Flows):
         n = self._by_name(name)
         if not n or self._where(n) in self.reading:
             return
-        where = self._where(n)
+        where, before = self._where(n), getattr(self.local, "node", None)
         self.reading.add(where)
+        self.local.node = name
         try:
             self._t_status(where)
             if not self.cfg["alerts"].get("enabled"):   # no later check would clear it
@@ -287,6 +362,7 @@ class Core(PayoutFlows, Flows):
             self.node_last[name] = (time.time(), None)
         finally:
             self.reading.discard(where)
+            self.local.node = before
 
     # ------------------------------------------------------------ once a second
     def _ticks(self):
@@ -297,12 +373,29 @@ class Core(PayoutFlows, Flows):
                     self.feed_addr = addr
                     self.feed.wake.set()
                 self._look_own()
-                self._run_pending(self._slot_view())
+                self._run_pending()
+                self._look_again()
                 if self.visible and time.time() - getattr(self, "looked", 0) > UPDATE_EVERY:
                     self._thread(self._look_for_updates)
             except Exception as e:  # noqa: BLE001 - the next second tries again
                 self.log(f"!! {e}")
             time.sleep(1)
+
+    def _look_again(self):
+        """What is on the screen stays fresh by itself. The connections are open already, so a look costs little."""
+        if not self.visible or self.busy:
+            return
+        n, now = self._current_node(), time.time()
+        if self.screen in NODE_SCREENS and n:
+            if now - self.node_last.get(self.open_name, (now, None))[0] > REREAD:
+                self._thread(self._read_status, self.open_name)
+        elif self.screen == "validator" and self.v_who and self._pay_relay():
+            name = watch.node_name(self._pay_relay())
+            if now - self.node_last.get(name, (0, None))[0] > REREAD_HOME:
+                self._thread(self._read_status, name)
+        elif self.screen == "home" and now - self.checked > REREAD_HOME:
+            self.checked = now
+            self._thread(self.background_check, True)
 
     def _feed_wanted(self):
         return bool(self.visible or self.pending or self.cfg.get("countdown"))
@@ -320,15 +413,20 @@ class Core(PayoutFlows, Flows):
                 self.checked = time.time()
                 self._thread(self.background_check, True)
 
+    def api_mini(self):
+        """The small window of the slot countdown on a PC."""
+        bad = [self._title(name) for name, pr in list(self.node_problems.items()) if pr]
+        return {"hero": self._hero(self._slot_view()), "theme": self.cfg["theme"], "bad": f"{', '.join(bad)}: needs a look" if bad else ""}
+
     def ongoing(self):
         """[title, text, due]: the lasting notification. due: time of your slot, or 0."""
         v = self._slot_view() if self.cfg.get("countdown") else None
         due = int(v["due"]) if v and v["state"] == "before" else 0
         bad = [name for name, pr in list(self.node_problems.items()) if pr]
         n = sum(bool(x.get("watch")) for x in self.cfg["nodes"])
-        text = (f"{', '.join(bad)}: needs a look." if bad else f"Watching {n} node{'' if n == 1 else 's'}."
+        text = (f"{', '.join(map(self._title, bad))}: needs a look." if bad else f"Watching {n} node{'' if n == 1 else 's'}."
                 + (f" Checked at {hm(self.checked)}." if self.checked else ""))
-        title = "IceRoot Node Tool"
+        title = "Slotwatch"
         if v:
             a, _b, _c, _d = self._slot_words(v)
             title = "Your slot comes at " + time.strftime("%H:%M:%S", time.localtime(due)) if due else a
@@ -354,9 +452,10 @@ class Core(PayoutFlows, Flows):
 
     def _notify(self, node, level, title, text):
         self._event(node, level, title, text)
-        self.log(f"{'!!' if level == 'bad' else '>>'} [alert] {title} - {node}{': ' + text if text else ''}",
-                 {"bad": "bad", "ok": "ok"}.get(level, "warn"))
-        self.host.notify(level, title, f"{node}: {text}" if text else node)
+        self._out(node).add(f"{'!!' if level == 'bad' else '>>'} [alert] {title}{': ' + text if text else ''}",
+                            {"bad": "bad", "ok": "ok"}.get(level, "warn"))
+        who, text = self._title(node), self._plain(text)
+        self.host.notify(level, title, f"{who}: {text}" if text else who)
 
     def _watch_status(self, name, d, problems):
         self.node_problems[name] = problems
@@ -378,126 +477,219 @@ class Core(PayoutFlows, Flows):
         except Exception as e:  # noqa: BLE001
             return json.dumps({"error": f"{e.__class__.__name__}: {e}"})
 
-    def state(self, screen="home", out=0):
+    def state(self, screen="home", out=0, name=None, who=None):
+        """name: the node that the page shows. who: the validator that it shows."""
         with self.lock:
             effects, self.effects = self.effects, []
+        self.screen = screen
+        if who is not None:
+            self.v_who = who
         ask = next(iter(list(self.asks.values())), None)
-        v = self._slot_view()
-        s = {"version": self.version, "busy": self.busy, "theme": self.cfg["theme"], "effects": effects,
+        s = {"version": self.version, "unit": UNIT, "desktop": self.desktop, "busy": self.busy, "busy_node": self.busy_node, "theme": self.cfg["theme"], "effects": effects,
              "ask": {k: x for k, x in ask.items() if k not in ("done", "call", "args")} if ask else None,
-             "update": self.tool_rel["version"] if self.tool_rel else "", "update_text": self.update_text,
-             "setup_running": self.setup_running}
+             "update": self.tool_rel["version"] if self.tool_rel else "", "update_text": self.update_text, "site": self.site,
+             "setup_running": self.setup_running, "nets": net.choices()}
         if screen == "home":
-            s.update(**self._home(v))
-        elif screen == "node" and self._current_node():
-            s.update(slot=self._slot_json(v), node=self._node_page(v), out=self.out.since(out))
+            s.update(**self._home())
+        elif screen in NODE_SCREENS and self._current_node() and name in (None, self.open_name):
+            s.update(node=self._node_page())
+            if screen == "log":
+                s.update(out=self._out(self.open_name).since(out), task=self._task_words())
         elif screen == "setup":
             s.update(setup=self._setup_page(), out=self.sout.since(out))
         elif screen == "validator":
-            s.update(validator=self._validator_page(), out=self.vout.since(out))
-        elif screen == "settings":
+            s.update(validator=self._validator_page())
+        elif screen == "guide":
+            s.update(guide=self._guide_page(), out=self.vout.since(out))
+        elif screen in ("settings", "alerts", "countdown", "tracked", "move", "sshkey", "about"):
             s.update(settings=self._settings_page())
         return s
 
-    def _slot_json(self, v):
-        return {"words": self._slot_words(v), "view": v and {k: v[k] for k in ("round", "pos", "seats", "mine", "cells",
-                                                                               "round_left", "state")}}
+    def _task_words(self):
+        """(what runs or ran last on the open node, its color)"""
+        if self.logs and self.logs[0] == self.open_name:
+            return "Live", "ok"
+        t = self.tasks.get(self.open_name)
+        if not t:
+            return "", "mute"
+        return {"run": (f"{t['label']}...", "warn"), "ok": (f"{t['label']}: done at {hm(t['at'])}", "ok"),
+                "bad": (f"{t['label']}: not done", "brick")}[t["state"]]
+
+    def _hero(self, v, name=""):
+        """The countdown: a word above it, the big one, a line under it, and the cells of the round."""
+        s, whose = self.feed.snap, f"{name}'s " if name else "Your "
+        cells = v and {k: v[k] for k in ("round", "pos", "seats", "cells", "state")} | {"mines": v.get("mines") or ([v["mine"]] if v["mine"] else [])}
+
+        def out(top, big, color, line):
+            return {"top": top, "big": big, "color": color, "line": line, "view": cells}
+        if v is None:
+            return out("Slot times", "Not available", "ink", "The public testnet API does not answer.") if s.get("error") else \
+                out("Slot times", "Reading", "mute", "One moment...")
+        st, after = v["state"], f"Next round in {slots.clock_text(v['round_left'])}"
+        place = f"slot {v['mine']} of {v['seats']}"
+        if st == "before":
+            return out(f"{whose}slot in", slots.clock_text(v["left"]), "slot", f"At {hm(v['due'])}, {place}")
+        if st == "now":
+            return out(f"{whose}slot is", "Now", "slot", place.capitalize())
+        if st == "after" and v["block"]:
+            return out(f"{whose}block is", "Made", "ink", f"{v['block']:,}. {after}")
+        if st == "after":
+            return out(f"{whose}slot was", "Missed", "miss", after) if v["missed"] else \
+                out(f"{whose}slot is", "Over", "ink", "Its block is not on the chain yet")
+        if st == "noseat":
+            return out(f"Round {v['round']:,}", "No slot" if self._own() else f"{v['pos']} of {v['seats']}", "ink", after)
+        return out(f"Round {v['round']:,}", "New", "ink", "Reading the new order...")
 
     def _last(self, name):
         ts, d = self.node_last.get(name, (None, None))
         return (self.node_old.get(name) if ts is None else d) or {}
 
-    def _home_slot(self, v):
-        first, name = self._next_view(v)
-        out = self._slot_json(first)
-        if name:
-            a, b, color, line = out["words"]
-            out["words"] = a, b, color, f"{name}: {line}"
-        if first and "mines" in first:
-            out["view"]["mines"] = first["mines"]
-        return out
+    def _rows(self, n):
+        """All recorded checks of a node. Read again only after a new one."""
+        p = watch.history_path(n)
+        at = p.stat() if p.exists() else None
+        key = (at.st_mtime_ns, at.st_size) if at else None
+        old = self.stats.get(str(p))
+        if not old or old[0] != key:
+            old = self.stats[str(p)] = key, watch.load(n)
+        return old[1]
 
-    def _home(self, v):
+    def _day(self, n):
+        """The last 24 hours of a node: {"up": "100% up, 24 h" or "", "most": blocks behind, "bars": half hours}."""
+        now, bars, most = time.time(), [None] * 48, None
+        rows = [r for r in self._rows(n) if r["ts"] >= now - 86400]
+        for r in rows:
+            i = max(0, min(47, int((r["ts"] - now + 86400) // 1800)))
+            if r["netheight"] is not None and r["height"] is not None:
+                behind = max(0, r["netheight"] - r["height"])
+                bars[i], most = max(bars[i] or 0, behind), max(most or 0, behind)
+        up = watch.summary(rows).get("uptime") if len(rows) > 1 else None
+        return {"up": "" if up is None else f"{100 if up == 100 else min(99.9, round(up, 1)):g}% up, 24 h", "most": most, "bars": bars}
+
+    def _pill(self, n):
+        """(word, color, what is wrong) for a node."""
+        word, color, why = self._node_state(n)
+        d = self._last(watch.node_name(n))
+        if color == "ok" and watch.role(n) == "relay":
+            return "In sync", color, why
+        if color == "ok":
+            if d.get("link") and d["link"] != "up":
+                return "No relay link", "brick", "The forger does not reach its relay."
+            if d.get("refuse") and forger.signing_state(d)[0] == "ok":
+                return "Not signing", "brick", "The forger refuses to sign. Last refusal: " + d["refuse"][:90]
+            v = self._view_of(n)
+            return ("No seat", "mute", "") if v and v["state"] == "noseat" else ("Signing", color, "")
+        return word, color, self._plain(why) if why else ("" if color != "brick" else
+                                                          "The service does not run." if word == "Stopped" else why)
+
+    def _node_line(self, n, word):
+        """One line about a node on the start screen."""
+        d, name = self._last(watch.node_name(n)), watch.node_name(n)
+        ok, total = watch.peers_split(d.get("peers"))
+        out = word
+        if word == "In sync" and total != "":
+            out += f", {ok} of {total} peers"
+        elif watch.role(n) == "forger" and word == "Signing" and self.feed.snap.get("own") and self.feed.snap.get("address") == n.get("address"):
+            out += f", last block {when(self.feed.snap['own'][0][0])}"
+        elif word == "Checking..." and name in self.node_old:
+            out = "Checking"
+        return out + (". Restart the server" if d.get("reboot") == "yes" else "")
+
+    def _home(self):
         own, now = self._own(), time.time()
         nodes = sorted(self.cfg["nodes"], key=lambda n: (watch.role(n) != "relay", watch.node_name(n)))
-        cards, states = [], [self._node_state(n) for n in nodes]
-        for n, (word, color, why) in zip(nodes, states):
-            name = watch.node_name(n)
-            d, rows = self._last(name), watch.load(n, now - 86400)
-            bar = [None] * 48
-            for r in rows:      # half hours: False wins, one failed check is worth seeing
-                i = min(47, int((r["ts"] - now + 86400) // 1800))
-                bar[i] = bool(r["active"]) and bar[i] is not False
-            if why:
-                note, ncol = why, "brick"
-            elif len(rows) > 1:
-                sm = watch.summary(rows)
-                note, ncol = f"Up in {sm['uptime']:.1f}% of {sm['checks']} checks in the last 24 hours", "mute"
-            else:
-                note, ncol = "" if self.cfg["alerts"].get("enabled") and n.get("watch") else "Turn on Alerts to record uptime", "mute"
-            facts = self._relay_facts(d) if watch.role(n) == "relay" else self._forger_facts(d, n)
-            if n.get("address") in own:     # its validator's card has these
-                facts = {k: x for k, x in facts.items() if k not in ("missed", "earned")}
-            cards.append({"name": name, "role": watch.role(n), "word": word, "color": color, "note": note, "ncolor": ncol,
-                          "facts": facts, "bar": bar})
-        bad = sum(s[1] == "brick" for s in states)
-        text = (f"{bad} of {len(nodes)} nodes need a look." if bad else
-                "Checking your nodes..." if any(s[0] in ("Not checked yet", "Checking...") for s in states) else
-                "Everything is running." if nodes and all(s[1] == "ok" for s in states) else "")
-        return {"slot": self._home_slot(v), "own": [seats.card(a, self.feed.snap, self.seats.snap, now) for a in own],
-                "cards": cards, "overall": [text, "brick" if bad else "mute"], "events": self._happened(),
-                "alerts": bool(self.cfg["alerts"].get("enabled"))}
+        pills = [self._pill(n) for n in nodes]
+        rows = [{"name": watch.node_name(n), "title": self._title(watch.node_name(n)), "role": watch.role(n), "line": why if color == "brick" and why else
+                 self._node_line(n, word), "color": color} for n, (word, color, why) in zip(nodes, pills)]
+        bad = [r for r in rows if r["color"] == "brick"]
+        times = [self.node_last[r["name"]][0] for r in rows if r["name"] in self.node_last]
+        cards = [seats.card(a, self.feed.snap, self.seats.snap, now) for a in own]
+        lost = [c for c in cards if c["color"] == "brick"]
+        title = (f"{bad[0]['title']} needs a look" if len(bad) == 1 else f"{len(bad)} nodes need a look" if bad else
+                 f"{lost[0]['name']} needs a look" if lost else "Checking" if len(times) < len(rows) else
+                 "Starting up" if any(r["color"] == "warn" for r in rows) else "All good" if rows or own else "Welcome")
+        v, name = self._next_view(slots.view({**self.feed.snap, "address": own[0] if own else ""}, now))
+        return {"title": title, "checked": hm(min(times)) if len(times) == len(rows) and rows else "", "hero": self._hero(v, name),
+                "own": cards, "cards": rows, "events": self._happened(2), "alerts": bool(self.cfg["alerts"].get("enabled"))}
 
-    def _node_page(self, v):
+    def _called(self, name, title):
+        """What follows an event: the node, unless the event names it already."""
+        who = self._title(name)
+        return "" if who.split(" ")[0].lower() in title.lower() else f" ({who})"
+
+    def api_events(self):
+        return {"events": [[a, self._plain(b), c] for a, b, c in self._happened(100)]}
+
+    def _guard_line(self, n, v):
+        """(text, color, can a waiting restart be cancelled) under the buttons of a node."""
+        role, p = watch.role(n), self.pending
+        if p and p["node"] == watch.node_name(n):
+            return f"{p['label']} waits for a safe moment. {self._wait_words(v, p['needs'])}", "warn", True
+        if not self._slots_count(n):
+            return "No forger uses this relay, so you can restart it any time.", "mute", False
+        if v is None:
+            return "Slot times are not here yet.", "mute", False
+        if v["state"] == "noseat":
+            return ("Safe to restart, no slot this round." if self._address_of(n) else "The validator's address is not known yet."), "mute", False
+        if slots.safe(v, slots.RESTART_NEEDS):
+            return f"Safe to restart until {hm(time.time() + v['free'] - slots.RESTART_NEEDS)}", "mute", False
+        return f"A restart now could miss {'your' if role == 'forger' else 'the forger' + chr(39) + 's'} slot.", "warn", False
+
+    def _node_page(self):
         n, name = self._current_node(), self.open_name
-        role, d = watch.role(n), self._last(name)
-        up = self._can_upgrade()
-        ver = ops.installed_version(d) or ""
-        p = {"name": name, "role": role, "host": n["host"], "port": n["port"], "user": n["user"], "watch": bool(n.get("watch")),
-             "relay": n.get("relay") or "", "guard": self._guard_words(role, v, n), "version": ver, "reading": self._where(n) in self.reading,
-             "state": self._node_state(n), "logs": bool(self.logs and self.logs[0] == name), "cards": None,
-             "latest": self.latest["tag"] if self.latest else "", "can_upgrade": up,
-             "upgrade": f"Upgrade {'both ' if self._linked()[1] else ''}to {self.latest['tag']}" if up else "Check for upgrade",
-             "backup_db": bool(self.cfg.get("backup_db")), "auto_drop": bool(self.cfg["alerts"].get("auto_drop", True))}
+        role, d, v, up = watch.role(n), self._last(name), self._view_of(n), self._can_upgrade()
+        ver, day, last = ops.installed_version(d) or "", self._day(n), self.node_last.get(name)
+        h, disk = d.get("height"), watch._num(d.get("disk"))
+        p = {"name": name, "title": self._title(name), "role": role, "host": n["host"], "port": n["port"], "user": n["user"],
+             "network": net.of(n).label, "watch": bool(n.get("watch")), "alerts": bool(self.cfg["alerts"].get("enabled")), "relay": n.get("relay") or "",
+             "pill": self._pill(n), "guard": self._guard_line(n, v), "version": ver, "latest": self.latest["tag"] if self.latest else "",
+             "known": bool(self.latest), "can_upgrade": up, "pair": bool(self._linked()[1]), "reading": self._where(n) in self.reading,
+             "checked": hm(last[0]) if last else "", "logs": bool(self.logs and self.logs[0] == name), "day": day,
+             "stopped": bool(d) and d.get("active") not in (None, "active"), "reboot": d.get("reboot") == "yes",
+             "reboot_wait": self._slots_count(n), "disk": "" if disk is None else f"{disk}% full", "disk_bad": (disk or 0) >= 85,
+             "mem": d.get("mem") or "", "backup_db": bool(self.cfg.get("backup_db")), "auto_drop": bool(self.cfg["alerts"].get("auto_drop", True)),
+             "never_signed": d.get("never_signed") == "yes"}
         if role == "relay":
-            text, color = self._relay_words(d) if d else ("Reading the relay...", "mute")
-            p.update(head=[text, color], facts=self._relay_facts(d))
-            days = watch.disk_forecast(watch.load(n))
-            p["payout"] = self._payout_view(n)
-            if days is not None and d.get("reboot") != "yes":
-                value, _sub, c, sc = p["facts"]["disk"]
-                p["facts"]["disk"] = value, f"full in about {days} days" if days < 60 else f"full in about {days // 30} months", c, sc
+            ok, total = watch.peers_split(d.get("peers"))
+            days = watch.disk_forecast(self._rows(n))
+            p.update(height=f"{h:,}" if isinstance(h, int) else "-", words=self._relay_words(d) if d else ("Reading the relay...", "mute"),
+                     peers=f"{ok} of {total}" if total != "" else "", forecast="" if days is None else
+                     f"Full in about {days} days" if days < 60 else f"Full in about {days // 30} months")
         else:
             checks = self._sign_checks(d, n) if d else {}
-            checks["seat"] = (*self._seat_check(v), None)
-            p["checks"] = [[k, self.CHECKS[k][checks.get(k, (None,))[0] is False], *checks.get(k, (None, "", None))]
-                           for k in self.CHECKS]
-            p.update(earned=self._earned_facts(), days=self._days())
+            checks["seat"] = (*self._seat_check(v, n), None)
+            p["checks"] = [[k, self.CHECKS[k][checks.get(k, (None,))[0] is False], *checks.get(k, (None, "", None))] for k in self.CHECKS]
+            p.update(hero=self._hero(v), block=self._forger_facts(d, n)["block"][:2],
+                     blocks=self._days()["blocks"] if self.feed.snap.get("address") == n.get("address") else [])
         return p
+
+    def _seat_check(self, v, n=None):
+        rk = self.feed.snap.get("ranks", {}).get((n or {}).get("address"))
+        if not v or v["state"] == "wait" or not (n or {}).get("address"):
+            return None, "reading the round"
+        return (False, "not among the seats of this round") if v["state"] == "noseat" else (True, f"rank {rk} of {v['seats']}" if rk else "")
 
     def _days(self):
         s = self.feed.snap
-        if not (s.get("address") and s.get("address") == self._my_address() and s.get("counts") is not None):
-            return {"text": "The history is not available right now." if s.get("history_error") or s.get("error") else
-                    "Reading the history..." if self._my_address() else "", "rows": [], "blocks": []}
+        if s.get("counts") is None:
+            return {"text": "Not available right now" if s.get("history_error") or s.get("error") else "Reading...", "missed": 0, "rows": [], "blocks": []}
         now, rows = time.time(), []
         for (a, b, ms), made in zip(slots.by_day(s["missed"], now), s["counts"]):
-            rows.append(["Today" if b > now else time.strftime("%a %d", time.localtime(a)), made,
-                         [(t - a) / (b - a) for t in ms], (min(now, b) - a) / (b - a)])
-        return {"text": f"{len(s['missed'])} missed of {sum(s['counts']) + len(s['missed']):,}", "rows": rows, "blocks": [
+            rows.append(["Today" if b > now else time.strftime("%a", time.localtime(a)), made, [hm(t) for t in ms]])
+        return {"text": f"{len(s['missed'])} missed of {sum(s['counts']) + len(s['missed']):,}", "missed": len(s["missed"]), "rows": rows, "blocks": [
             [time.strftime("%H:%M:%S", time.localtime(t)), f"{r:,}", f"{h:,}", "Final" if h <= s.get("final", 0) else "Made"]
-            for t, r, h in s["own"][:5]]}
+            for t, r, h in s["own"][:12]]}
 
     # ------------------------------------------------------------ tracked validators
     def api_track(self, who=None):
         if who is None:
-            return self._confirm("Track a validator", "The validators of your forgers are tracked by themselves. Add another "
-                                 "one here to see it on the start screen.", "Track", "track", fields=[("who", "Name or address", "text")])
+            return self._confirm("Track a validator", "The validators of your forgers are here already. Add any other one.", "Track", "track", fields=[("who", "Name or address", "text")])
         try:
             self._track(who)
         except ValueError as e:
             raise Stop(str(e)) from None
-        return {"go": "home"}
+        self.v_who = self._more()[-1]
+        return {"go": "validator"}
 
     def api_untrack(self, address):
         self._untrack(address)
@@ -516,6 +708,7 @@ class Core(PayoutFlows, Flows):
         self._thread(self._read_status, self.open_name)
 
     def api_refresh_all(self):
+        self.checked = time.time()
         self._thread(self.background_check, True)
 
     def _node(self):
@@ -535,8 +728,9 @@ class Core(PayoutFlows, Flows):
             raise Stop("Fill in the VPS address, the port and the username.")
         return host, port, user
 
-    def api_add_node(self, host, port, user, role, relay="", password=""):
+    def api_add_node(self, host, port, user, role, relay="", password="", network=None):
         """A node that already runs. With a password the tool's key is installed first."""
+        net.need(network)
         host, port, user = self._address(host, port, user)
         if self._saved((host, port, user)):
             raise Stop("This node is already in the list.")
@@ -549,29 +743,21 @@ class Core(PayoutFlows, Flows):
                 ops.install_key_with_password(host, port, user, password, pub)
                 self.log(">> Key installed. From now on the tool logs in without a password.", "ok")
             ops.Node(host, port, user, self.cfg["key"]).connect().close()
-            extra = {"relay": relay, "link": "wireguard"} if role == "forger" else {}
+            extra = {"network": network, **({"relay": relay, "link": "wireguard"} if role == "forger" else {})}
             n = watch.upsert_node(self.cfg, host, port, user, self.cfg["key"], role=role, **extra)
             ops.save_config(self.cfg)
             self._t_status((host, port, user))
             self.effects.append({"go": "node", "name": watch.node_name(n)})
-        self._task("Adding the node", self._with_message(t))
-
-    def _with_message(self, fn):
-        """The output pane is not on every screen: say a failure in a window too."""
-        def run():
-            try:
-                fn()
-            except ops.UnknownHost:
-                raise
-            except Exception as e:  # noqa: BLE001
-                self._tell("That did not work", str(e) or e.__class__.__name__)
-                raise
-        return run
+        self.local.node = watch.node_name({"host": host, "port": port, "user": user})
+        try:
+            self._task("Connecting", t)
+        finally:
+            self.local.node = None
 
     def api_key_login(self, password=None):
         n = self._node()
         if password is None:
-            return self._confirm("Set up key login", f"Enter the password of {n['user']} on {n['host']} once. The tool adds "
+            return self._confirm("Set up key login", f"Enter the password of {n['user']} once. The app adds "
                                  "its key to the server and does not store the password.", "Add key", "key_login",
                                  fields=[("password", "Password", "secret")])
 
@@ -582,13 +768,14 @@ class Core(PayoutFlows, Flows):
             ops.save_config(self.cfg)
             self.log(">> Key installed. From now on the tool logs in without a password.", "ok")
             self._t_status(self._where(n))
-        self._task("Setting up key login", self._with_message(t))
+            return True, "Key login works", "The app logs in with its own key from now on."
+        self._task("Setting up key login", t, done=lambda told: told)
 
     def api_remove(self, sure=False):
         n = self._node()
         if not sure:
-            return self._confirm("Remove node", f"Remove {self.open_name} from this phone?\n\nNothing changes on the server; "
-                                 "its status history is kept.", "Remove", "remove", True, sure=True)
+            return self._confirm(f"Remove the {watch.role(n)}?", f"Remove this {watch.role(n)} from this {self.device}? Nothing changes on the server, and "
+                                 "its history is kept.", "Remove", "remove", True, sure=True)
         self._drop(self._where(n))
         self.cfg["nodes"].remove(n)
         self.cfg["current"] = self.open_name = ""
@@ -603,7 +790,7 @@ class Core(PayoutFlows, Flows):
         """[[time, blocks behind or None, peers or None, up]] with at most about 300 points."""
         n, span = self._node(), int(days) * 86400
         now = time.time()
-        rows, step, out = watch.load(n, now - span), span / 300, []
+        rows, step, out = [r for r in self._rows(n) if r["ts"] >= now - span], span / 300, []
         for r in rows:
             behind = max(0, r["netheight"] - r["height"]) if r["netheight"] is not None and r["height"] is not None else None
             i = int((r["ts"] - now + span) // step)
@@ -619,23 +806,57 @@ class Core(PayoutFlows, Flows):
                 "uptime": f"{sm['uptime']:.1f}% of {sm['checks']} checks" if sm else ""}
 
     # ------------------------------------------------------------ restart
-    def api_restart(self, sure=False):
+    def api_restart(self, sure=False, when="now"):
         n = self._node()
-        role = watch.role(n)
+        role, v = watch.role(n), self._view_of(n)
         if not sure:
-            linked = role == "forger" or self._linked_forger()
-            ok = not linked or slots.safe(self._slot_view(), slots.RESTART_NEEDS)
-            return self._confirm(f"Restart {role}", f"Restart the {role} now? It is offline for a few seconds."
-                                 + ("" if ok else "\n\nThis could miss your slot. The tool can wait for a safe moment instead: "
-                                    "the button beside this one."), "Restart now", "restart", not ok, sure=True)
-        self._task(f"Restarting {role}", self._t_restart, self._where(n),
-                   forger.FORGER_RESTART if role == "forger" else ops.RESTART, role)
+            title, text = f"Restart the {role}?", "It is offline for a few seconds."
+            if not self._slots_count(n):
+                return self._confirm(title, text, "Restart", "restart", sure=True)
+            if slots.safe(v, slots.RESTART_NEEDS):
+                why = ("Your validator has no slot this round" if v["state"] == "noseat" else
+                       f"Your slot is {about(v['free'])} away" if v["state"] == "before" else
+                       f"Your next slot is at least {about(v['free'])} away")
+                return self._confirm(title, f"{text} {why}, so nothing is missed.", "Restart", "restart", sure=True)
+            return self._or_wait(self._confirm(title, f"{text} Now it could miss your slot. {self._wait_words(v, slots.RESTART_NEEDS)}"
+                                               "\n\nThe app can wait and restart it by itself.", "Restart", "restart", sure=True))
 
-    def api_restart_wait(self):
-        n = self._node()
-        role = watch.role(n)
-        self._wait(n, f"Restart of the {role}", slots.RESTART_NEEDS, lambda: self._task(
-            f"Restarting {role}", self._t_restart, self._where(n), forger.FORGER_RESTART if role == "forger" else ops.RESTART, role))
+        def run():
+            self._task(f"Restarting the {role}", self._t_restart_told, n, role, done=lambda told: told)
+        if when == "safe":
+            self._wait(n, f"Restart of the {role}", slots.RESTART_NEEDS, run)
+        else:
+            run()
+
+    def _slots_count(self, n):
+        """Can a restart of n miss a slot? Not when no forger uses it."""
+        return watch.role(n) == "forger" or bool(self._linked_forger())
+
+    @staticmethod
+    def _or_wait(c):
+        """The question c, answered with waiting for a safe moment; doing it now stays possible."""
+        q = c["confirm"]
+        now = q["ok"]
+        q.update(ok="Wait for a safe moment", args={**q["args"], "when": "safe"},
+                 other={"label": f"{now} now", "args": {**q["args"], "when": "now"}})
+        return c
+
+    def _t_restart_told(self, n, role):
+        t0 = time.time()
+        rc = self._t_restart(self._where(n), forger.FORGER_RESTART if role == "forger" else ops.RESTART, role)
+        word, color, why = self._pill(n)
+        if rc or color == "brick":
+            return False, f"The {role} needs a look", why or f"The restart ended with an error, and the {role} shows: {word}."
+        return True, f"{role.capitalize()} restarted", f"Running again after {max(1, round(time.time() - t0))} seconds. " + self._fine(n)
+
+    def _fine(self, n):
+        """One sentence on how a node does after a task."""
+        name = watch.node_name(n)
+        d = self._last(name)
+        if watch.role(n) == "relay":
+            return self._relay_words(d)[0] + "."
+        good = [c[0] for c in self._sign_checks(d, n).values()]
+        return "All signing checks pass." if all(x is True for x in good) else f"It shows: {self._pill(n)[0]}."
 
     def _wait(self, n, label, needs, run):
         if self.pending:
@@ -650,52 +871,54 @@ class Core(PayoutFlows, Flows):
             self.pending = None
             self._work()
 
-    def _run_pending(self, v):
+    def _run_pending(self):
         p = self.pending
-        if not p or self.busy or not slots.safe(v, p["needs"]):
+        n = self._by_name(p["node"]) if p else None
+        if p and not n:
+            self.pending = None
+            self._work()
+        if not n or self.busy or not slots.safe(self._view_of(n), p["needs"]):
             return
-        n = self._by_name(p["node"])
-        if n:
+        self.local.node = p["node"]
+        try:
             try:    # log in before the moment is used
                 self._ensure_node(self._where(n))
             except Exception as e:  # noqa: BLE001
                 self.pending = None
                 self._work()
                 self._event(p["node"], "bad", f"{p['label']} was dropped", str(e))
-                self.host.notify("bad", f"{p['label']} was dropped", str(e))
+                self._say_result(False, f"{p['label']} was dropped", str(e))
                 return
-            if not slots.safe(self._slot_view(), p["needs"]) or self.pending is not p:
-                return
-        self.pending = None
-        if n:
-            p["run"]()
-        self._work()
+            if slots.safe(self._view_of(n), p["needs"]) and self.pending is p:
+                self.pending = None
+                p["run"]()
+                self._work()
+        finally:
+            self.local.node = None
 
     # ------------------------------------------------------------ upgrade
     def api_upgrade(self, sure=False, when=""):
         n = self._node()
         if not self._can_upgrade():
-            self._task("Checking GitHub", self._t_check_upgrade, self._where(n))
+            self._task("Looking for a new release", self._t_check_upgrade, self._where(n), done=lambda _none: self._release_found())
             return None
         rel, (rn, fns), backup = self.latest, self._linked(), bool(self.cfg.get("backup_db"))
         tag = rel["tag"]
         if not sure:
             if fns:
-                text = (f"Upgrade these nodes to {tag}, one after the other?\n\nRelay: {watch.node_name(rn)}\n"
-                        f"Forger: {', '.join(watch.node_name(x) for x in fns)}\n\nThe forger stops first. The relay is upgraded "
+                text = ("The relay and its forger are upgraded one after the other.\n\nThe forger stops first. The relay is upgraded "
                         "(signature check, " + ("database backup, " if backup else "") + "rollback if it fails) and has to be "
                         "synced again. Then the forger is upgraded and started. A node that is already up to date is left as it is.")
             else:
-                text = (f"Upgrade from {self.installed} to {tag}?\n\nThe tool runs heartwood update: it checks the release "
+                text = (f"From {self.installed} to {tag}.\n\nThe app runs heartwood update: it checks the release "
                         "signature, " + ("backs up the database, " if backup else "") + "swaps the binary, waits for the relay's "
                         "sync and rolls back if the relay does not start.")
-            text += "\n\nRead the release notes first. The upgrade goes on when the phone's screen is off."
-            c = self._confirm(f"Upgrade to {tag}", text, "Upgrade", "upgrade", sure=True, when="now")
-            if fns and not slots.safe(self._slot_view(), slots.UPGRADE_NEEDS):
-                c["confirm"].update(text=text + "\n\nYour slot could come while the forger is stopped. The tool can wait until "
-                                    "at least 4 minutes are free.", ok="Wait, then upgrade",
-                                    args={"sure": True, "when": "safe"},
-                                    other={"label": "Upgrade now", "args": {"sure": True, "when": "now"}})
+            text += "\n\nRead the release notes first. " + ("Keep the app open until it is done." if self.desktop else "The upgrade goes on when the phone's screen is off.")
+            c = self._confirm(f"Upgrade to {tag}?", text, "Upgrade", "upgrade", sure=True, when="now")
+            if fns and not slots.safe(self._view_of(n), slots.UPGRADE_NEEDS):
+                c["confirm"]["text"] += ("\n\nYour slot could come while the forger is stopped. The app can wait until "
+                                         "at least 4 minutes are free.")
+                self._or_wait(c)
             return c
         if fns:
             def run():
@@ -712,9 +935,20 @@ class Core(PayoutFlows, Flows):
         else:
             run()
 
+    def _release_found(self):
+        """Says what came out of a look for a new heartwood release, with the next step on the button."""
+        have, rel = self.installed or "unknown", self.latest
+        if not rel:
+            return False, "No release found", "GitHub shows no heartwood release for the testnet right now."
+        if not self._can_upgrade():
+            return True, "heartwood is up to date", f"{have} is the latest release."
+        self._post({"title": f"heartwood {rel['tag']} is out", "text": f"You have {have}. Read the release notes before you upgrade.",
+                    "ok": "Upgrade", "cancel": "Later", "call": "upgrade", "link": {"label": "Release notes", "url": rel["url"]}})
+        return None
+
     def api_notes(self):
         if not self.latest:
-            raise Stop("Press Check for upgrade first.")
+            raise Stop("Look for a new release first.")
         return {"open": self.latest["url"]}
 
     def api_option(self, key, value):
@@ -727,27 +961,40 @@ class Core(PayoutFlows, Flows):
         ops.save_config(self.cfg)
 
     # ------------------------------------------------------------ buttons of a node's page
-    def _script(self, label, script, status=False):
-        where = self._where(self._node())
-        self._task(label, lambda: (self._t_script(where, script), status and self._t_status(where)))
+    def _script(self, label, script, status=False, good="", show=False, text=""):
+        """Run a script on the open node. good: the title when it worked; it is not needed when its output is shown."""
+        n = self._node()
+        where = self._where(n)
+
+        def t():
+            rc = self._t_script(where, script)
+            if status:
+                self._t_status(where)
+            return rc
+        return self._task(label, t, show=show, done=lambda rc: None if show else (True, good, text or (self._fine(n) if status else "")) if rc == 0 else
+                          (False, f"{label}: not done", "The password was wrong. Nothing was changed." if rc == 9 else
+                           f"It ended with an error (exit {rc}). The log says why."))
 
     def api_health(self):
-        self._script("Health check", ops.HEALTH)
+        return self._script("Health check", ops.HEALTH, show=True)
 
     def api_install_health(self):
-        self._task("Installing health check", self._t_install_health, self._where(self._node()))
+        return self._task("Installing the health check", self._t_install_health, self._where(self._node()), show=True)
 
     def api_logs(self):
         n = self._node()
         if self.logs:
-            self.logs[1].set()
-            self.logs = None
-            return
+            old, self.logs = self.logs, None
+            old[1].set()
+            if old[0] == self.open_name:
+                return
         stop = threading.Event()
-        mine = self.logs = (self.open_name, stop)
+        mine, here = (self.open_name, stop), self.open_name
+        self.logs = mine
         self.log("\n== Live logs", "dim")
 
         def run():
+            self.local.node = here
             try:
                 self._ensure_node(self._where(n)).run(forger.FORGER_LOGS if watch.role(n) == "forger" else ops.LOGS,
                                                       on_line=self.log, stop=stop)
@@ -761,11 +1008,11 @@ class Core(PayoutFlows, Flows):
     def _validator_of(self, n):
         addr = self._last(watch.node_name(n)).get("validator") or n.get("address") or ""
         if not forger.ADDR_RE.match(addr):
-            raise Stop("No validator address in validators.json yet. Press Refresh, or set the forger up with this tool.")
+            raise Stop("No validator address in validators.json yet. Try again in a moment, or set the forger up with this app.")
         return addr
 
     def api_doctor(self):
-        self._script("Doctor", forger.FORGER_DOCTOR.format(addr=self._validator_of(self._node())))
+        return self._script("Doctor", forger.FORGER_DOCTOR.format(addr=self._validator_of(self._node())), show=True)
 
     def api_blocks(self):
         n = self._node()
@@ -773,7 +1020,7 @@ class Core(PayoutFlows, Flows):
             rn = self._relay_of(n)
         except RuntimeError:
             rn = None
-        self._task("Blocks of the last 7 days", self._t_blocks, self._where(n), rn, self._validator_of(n))
+        return self._task("Blocks of the last 7 days", self._t_blocks, self._where(n), rn, self._validator_of(n), show=True)
 
     def api_fix(self, sure=False):
         addr = self._validator_of(self._node())
@@ -784,13 +1031,13 @@ class Core(PayoutFlows, Flows):
                 "validator, or the forger refuses.\n\nIf it did sign before and the record was lost, do not use this: follow "
                 "'Signed before and lost the record' in the docs.\n\nThe flag is removed again after the first block.",
                 "Reinstall", "fix", True, sure=True)
-        self._script("Installing the forger with --never-signed", forger.reinstall_unit_script(addr), True)
+        self._script("Fixing the first start", forger.reinstall_unit_script(addr), True, "First start fixed")
 
     def api_drop(self):
-        self._script("Removing --never-signed", forger.DROP_NEVER_SIGNED, True)
+        self._script("Removing --never-signed", forger.DROP_NEVER_SIGNED, True, "--never-signed removed")
 
     def api_start_forger(self):
-        self._script("Starting forger", forger.FORGER_START, True)
+        self._script("Starting the forger", forger.FORGER_START, True, "Forger started")
 
     def api_update_ubuntu(self, password=None):
         n = self._node()
@@ -798,45 +1045,127 @@ class Core(PayoutFlows, Flows):
             return self._confirm("Update Ubuntu", f"Ubuntu updates need sudo. Enter the password of {n['user']} (not stored).\n\n"
                                  "The update runs without prompts and keeps your existing config files.", "Update", "update_ubuntu",
                                  fields=[("password", "Password", "secret")])
-        self._script("Updating Ubuntu", ops.with_password(ops.UPDATE_UBUNTU, password), True)
+        self._script("Updating Ubuntu", ops.with_password(ops.UPDATE_UBUNTU, password), True, "Ubuntu is up to date")
 
-    def api_reboot(self, password=None):
+    def api_reboot(self, password=None, when="now"):
         n = self._node()
+        role, v = watch.role(n), self._view_of(n)
         if password is None:
-            linked = watch.role(n) == "forger" or self._linked_forger()
-            return self._confirm("Reboot server", "Reboot the VPS now? The node is offline for about a minute and starts again on "
-                                 "its own." + (" With a validator this can miss a slot." if linked else "")
-                                 + f"\n\nEnter the password of {n['user']} for sudo (not stored).", "Reboot", "reboot", True,
-                                 fields=[("password", "Password", "secret")])
-        where, script = self._where(n), ops.with_password(ops.REBOOT, password)
+            count = self._slots_count(n)
+            text = (f"The {role}'s whole server starts again. It is offline for about a minute, and the {role} starts by itself."
+                    f"\n\nEnter the password of {n['user']} for sudo. It is not stored.")
+            c = self._confirm("Restart the server?", text, "Restart server", "reboot", True, fields=[("password", "Password", "secret")])
+            if count and not slots.safe(v, slots.UPGRADE_NEEDS):
+                c["confirm"]["text"] = text + f"\n\nNow it could miss your slot. {self._wait_words(v, slots.UPGRADE_NEEDS)}"
+                self._or_wait(c)["confirm"]["danger"] = False
+            return c
 
-        def t():
+        def run():
+            self._task("Restarting the server", self._t_reboot, n, password, done=lambda told: told)
+        if when == "safe":
+            # a wrong password should be known now, not when the moment has come
+            def try_it():
+                if self._ensure_node(self._where(n)).run(ops.with_password(ops.sudo_script("true"), password))[0]:
+                    return False, "Wrong password", "The server is not restarted."
+                self._wait(n, "Restart of the server", slots.UPGRADE_NEEDS, run)
+                return None
+            self._task("Checking the password", try_it, done=lambda told: told)
+        else:
+            run()
+
+    def _t_reboot(self, n, password, limit=300):
+        """Restart the server and wait until the node answers from a new start of it."""
+        where, role, boot = self._where(n), watch.role(n), "cat /proc/sys/kernel/random/boot_id"
+        before, t0, rc = self._ensure_node(where).run(boot)[1].strip(), time.time(), 0
+        try:
+            rc = self._t_script(where, ops.with_password(ops.REBOOT, password))
+        except Exception:  # noqa: BLE001  the connection drops during the restart
+            pass
+        if rc == 9:
+            return False, "Wrong password", "The server is not restarted."
+        self._drop(where)
+        self.log("   waiting for the server...")
+        d = {}
+        while time.time() - t0 < limit:
+            time.sleep(5)
             try:
-                self._t_script(where, script)
-            except Exception:  # noqa: BLE001  the connection drops during the reboot
-                pass
-            self._drop(where)
-            self.log(">> Reboot sent. Press Refresh in about a minute.", "warn")
-        self._task("Rebooting", t)
+                if self._ensure_node(where).run(boot, timeout=20)[1].strip() == before:
+                    self._drop(where)
+                    continue
+                d = self._t_status(where)
+            except Exception:  # noqa: BLE001  not back yet
+                self._drop(where)
+                continue
+            if d.get("active") == "active" and not d.get("starting"):
+                sec = round(time.time() - t0)
+                self._event(watch.node_name(n), "ok", f"{role.capitalize()} server restarted")
+                return True, "Server restarted", f"The {role} runs again after {sec} seconds. " + self._fine(n)
+        self._event(watch.node_name(n), "bad", f"{role.capitalize()} server restart: no answer")
+        return False, "The server is back, but not its node" if d else "The server does not answer yet", \
+            f"{limit // 60} minutes have passed. Look at it in your provider's web console."
 
     # ------------------------------------------------------------ voter rewards
+    def api_payout_refresh(self):
+        """Read the relay, and the wallet and the declaration from the chain, which the relay itself does every 5 minutes."""
+        n = self._pay_relay() if self.v_who else None
+        if not n or self.pay_reading:
+            return
+        self.pay_reading = True
+
+        def go():
+            try:
+                self._read_status(watch.node_name(n))
+                self._payout_look(n)
+            except Exception as e:  # noqa: BLE001
+                self.log(f"!! The wallet could not be read: {e}", "bad")
+                self._say_result(False, "Wallet not read", f"The IceRoot API did not answer, so the figures are the relay's own. {e}")
+            finally:
+                self.pay_reading = False
+        self._thread(go)
+
+    def api_payout_history(self, look=False):
+        """What each voter got. look: read new payments from the chain too, which goes on after this answer."""
+        n = self._pay_relay() if self.v_who else None
+        s = self._payout_state(n)
+        if not s:
+            raise Stop("Voter rewards are not set up on this relay.")
+        h = self.pay_history
+        if not h or h.wallet != s["wallet"]:
+            h = self.pay_history = History(s["wallet"], ops.app_dir() / "payouts.json")
+        if look and not self.pay_looking:
+            self.pay_looking, self.pay_error = True, ""
+
+            def go():
+                try:
+                    h.read(time.time())
+                except Exception as e:  # noqa: BLE001
+                    self.pay_error = f"The payments could not be read: {e}"
+                finally:
+                    self.pay_looking = False
+            self._thread(go)
+        all_ = self.seats.snap.get("all") or {}
+        return {**payout_history(h, s, time.time(), lambda a: (all_.get(a) or {}).get("name") or ""), "wallet": h.wallet, "reading": self.pay_looking,
+                "error": "", "problem": self.pay_error, "explorer": valid.explorer("", "ADDRESS")}
+
     def api_payout_preview(self, share=None):
-        n = self._node()
+        n = self._pay_node()
         if share is None:
             title, text, fields = self._payout_share_form(n)
             return self._confirm(title, text, "Preview", "payout_preview", fields=fields)
-        self._task("Previewing a payout", self._t_payout_preview, self._where(n), *self._payout_share(n, {"share": share}))
+        return self._task("Previewing a payout", self._t_payout_preview, self._where(n), *self._payout_share(n, {"share": share}), show=True)
 
     def api_payout_settings(self, **form):
-        n = self._node()
+        n = self._pay_node()
         if not form:
             title, text, fields = self._payout_form(n)
             return self._confirm(title, text, "Save", "payout_settings", fields=fields)
         conf, phrase, password = self._payout_conf(n, form)
-        self._task("Setting up voter rewards", self._t_payout_apply, self._where(n), password, conf, phrase)
+        new = not self._payout_state(n)
+        self._task("Setting up voter rewards" if new else "Saving", self._t_payout_apply, self._where(n), password, conf, phrase,
+                   done=lambda _none: None if new else (True, "Saved on the relay", "It works with these settings from now on."))
 
     def api_payout_phrase(self, password=None):
-        n = self._node()
+        n = self._pay_node()
         if password is None:
             return self._confirm("Recovery phrase", f"Shows the recovery phrase of the payout wallet. Enter the password of {n['user']} on "
                                  "the relay (not stored).", "Show", "payout_phrase", fields=[("password", "Password", "secret")])
@@ -844,7 +1173,7 @@ class Core(PayoutFlows, Flows):
 
     def _payout_done(self, address, phrase):
         self._tell("Payout wallet", PHRASE_TEXT.format(address=address, phrase=phrase) if phrase else
-                   f"The payout wallet is ready. Send ROOT to this address to fund the payouts:\n\n{address}")
+                   f"The payout wallet is ready. Send {UNIT} to this address to fund the payouts:\n\n{address}")
 
     def api_reset_db(self, word=None):
         self._node()
@@ -856,7 +1185,7 @@ class Core(PayoutFlows, Flows):
                                  fields=[("word", "Type RESET to confirm", "text")])
         if word.strip() != "RESET":
             raise Stop("Not reset: the word was not RESET.")
-        self._script("Resetting database", ops.RESET_DB)
+        self._script("Resetting database", ops.RESET_DB, True, "Database reset", "The relay reads the whole chain again. That takes a while.")
 
     @staticmethod
     def _new_secret(new, again, least):
@@ -870,13 +1199,14 @@ class Core(PayoutFlows, Flows):
     def api_user_password(self, current=None, new="", again=""):
         n = self._node()
         if current is None:
-            return self._confirm(f"Password of {n['user']}", f"Changes the login and sudo password of {n['user']} on {n['host']}. "
+            return self._confirm(f"Password of {n['user']}", f"Changes the login and sudo password of {n['user']} on this server. "
                                  f"At least {forger.MIN_USER_PASSWORD} characters. Save it in your password manager. The tool "
                                  "does not store it.", "Change", "user_password",
                                  fields=[("current", "Current password", "secret"), ("new", "New password", "secret"),
                                          ("again", "Repeat new password", "secret")])
         self._new_secret(new, again, forger.MIN_USER_PASSWORD)
-        self._script(f"Changing the password of {n['user']}", ops.with_password(forger.user_password_script(n["user"], new), current))
+        self._script(f"Changing the password of {n['user']}", ops.with_password(forger.user_password_script(n["user"], new), current),
+                     good="Password changed", text="Save the new one in your password manager.")
 
     def api_key_passphrase(self, new=None, again=""):
         n = self._node()
@@ -889,8 +1219,8 @@ class Core(PayoutFlows, Flows):
         else:
             fn, rn = self._linked_forger(), n
         if new is None:
-            hosts = ([f"forger {fn['host']}: the consensus key and ~/heartwood-forger.pass"] if fn else []) + \
-                ([f"relay {rn['host']}: the registered node key and ~/heartwood-node.pass (skipped if the relay still uses the "
+            hosts = (["forger: the consensus key and ~/heartwood-forger.pass"] if fn else []) + \
+                (["relay: the registered node key and ~/heartwood-node.pass (skipped if the relay still uses the "
                   "tool's own node key)"] if rn else [])
             return self._confirm("Change key passphrase", "Seals the validator key files under one new passphrase:\n\n- "
                                  + "\n- ".join(hosts) + "\n\nThe keys stay the same; nothing restarts. The wallet's own copies on "
@@ -899,7 +1229,12 @@ class Core(PayoutFlows, Flows):
                                  "key_passphrase", fields=[("new", "New passphrase", "secret"),
                                                            ("again", "Repeat new passphrase", "secret")])
         self._new_secret(new, again, forger.MIN_KEY_PASSPHRASE)
-        self._task("Changing the key passphrase", self._t_key_passphrase, self._where(n), fn, rn, new)
+
+        def told(_none):
+            good = not any(t.startswith("!! Stopped") for t, _c in self._out(self._here()).lines[-6:])
+            return (True, "Key passphrase changed", "Save the new passphrase in your password manager.") if good else \
+                (False, "Key passphrase: not done", "It stopped on the way. The log says where.")
+        self._task("Changing the key passphrase", self._t_key_passphrase, self._where(n), fn, rn, new, done=told)
 
     def _temp(self, name):
         d = ops.app_dir() / "out"
@@ -934,7 +1269,7 @@ class Core(PayoutFlows, Flows):
             sh = self._ensure_node(self._where(n)).shell(int(cols), int(rows))
         self.ask_no += 1
         self.terms[self.ask_no] = sh
-        return {"id": self.ask_no, "title": f"{n['user']}@{n['host']}"}
+        return {"id": self.ask_no, "title": f"{self._title(self.open_name)} terminal"}
 
     def api_term_read(self, id):
         sh = self.terms.get(id)
@@ -955,7 +1290,7 @@ class Core(PayoutFlows, Flows):
             sh.close()
 
     # ------------------------------------------------------------ setup of a new node
-    PLAIN = ("host", "port", "admin", "adminkey", "user", "harden", "link", "f_relay", "f_address", "f_ckey", "f_nkey")
+    PLAIN = ("host", "port", "admin", "adminkey", "user", "harden", "link", "f_relay", "f_address", "f_ckey", "f_nkey", "network")
 
     def _offer_resume(self):
         d = draft.load()
@@ -976,7 +1311,7 @@ class Core(PayoutFlows, Flows):
             return
         self.engine = self.setup_failed = self.pending_draft = None
         self.setup_role, self.draft_step, self.setup_note = role, 0, ""
-        self.form, self.secrets = {"port": "22", "admin": "root", "link": "wireguard", "harden": False}, {}
+        self.form, self.secrets = {"port": "22", "admin": "root", "link": "wireguard", "harden": False, "network": net.TESTNET.key}, {}
         relays = [watch.node_name(n) for n in self.cfg["nodes"] if watch.role(n) == "relay"]
         if role == "forger":
             self.form.update(f_relay=relays[0] if relays else "", f_address=self.cfg["validator"].get("address") or "")
@@ -1006,12 +1341,12 @@ class Core(PayoutFlows, Flows):
         done = bool(self.engine and self.engine.result.get("finished"))
         res = self.engine.result if self.engine else {}
         return {"role": self.setup_role, "form": self.form, "secrets": {k: bool(v) for k, v in self.secrets.items()},
-                "relays": [watch.node_name(n) for n in self.cfg["nodes"] if watch.role(n) == "relay"], "steps": self.steps,
+                "relays": [[watch.node_name(n), self._title(watch.node_name(n))] for n in self.cfg["nodes"] if watch.role(n) == "relay"], "steps": self.steps,
                 "running": self.setup_running, "failed": self.setup_failed, "done": done, "note": self.setup_note,
                 "node_id": res.get("node_id") or "", "stopping": bool(self.setup_stop and self.setup_stop.is_set())}
 
     def api_setup_form(self, fields):
-        """What was typed. Secrets are kept sealed by the phone's key store."""
+        """What was typed. Secrets are kept sealed by the system's key store."""
         if self.setup_running:
             return
         before = {k: self.form.get(k) for k in ("harden", "link", "f_nkey")}
@@ -1028,8 +1363,8 @@ class Core(PayoutFlows, Flows):
     def _key_store(fn, text):
         try:
             return fn(text)
-        except Exception as e:      # any Java exception
-            raise OSError(f"the phone's key store: {e}") from e
+        except Exception as e:      # on Android any Java exception
+            raise OSError(f"the key store: {e}") from e
 
     def _save_draft(self):
         if self.form.get("host") or self.form.get("user") or self.draft_step or any(self.secrets.values()):
@@ -1045,7 +1380,7 @@ class Core(PayoutFlows, Flows):
         return d
 
     def api_picked(self, field, path, name):
-        """A file chosen on the phone; path is a private copy of it. Key files keep their names."""
+        """A file that was chosen; path is a private copy of it. Key files keep their names."""
         if field == "settings":
             return self._confirm("Import settings", f"Password of {name} (the one chosen at the export).", "Open", "import_read",
                                  fields=[("password", "Password", "secret")], path=path)
@@ -1064,6 +1399,7 @@ class Core(PayoutFlows, Flows):
 
     def _setup_params(self):
         f, s = self.form, self.secrets
+        net.need(f.get("network"))
         if s.get("pw1", "") != s.get("pw2", "") or s.get("pw1", "") != s.get("pw1", "").strip():
             raise Stop("The two passwords for the new user are not the same (or have spaces at the start or end).")
         try:
@@ -1083,7 +1419,7 @@ class Core(PayoutFlows, Flows):
                      node_key=f.get("f_nkey") or "", key_pass=s.get("kpass", ""))
             for k in ("consensus_key", "node_key"):
                 if p[k] and not Path(p[k]).is_file():
-                    raise Stop("Choose the key file again: the copy on this phone is gone.")
+                    raise Stop(f"Choose the key file again: the copy on this {self.device} is gone.")
         return p
 
     def api_setup_start(self, fields=None, sure=False):
@@ -1148,7 +1484,7 @@ class Core(PayoutFlows, Flows):
             draft.clear()
             shutil.rmtree(self._picked(), ignore_errors=True)   # the key files are on the servers now
             self.secrets, self.draft_step = {}, 0
-            extra = {"role": self.setup_role}
+            extra = {"role": self.setup_role, "network": self.form.get("network")}
             if self.setup_role == "forger":
                 extra.update(relay=p["relay_name"], address=p["address"], link=p["link"])
                 self.cfg["validator"].setdefault("address", p["address"])
@@ -1164,7 +1500,7 @@ class Core(PayoutFlows, Flows):
             else:
                 self.setup_note = "Setup complete. Save the node key and the passphrase to two different places."
         else:
-            self.setup_note = f"Stopped at step {failed + 1}. Fix the cause shown below, then continue."
+            self.setup_note = "Fix the cause shown below, then continue."
         self._event(name, "ok" if failed is None else "bad",
                     f"{self.setup_role.capitalize()} set up" if failed is None else f"Setup stopped at step {failed + 1}")
         if not self.visible:
@@ -1212,19 +1548,63 @@ class Core(PayoutFlows, Flows):
         return n
 
     def _validator_page(self):
-        va, al = self.cfg["validator"], self.cfg["alerts"]
+        own = self._own()
+        if self.v_who not in own:
+            self.v_who = own[0] if own else ""
+        who, all_, now = self.v_who, self.seats.snap.get("all") or {}, time.time()
+        short = lambda a: (all_.get(a) or {}).get("name") or f"{a[:9]}...{a[-4:]}"  # noqa: E731
+        p = {"who": who, "names": [[a, short(a)] for a in own], "pay": None}
+        if not who:
+            return p
+        mine = self.feed.snap.get("address") == who
+        sums = self.feed.snap.get("earned") if mine else ((self.seats.snap.get("own") or {}).get(who) or {}).get("earned")
+        rank, day = self.feed.snap.get("ranks", {}).get(who), None
+        if rank:
+            day = rewards.per_day(*self.feed.snap.get("reward") or (None, 0), rank, ((self.seats.snap.get("own") or {}).get(who) or {}).get("filled"))
+        p.update(card=seats.card(who, self.feed.snap, self.seats.snap, now), days=self._days() if mine else None, tracked=who in self._more(),
+                 earned={k: [rewards.text(x), x[1]] for k, x in sums.items()} if sums else None,
+                 day="" if day is None else rewards.text((day, 0, False)))
+        rn = self._pay_relay()
+        if rn:
+            at, d = self.node_last.get(watch.node_name(rn)) or (0, None)
+            p["pay"] = {**self._payout_view(rn), "reading": self.pay_reading or self._where(rn) in self.reading,
+                        "checked": hm(at) if at else "", "down": bool(at) and d is None}
+        return p
+
+    def _pay_relay(self):
+        """The relay that pays the voters of the validator on the screen. None for a validator that is only tracked."""
+        fn = next((n for n in self.cfg["nodes"] if watch.role(n) == "forger" and n.get("address") == self.v_who), None)
+        try:
+            return self._relay_of(fn) if fn else None if self.v_who != self.cfg["validator"].get("address") else self._v_relay()
+        except RuntimeError:
+            return None
+
+    def _pay_node(self):
+        rn = self._pay_relay() if self.v_who else None
+        rn = rn or (self._current_node() if self.role() == "relay" else None)
+        if not rn:
+            raise Stop("Voter rewards are paid by a relay. Add the relay of this validator first.")
+        self.open_name = watch.node_name(rn)     # its log is the one to show
+        return rn
+
+    def _guide_page(self):
+        va = self.cfg["validator"]
         if not va.get("address"):
             va["address"] = next((n["address"] for n in self.cfg["nodes"] if n.get("address")), "")
         n = self._v_relay()
-        on = bool(al.get("validator"))
-        line = self.v_line if on and self.v_line else (
-            "Alerts when the validator registers, gains or loses its seat, moves 5+ ranks, changes status or the forger stops "
-            "attesting." if not on else "Fill in the validator account address or name." if not (va.get("address") or va.get("name"))
-            else f"On: checked with the relay every {al.get('interval', 5)} min.")
-        return {"clock": valid.clock_text(time.time()), "relays": [watch.node_name(x) for x in self.cfg["nodes"] if watch.role(x) == "relay"],
+        return {"clock": valid.clock_text(time.time()), "relays": [[watch.node_name(x), self._title(watch.node_name(x))] for x in self.cfg["nodes"]
+                                                                   if watch.role(x) == "relay"],
                 "node": watch.node_name(n) if n else "", "form": {"name": va.get("name") or "", "p2p": va.get("p2p") or "", "address": va.get("address") or ""},
-                "watch": on, "line": line, "steps": [[k, t, bool(va["checks"].get(k))] for k, t in valid.STEPS],
+                "steps": [[k, t, bool(va["checks"].get(k))] for k, t in valid.STEPS],
                 "views": valid.VIEWS, "links": [t for t, _u in valid.LINKS]}
+
+    def _v_watch_line(self):
+        va, al = self.cfg["validator"], self.cfg["alerts"]
+        on = bool(al.get("validator"))
+        return self.v_line if on and self.v_line else (
+            "When it registers, gains or loses its seat, moves 5 or more ranks, changes status, or its forger stops attesting." if not on else
+            "Fill in the validator's address or name in the guide on the Validator page." if not (va.get("address") or va.get("name"))
+            else f"Checked with the relay every {al.get('interval', 5)} min.")
 
     def api_v_set(self, key, value):
         va = self.cfg["validator"]
@@ -1260,7 +1640,7 @@ class Core(PayoutFlows, Flows):
 
     def api_v_proof(self):
         def fn(n, node):
-            proof, nid = valid.sync_proof(n, node, int(self.cfg["validator"].get("p2p") or 17668), self.vout.add, "this phone")
+            proof, nid = valid.sync_proof(n, node, int(self.cfg["validator"].get("p2p") or 17668), self.vout.add, f"this {self.device}")
             if nid:
                 self.cfg["validator"]["node_id"] = nid
             if proof:
@@ -1293,18 +1673,24 @@ class Core(PayoutFlows, Flows):
     def _settings_page(self):
         al = self.cfg["alerts"]
         pub = Path(self.cfg["key"] + ".pub")
-        return {"alerts": {k: al.get(k) for k in ("enabled", "interval", "behind", "disk", "release", "disk_pct")},
-                "behind_blocks": watch.BEHIND_BLOCKS, "countdown": bool(self.cfg.get("countdown")), "theme": self.cfg["theme"],
+        return {"alerts": {k: al.get(k) for k in ("enabled", "interval", "behind", "disk", "release", "disk_pct")} | {
+                    "tray": al.get("tray", True), "autostart": bool(al.get("autostart"))},
+                "validator": bool(al.get("validator")), "v_line": self._v_watch_line(), "behind_blocks": watch.BEHIND_BLOCKS, "countdown": bool(self.cfg.get("countdown")), "theme": self.cfg["theme"],
                 "key": pub.read_text().strip() if pub.exists() else "",
-                "nodes": [[watch.node_name(n), watch.role(n), bool(n.get("watch"))] for n in self.cfg["nodes"]],
+                "nodes": [[watch.node_name(n), self._title(watch.node_name(n)), bool(n.get("watch"))] for n in self.cfg["nodes"]],
                 "more": [[a, (self.seats.snap.get("all") or {}).get(a, {}).get("name") or a] for a in self._more()]}
 
     def api_alerts(self, **values):
         al = self.cfg["alerts"]
         for k, v in values.items():
             if k == "interval":
-                al[k] = min(60, max(5, int(v)))
+                al[k] = min(60, max(2 if self.desktop else 5, int(v)))
             elif k in ("enabled", "behind", "disk", "release"):
+                al[k] = bool(v)
+            elif k == "tray" and self.desktop:
+                al[k] = bool(v)
+            elif k == "autostart" and self.desktop:
+                self.host.autostart(bool(v))
                 al[k] = bool(v)
             elif k == "countdown":
                 self.cfg["countdown"] = bool(v)
@@ -1340,7 +1726,7 @@ class Core(PayoutFlows, Flows):
                                                              ("again", "Repeat the password", "secret")], keys=keys)
         if password != again:
             raise Stop("The two passwords are not the same.")
-        blob = sync.pack(sync.collect(self.cfg, f"the Android app {self.version}", keys), password)
+        blob = sync.pack(sync.collect(self.cfg, f"the {'Windows' if self.desktop else 'Android'} app {self.version}", keys), password)
         f = self._temp(sync.file_name())
         f.write_bytes(blob)
         return {"save": {"path": str(f), "name": f.name}}
@@ -1370,7 +1756,8 @@ class Core(PayoutFlows, Flows):
             if manual:
                 self.update_text = f"Could not reach GitHub: {e}"
             return
-        if rel["version"] and upd.is_newer(rel["version"], self.version) and upd.APK in rel["assets"]:
+        self.site = upd.site(rel["url"])
+        if rel["version"] and upd.is_newer(rel["version"], self.version) and (self.desktop or upd.APK in rel["assets"]):
             self.tool_rel, self.update_text = rel, f"Version {rel['version']} is available (you have {self.version})."
         elif manual:
             self.update_text = f"You have the latest version ({self.version})."
@@ -1384,6 +1771,8 @@ class Core(PayoutFlows, Flows):
             return
         if self.setup_running or self.pending:
             raise Stop("Finish the running setup or restart first.")
+        if self.desktop and not self.host.can_install():
+            return {"open": self.site + "tool/"}       # the portable and the Python version are replaced by hand
 
         def prog(got, total):
             self.update_text = f"Downloading version {rel['version']}... " + (f"{got * 100 // total}%" if total else f"{got // 1048576} MB")
@@ -1391,9 +1780,13 @@ class Core(PayoutFlows, Flows):
         def run():
             try:
                 tempfile.tempdir = str(self._temp("x").parent)
-                apk = upd.fetch_installer(rel, prog, name=upd.APK)
+                got = upd.fetch_installer(rel, prog, name=upd.SETUP if self.desktop else upd.APK)
+                if self.desktop:
+                    self.update_text = "Checksum OK. Installing. The app opens again in a moment."
+                    self.host.install(str(got))
+                    return
                 self.update_text = "Checksum OK. Android asks you to install it."
-                self.effects.append({"install": str(apk)})
+                self.effects.append({"install": str(got)})
             except Exception as e:  # noqa: BLE001
                 self.update_text = f"Update failed: {e}"
             finally:

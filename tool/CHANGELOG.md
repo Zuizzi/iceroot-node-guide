@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.7.0
+
+- The app is now called **Slotwatch**, with a new design that is the same on Windows and Android. Each screen starts with the one
+  thing you look for, and the rest stands in clear parts: Status, Blocks and Server for a forger, Earned, Seat and Voters for a
+  validator. It installs over the old app and keeps your nodes and settings.
+- Every question and every result comes in a panel, in plain words: what a restart means for your slot before, and how the node
+  does after it. The log is one click away, and each node has its own.
+- "Reboot needed" is gone. When Ubuntu wants a restart of the whole server, the node says so, with a button that can wait for a
+  safe moment and tells you when the server is back.
+- Faster: screens open at once with the last known figures, Live is read before you open it, and an open page stays fresh by itself.
+- The addresses of your servers no longer show on the start screen, in titles or in notifications.
+- Setting up a node goes page by page, with a last check before anything runs.
+- Voter rewards: you get a message when the payout wallet holds less than an amount you choose, 100 tROOT at first. Change it under
+  the payout settings; 0 turns it off. This replaces the fixed warning below three payouts.
+- **Payout history** on the Voters page: a tab for each of the last 7 days with what each voter got, and the total paid to each voter
+  since the start, with a search. It is read from the chain, so earlier payouts show too. **Last payout** shows the total that was sent.
+- **Check again** on the Voters page reads the relay, the payout wallet and your declared share at once.
+- Amounts on the testnet are called **tROOT** everywhere: in the apps, the messages and the live page.
+- Windows: Live and the terminal open in the app's own window. The slot countdown is a small window that stays on top; turn it on
+  under Settings. The app starts only once: opening it again brings its window back.
+- Windows: the window uses Microsoft's WebView2, which is part of Windows 11 and comes with Edge on Windows 10. Without it, the same
+  screens open in your browser.
+- Mainnet is prepared: each node knows its network, and the app shows both. Mainnet cannot be chosen until a later version opens it.
+
 ## 2.6.0
 
 - New: **Voter rewards** on the relay's page, in both apps. Once a day, at the time you choose, your voters get their share of

@@ -3,30 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>IceRoot Node Tool</title>
-<meta name="description" content="Unofficial Windows tool to set up and monitor an IceRoot heartwood testnet relay and its forger, each on your own VPS. Everything runs on your computer.">
-<meta property="og:title" content="IceRoot Node Tool">
-<meta property="og:description" content="Set up a heartwood testnet relay and its forger on fresh Ubuntu VPSs, then manage every node from its own page with alerts and verified upgrades. Unofficial community tool.">
+<title>Slotwatch: your IceRoot testnet nodes on Windows and Android</title>
+<meta name="description" content="Unofficial app to set up and watch an IceRoot heartwood testnet relay, its forger and your validator, each on your own server. Everything runs on your PC or phone.">
+<meta property="og:title" content="Slotwatch">
+<meta property="og:description" content="Set up a heartwood testnet relay and its forger, know when your slot comes, and share rewards with your voters. Windows and Android. Unofficial community app.">
 <meta property="og:type" content="website">
+<meta name="theme-color" content="#062536">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%239fd6ea' stroke-width='6' stroke-dasharray='9 2.5'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Saira:wght@400;600;700&display=swap" rel="stylesheet">
 <script>
 try { const t = localStorage.getItem("irt-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
 <style>
-/* Same palette as the tool: Axiom-style light blue, and a deep blue dark theme */
+/* The palette of the app */
 :root{color-scheme:light dark;
---bg:light-dark(#eef4fb,#0e1522);--panel:light-dark(#ffffff,#162032);--ink:light-dark(#1a2436,#e4ebf5);
---mute:light-dark(#5f6f86,#93a3b8);--rule:light-dark(#d5dfec,#25324a);--accent:light-dark(#2d6cdf,#4b8bff);
---accent-h:light-dark(#255fc4,#3a78ea);--soft:light-dark(#dbe6fa,#1b2a44);--ok:light-dark(#1a7f37,#4fc58b);
---warn:light-dark(#b54708,#f0b357);--head:light-dark(#12233f,#0a101b);--code:light-dark(#f3f7fc,#0f1828)}
+--bg:light-dark(#e8f3f7,#062536);--panel:light-dark(#fbfeff,#0b3247);--ink:light-dark(#062536,#eaf6fa);
+--mute:light-dark(#456474,#a3c1cf);--rule:light-dark(#c3dae4,#1f4c63);--accent:light-dark(#0b5f86,#ffb633);
+--on:light-dark(#fff,#062537);--hi:light-dark(#dcecf3,#134259);--made:light-dark(#3b8fb7,#3b9cc6);--todo:light-dark(#c5dce6,#164a64)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:70px}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
-a{color:var(--accent)}
-code{font:0.9em "JetBrains Mono",Consolas,monospace;background:var(--code);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Saira,system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip}
+a{color:inherit;text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+code{font:0.88em Consolas,ui-monospace,Menlo,monospace;background:var(--hi);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
 .wrap{max-width:1180px;margin:0 auto;padding:0 max(4vw,16px)}
 .only-dark{display:none!important}
 :root[data-theme=dark] .only-dark{display:block!important}:root[data-theme=dark] .only-light{display:none!important}
@@ -37,179 +39,183 @@ code{font:0.9em "JetBrains Mono",Consolas,monospace;background:var(--code);paddi
 <body>
 
 <style>
-.nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--rule)}
-.nav .wrap{display:flex;align-items:center;gap:18px;min-height:58px;flex-wrap:wrap}
-.brand{font-weight:800;color:var(--ink);text-decoration:none;display:flex;align-items:center;gap:10px}
-.brand svg{flex:none}
-.nav nav{display:flex;gap:16px;margin-left:auto;flex-wrap:wrap;font-size:15px}
-.nav nav a{color:var(--mute);text-decoration:none}
-.nav nav a:hover{color:var(--accent)}
-.tbtn{border:1px solid var(--rule);background:var(--panel);color:var(--ink);border-radius:8px;min-height:36px;padding:0 12px;font:inherit;font-size:14px;cursor:pointer}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule)}
+.nav .wrap{display:flex;align-items:center;gap:8px 20px;min-height:60px;flex-wrap:wrap}
+.brand{font-weight:700;font-size:20px;text-decoration:none}
+.nav nav{display:flex;gap:4px 18px;margin-left:auto;flex-wrap:wrap;font-size:16px}
+.nav nav a{color:var(--mute);text-decoration:none;padding:8px 0}
+.nav nav a:hover{color:var(--ink)}
+.tbtn{border:0;background:var(--panel);color:var(--ink);border-radius:10px;min-height:40px;padding:0 14px;font:inherit;font-size:15px;cursor:pointer}
+@media(max-width:700px){.nav{position:static}.nav nav{order:3;width:100%;margin:0;padding-bottom:6px}.tbtn{margin-left:auto}}
 </style>
 <header class="nav">
 <div class="wrap">
-<a class="brand" href="#top"><svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true"><rect x="2" y="2" width="60" height="60" rx="12" fill="#12233f"/><path d="M10 36h12l6-18 8 30 6-18h12" fill="none" stroke="#66c18c" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/></svg>IceRoot Node Tool</a>
-<nav><a href="#features">Features</a><a href="#privacy">Privacy</a><a href="#install">Install</a><a href="#screens">Screenshots</a><a href="#changes">Changes</a><a href="../">Web guide</a></nav>
-<button class="tbtn" type="button" id="theme" aria-label="Switch light or dark theme">Dark</button>
+<a class="brand" href="#top">Slotwatch</a>
+<nav aria-label="Page"><a href="#features">What it does</a><a href="#screens">Screens</a><a href="#install">Install</a><a href="#changes">Changes</a><a href="../dashboard/">Live view</a><a href="../">Guide</a></nav>
+<button class="tbtn" type="button" id="theme">Dark</button>
 </div>
 </header>
 
 <style>
-.hero{padding:clamp(34px,6vw,72px) 0 28px}
-.hero .wrap{display:grid;grid-template-columns:minmax(0,0.9fr) minmax(0,1.25fr);gap:clamp(24px,4vw,52px);align-items:center}
-.hero h1{font-size:clamp(34px,4.6vw,52px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;font-weight:800;text-wrap:balance}
-.lead{font-size:18px;color:var(--mute);margin:0 0 22px;max-width:52ch}
+.hero{padding:clamp(32px,6vw,76px) 0 0}
+.hero h1{font-size:clamp(38px,6.4vw,76px);line-height:1.02;letter-spacing:-.02em;margin:0 0 18px;font-weight:700;max-width:16ch;text-wrap:balance}
+.lead{font-size:clamp(18px,1.7vw,21px);color:var(--mute);margin:0 0 24px;max-width:56ch}
 .cta{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
-.btn{display:inline-flex;align-items:center;gap:8px;min-height:46px;padding:0 20px;border-radius:10px;font-weight:600;text-decoration:none;border:1px solid var(--rule);color:var(--ink);background:var(--panel)}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-.btn.primary:hover{background:var(--accent-h)}
-.meta{font-size:14px;color:var(--mute);margin-top:12px}
-.shot{border-radius:12px;overflow:hidden;border:1px solid var(--rule);box-shadow:0 18px 50px -22px rgba(18,35,63,.45);background:var(--panel)}
+.btn{display:inline-flex;align-items:center;min-height:52px;padding:0 24px;border-radius:12px;font-weight:700;text-decoration:none;color:var(--ink);background:var(--panel)}
+.btn:hover{background:var(--hi)}
+.btn.primary{background:var(--accent);color:var(--on)}
+.btn.primary:hover{filter:brightness(1.07)}
+.meta{font-size:15px;color:var(--mute);margin:14px 0 0;max-width:70ch}
+.round{display:flex;gap:3px;margin:clamp(30px,5vw,56px) 0 24px;height:26px;align-items:center}
+.round i{flex:1;height:20px;background:var(--made);border-radius:1px}
+.round i.me{height:26px;outline:2px solid var(--accent)}
+.round i.todo{background:var(--todo)}
+@media(max-width:600px){.round{gap:1.5px}}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.262fr);gap:clamp(12px,2vw,24px);align-items:start}
+.shot{border-radius:12px;overflow:hidden;border:1px solid var(--rule);background:var(--panel)}
 .shot img{display:block;width:100%;height:auto}
-.disc{font-size:13px;color:var(--mute);margin-top:18px;max-width:60ch}
-@media(max-width:860px){.hero .wrap{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.pair{grid-template-columns:minmax(0,1fr)}.pair .phone{max-width:300px;margin:0 auto}.pair .pc{display:none}}
 </style>
 <section class="hero" id="top">
 <div class="wrap">
-<div>
-<h1>Run an IceRoot relay and forger without living in a terminal</h1>
-<p class="lead">A small Windows tool that turns fresh Ubuntu 24.04 VPSs into a verified heartwood testnet relay and the forger of your validator, then keeps an eye on both: status, alerts, history and safe upgrades.</p>
+<h1>Know when your slot comes</h1>
+<p class="lead">Slotwatch sets up your IceRoot testnet relay and forger, watches both, and tells you when a restart is safe. On Windows and on Android, with the same screens.</p>
 <div class="cta">
-<a class="btn primary" href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Setup.exe">Download for Windows</a>
-<a class="btn" href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool.apk">Android app</a>
-<a class="btn" href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Portable.zip">Portable zip</a>
+<a class="btn primary" href="https://github.com/Zuizzi/slotwatch/releases/latest/download/IceRoot-Node-Tool-Setup.exe">Download for Windows</a>
+<a class="btn" href="https://github.com/Zuizzi/slotwatch/releases/latest/download/IceRoot-Node-Tool.apk">Download for Android</a>
 </div>
-<p class="meta">Version 2.5.0 &middot; Windows 10/11, Android 8+ &middot; nothing else to install &middot; free and <a href="https://github.com/Zuizzi/iceroot-node-guide/tree/main/tool">open source</a></p>
-<p class="disc">Unofficial community tool by Zuizzi. Not affiliated with or endorsed by IceRoot. Official information: <a href="https://iceroot.com/">iceroot.com</a> and <a href="https://docs.iceroot.com/">docs.iceroot.com</a>.</p>
-</div>
-<div class="shot">
-<img class="only-light" src="img/light-home.webp" width="1240" height="880" alt="Start screen: countdown to your slot, the running round, relay and forger, and what happened">
-<img class="only-dark" src="img/dark-home.webp" width="1240" height="880" alt="Start screen in the dark theme">
+<p class="meta">Version 2.7.0. Windows 10 or 11, Android 8 or later. Free and <a href="https://github.com/Zuizzi/slotwatch/tree/main/tool">open source</a>. Until this version it was called IceRoot Node Tool, and the files keep that name.</p>
+<p class="meta">Unofficial community app by Zuizzi, not affiliated with or endorsed by IceRoot. Official information: <a href="https://iceroot.com/">iceroot.com</a> and <a href="https://docs.iceroot.com/">docs.iceroot.com</a>.</p>
+<div class="round" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i class="me"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="todo"></i><i class="todo"></i><i class="todo"></i><i class="todo"></i><i class="todo"></i><i class="todo"></i><i class="todo"></i><i class="todo"></i><i class="todo"></i><i class="todo"></i></div>
+<div class="pair">
+<div class="shot pc"><img class="only-light" src="img/light-home.webp" width="1240" height="880" alt="Start screen on Windows: your slot, the running round, your validator, relay and forger"><img class="only-dark" src="img/dark-home.webp" width="1240" height="880" alt="Start screen on Windows: your slot, the running round, your validator, relay and forger"></div>
+<div class="shot phone"><img class="only-light" src="img/light-phone.webp" width="780" height="1688" alt="The same start screen on a phone"><img class="only-dark" src="img/dark-phone.webp" width="780" height="1688" alt="The same start screen on a phone"></div>
 </div>
 </div>
 </section>
 
 <style>
-.band{padding:clamp(30px,5vw,60px) 0}
-h2{font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.015em;margin:0 0 8px;font-weight:800}
-.sub{color:var(--mute);margin:0 0 26px;max-width:66ch}
-.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
-.card{background:var(--panel);border:1px solid var(--rule);border-radius:12px;padding:20px 22px}
-.card h3{margin:10px 0 6px;font-size:18px}
-.card p{margin:0;color:var(--mute);font-size:15px}
-.ic{width:40px;height:40px;border-radius:10px;background:var(--soft);display:grid;place-items:center}
-.ic svg{width:22px;height:22px;stroke:var(--accent);color:var(--accent);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-@media(max-width:1100px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:560px){.grid{grid-template-columns:minmax(0,1fr)}}
+.band{padding:clamp(48px,8vw,96px) 0 0}
+h2{font-size:clamp(28px,3.6vw,42px);line-height:1.08;letter-spacing:-.015em;margin:0 0 12px;font-weight:700;text-wrap:balance}
+.sub{color:var(--mute);margin:0 0 28px;max-width:62ch}
+.jobs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 clamp(24px,4vw,52px)}
+.jobs h3{font-size:22px;margin:0 0 6px;padding-top:16px;border-top:2px solid var(--made)}
+.jobs ul{list-style:none;margin:0 0 26px;padding:0}
+.jobs li{padding:10px 0;border-bottom:1px solid var(--rule)}
+@media(max-width:860px){.jobs{grid-template-columns:minmax(0,1fr)}}
 </style>
 <section class="band" id="features">
 <div class="wrap">
 <h2>Relay, forger, validator</h2>
-<p class="sub">Set up a relay node, then a forger node on a second VPS. Every node you deploy shows up on the start screen and opens its own page.</p>
-<div class="grid">
-<div class="card"><div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></div><h3>Set up a relay</h3><p>Fresh VPS to running relay in about 10 minutes: unattended update, user with SSH key, firewall, verified download, config, node key, service, chain check. Every step is safe to repeat; an existing node key is never overwritten.</p></div>
-<div class="card"><div class="ic"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div><h3>Set up a forger</h3><p>A second VPS with only SSH open, a WireGuard tunnel to your relay, the wallet's key files copied for you, remoteAccess and relays written, and the first block started with <code>--never-signed</code>, which the tool removes again after the first signature.</p></div>
-<div class="card"><div class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M6 13h3l2-5 3 9 2-4h2"/></svg></div><h3>A page for every node</h3><p>Relay: state, sync, peers, health check, logs, Ubuntu updates, key backup. Forger: service, signing record, relay link, doctor, and upgrades of both hosts in the documented order.</p></div>
-<div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg></div><h3>Validator helper</h3><p>Runs the sync proof with the same checks the team makes and fills in your Discord application, ready to copy. Then: validator status, alerts for seat, rank, status and forger, next-steps checklist, validator portal profile and contributions, key backups, and forger commands with your address filled in.</p></div>
-<div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></svg></div><h3>Alerts in the tray</h3><p>Background checks with Windows notifications when the relay stops, falls behind, loses peers, the disk fills up or a new heartwood release is out, and again when it recovers.</p></div>
-<div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M3 20h18"/><path d="M5 16l4-5 4 3 6-8"/></svg></div><h3>History</h3><p>Every check is recorded on your PC. Uptime, blocks behind the network and responsive peers for 24 hours, 7 days or 30 days.</p></div>
-<div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></svg></div><h3>Verified upgrades</h3><p>Runs heartwood's own signed update on testnet.3 and later, with the forger stopped first and started after the relay's sync. Checks signature and checksum before anything changes, and rolls back if the relay does not start.</p></div>
-<div class="card"><div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg></div><h3>Light and dark</h3><p>A light blue theme and a dark theme. System follows your Windows setting; switching keeps every connection and log running.</p></div>
+<p class="sub">Start with a relay, add a forger on a second server, then follow your validator. Nodes that already run can be added too.</p>
+<div class="jobs">
+<div><h3>Your nodes</h3><ul>
+<li>Set up a relay or a forger on a fresh Ubuntu 24.04 server, page by page. Repeating a step is safe.</li>
+<li>Restart or upgrade after your slot. The app waits for your block and for enough free time.</li>
+<li>Relay and forger are upgraded together, with heartwood's own signed update.</li>
+<li>Log and terminal are one click away.</li></ul></div>
+<div><h3>Your validator</h3><ul>
+<li>Countdown to your slot in the running round of 53.</li>
+<li>tROOT earned today, in 7 days and in total. Estimates say Est.</li>
+<li>Seat, rank, vote margin and missed slots.</li>
+<li>Sync proof and the text of your validator application, ready to copy.</li></ul></div>
+<div><h3>Your voters</h3><ul>
+<li>A daily share of your rewards, paid from a separate wallet on your relay.</li>
+<li>The share comes from your declaration on the chain, never from a field in the app.</li>
+<li>A preview shows every amount and the fees before anything is sent.</li>
+<li>A history of the last 7 days, and the total paid to each voter.</li>
+<li>A message when the payout wallet falls below an amount you choose.</li></ul></div>
 </div>
 </div>
 </section>
 
 <style>
-.privacy{background:var(--head);color:#e6edf7}
-.privacy .wrap{display:grid;grid-template-columns:minmax(0,0.8fr) minmax(0,1.2fr);gap:clamp(20px,4vw,48px);align-items:start}
-.privacy h2{color:#fff}
-.privacy .sub{color:#a9bbd6}
-.plist{list-style:none;margin:0;padding:0;display:grid;gap:12px}
-.plist li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);border-radius:10px;padding:12px 14px}
-.plist b{color:#fff}
-.plist svg{width:22px;height:22px;stroke:#66c18c;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;margin-top:2px}
-.plist span{color:#c6d3e6;font-size:15px}
-.privacy code{background:rgba(255,255,255,.08);color:#e6edf7}
-@media(max-width:860px){.privacy .wrap{grid-template-columns:minmax(0,1fr)}}
+.priv{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:0 clamp(24px,5vw,64px)}
+.priv ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.priv li{padding:14px 0;border-bottom:1px solid var(--rule);color:var(--mute)}
+.priv b{display:block;color:var(--ink)}
+@media(max-width:860px){.priv{grid-template-columns:minmax(0,1fr)}}
 </style>
-<section class="band privacy" id="privacy">
-<div class="wrap">
+<section class="band" id="privacy">
+<div class="wrap priv">
 <div>
 <h2>Your keys and passwords stay with you</h2>
-<p class="sub">No account, no cloud service, no telemetry. The tool talks to three places only: your own servers over SSH, GitHub to look for new releases, and the public testnet API, which it asks for your validator&#x27;s slots.</p>
+<p class="sub">No account, no cloud service, no telemetry. The app talks to your own servers over SSH, to GitHub for new releases, and to the public testnet API for slots and rewards.</p>
 </div>
-<ul class="plist">
-<li><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg><span><b>Passwords are never stored.</b> Root and sudo passwords are used for the moment they are needed, sent inside the encrypted SSH session and kept out of command lines and logs. Change the server user&#x27;s password or the validator key passphrase later from any node page.</span></li>
-<li><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg><span><b>Your SSH key is yours.</b> The tool creates its own key in <code>%USERPROFILE%\.ssh</code> and only adds the public half to your server.</span></li>
-<li><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg><span><b>Server identity is checked.</b> On first contact you confirm the server's key fingerprint; a changed key is refused afterwards.</span></li>
-<li><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg><span><b>Settings and history are local files</b> in <code>%APPDATA%\IceRootNodeTool</code>. Delete the folder and they are gone.</span></li>
-<li><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg><span><b>Open source.</b> Every command the tool runs on your server is in the code, in plain shell.</span></li>
+<ul>
+<li><b>Passwords are not stored</b>They are used at the moment they are needed, inside the encrypted connection. An unfinished setup keeps them sealed by Windows or Android until you finish or discard it.</li>
+<li><b>Your SSH key is yours</b>The app makes its own key and adds only the public half to your server.</li>
+<li><b>Servers are checked</b>You confirm the fingerprint at the first connection. A changed one is refused after that.</li>
+<li><b>Addresses stay out of sight</b>They do not show on the start screen, in titles or in notifications.</li>
+<li><b>Settings are local files</b>On Windows they are in <code>%APPDATA%\IceRootNodeTool</code>. Delete the folder and they are gone.</li>
 </ul>
 </div>
 </section>
 
 <style>
-.steps{counter-reset:s;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;list-style:none;margin:0;padding:0}
-.steps li{background:var(--panel);border:1px solid var(--rule);border-radius:12px;padding:18px 20px;counter-increment:s}
-.steps li::before{content:counter(s);display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;margin-bottom:10px}
-.steps h3{margin:0 0 6px;font-size:17px}
-.steps p{margin:0;color:var(--mute);font-size:15px}
-.note{margin-top:18px;background:var(--soft);border-radius:10px;padding:12px 16px;font-size:15px}
-@media(max-width:860px){.steps{grid-template-columns:minmax(0,1fr)}}
-</style>
-<section class="band" id="install">
-<div class="wrap">
-<h2>Install in three steps</h2>
-<p class="sub">Windows 10 or 11. Python is built in, no administrator rights needed.</p>
-<ol class="steps">
-<li><h3>Download</h3><p><a href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Setup.exe">IceRoot-Node-Tool-Setup.exe</a> from the latest release.</p></li>
-<li><h3>Install</h3><p>Run it and click through. It installs for your Windows user only, adds a Start menu shortcut and can be removed in Windows settings like any app.</p></li>
-<li><h3>Start</h3><p>Open <b>IceRoot Node Tool</b> from the Start menu. Pick Set up relay, or add a node that already runs.</p></li>
-</ol>
-<p class="note">The program is not code-signed (that costs money every year), so Windows may show <b>Windows protected your PC</b> the first time. Choose <b>More info &gt; Run anyway</b>. The installer is built by GitHub from the public source on every release, so you can check what goes into it.</p>
-<p class="note"><b>On your phone:</b> open <a href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool.apk">IceRoot-Node-Tool.apk</a> on Android 8 or later and allow your browser to install apps when Android asks. It is not in the Play Store. To bring your nodes along, press <b>Export / import</b> on the PC and import the file on the phone.</p>
-<p class="note">Rather not install? Use the <a href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool-Portable.zip">portable zip</a> (unzip, run <code>IceRoot Node Tool.exe</code>) or the <a href="https://github.com/Zuizzi/iceroot-node-guide/releases/latest/download/IceRoot-Node-Tool.zip">Python version</a> (needs Python 3.10+, run <code>Start IceRoot Node Tool.bat</code>).</p>
-</div>
-</section>
-
-<style>
-.gal{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.gal{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px clamp(14px,2vw,24px)}
 .gal figure{margin:0}
-.gal figcaption{font-size:14px;color:var(--mute);margin-top:8px}
+.gal figcaption{color:var(--mute);margin-top:8px}
 @media(max-width:760px){.gal{grid-template-columns:minmax(0,1fr)}}
 </style>
 <section class="band" id="screens">
 <div class="wrap">
-<h2>Screenshots</h2>
-<p class="sub">Light and dark themes follow your Windows setting, or pick one in the footer of the tool.</p>
+<h2>One main thing per screen</h2>
+<p class="sub">The rest stands in clear parts, one click away. Light and dark follow your system, or pick one under Settings.</p>
 <div class="gal">
-<figure><div class="shot"><img class="only-light" src="img/light-setup.webp" width="1240" height="880" loading="lazy" alt="Setup screen with the form and the list of steps"><img class="only-dark" src="img/dark-setup.webp" width="1240" height="880" loading="lazy" alt="Setup screen, dark theme"></div><figcaption>Set up new node: each step ticked off, with the output beside it.</figcaption></figure>
-<figure><div class="shot"><img class="only-light" src="img/light-forger.webp" width="1240" height="880" loading="lazy" alt="Forger page: countdown ring, restart after my slot, Can it sign, slots of the last 7 days"><img class="only-dark" src="img/dark-forger.webp" width="1240" height="880" loading="lazy" alt="Forger page, dark theme"></div><figcaption>Forger page: countdown to your slot, safe restarts, earned ROOT and missed slots per day.</figcaption></figure>
-<figure><div class="shot"><img class="only-light" src="img/light-monitor.webp" width="1240" height="880" loading="lazy" alt="Relay page: height, peers, uptime, disk and 24 hours of history"><img class="only-dark" src="img/dark-monitor.webp" width="1240" height="880" loading="lazy" alt="Relay page, dark theme"></div><figcaption>Relay page: sync, peers, history and verified upgrades.</figcaption></figure>
-<figure><div class="shot"><img class="only-light" src="img/light-validator.webp" width="1240" height="880" loading="lazy" alt="Validator screen: the checks, the Discord application and the next steps"><img class="only-dark" src="img/dark-validator.webp" width="1240" height="880" loading="lazy" alt="Validator screen, dark theme"></div><figcaption>Validator: sync proof checks, application ready to copy, next steps.</figcaption></figure>
+<figure><div class="shot"><img class="only-light" src="img/light-forger.webp" width="1240" height="880" loading="lazy" alt="Forger screen with the ring of the running round and the checks"><img class="only-dark" src="img/dark-forger.webp" width="1240" height="880" loading="lazy" alt="Forger screen with the ring of the running round and the checks"></div><figcaption>Forger: your slot, and whether it is ready to sign.</figcaption></figure>
+<figure><div class="shot"><img class="only-light" src="img/light-validator.webp" width="1240" height="880" loading="lazy" alt="Validator screen with earned tROOT and the slots of 7 days"><img class="only-dark" src="img/dark-validator.webp" width="1240" height="880" loading="lazy" alt="Validator screen with earned tROOT and the slots of 7 days"></div><figcaption>Validator: what you earned, your seat, your voters.</figcaption></figure>
+<figure><div class="shot"><img class="only-light" src="img/light-monitor.webp" width="1240" height="880" loading="lazy" alt="Relay screen with height, peers, disk and memory"><img class="only-dark" src="img/dark-monitor.webp" width="1240" height="880" loading="lazy" alt="Relay screen with height, peers, disk and memory"></div><figcaption>Relay: in sync or not, peers, disk and version.</figcaption></figure>
+<figure><div class="shot"><img class="only-light" src="img/light-live.webp" width="1240" height="880" loading="lazy" alt="Live screen with the rings of the last rounds"><img class="only-dark" src="img/dark-live.webp" width="1240" height="880" loading="lazy" alt="Live screen with the rings of the last rounds"></div><figcaption>Live: the whole network, round by round.</figcaption></figure>
 </div>
 </div>
 </section>
 
 <style>
-.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
-.log h3{margin:0 0 4px;font-size:17px}
-.log ul{margin:0 0 18px;padding-left:1.1em;color:var(--mute);font-size:15px}
-.faq details{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:12px 16px;margin-bottom:10px}
-.faq summary{font-weight:600;cursor:pointer}
-.faq p{margin:8px 0 0;color:var(--mute);font-size:15px}
+.inst{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(14px,2vw,24px)}
+.inst>div{background:var(--panel);border-radius:12px;padding:22px 24px}
+.inst h3{margin:0 0 8px;font-size:22px}
+.inst ol{margin:0 0 14px;padding-left:1.2em}
+.inst li{padding:4px 0}
+.inst p{margin:0;color:var(--mute)}
+.other{color:var(--mute);margin:20px 0 0;max-width:80ch}
+@media(max-width:760px){.inst{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="install">
+<div class="wrap">
+<h2>Install</h2>
+<p class="sub">If you have the IceRoot Node Tool, install over it. Your nodes and settings stay.</p>
+<div class="inst">
+<div><h3>Windows</h3><ol><li>Download <a href="https://github.com/Zuizzi/slotwatch/releases/latest/download/IceRoot-Node-Tool-Setup.exe">IceRoot-Node-Tool-Setup.exe</a> and run it. No administrator rights needed.</li><li>If Windows shows <b>Windows protected your PC</b>, choose <b>More info</b>, then <b>Run anyway</b>.</li><li>Open <b>Slotwatch</b> from the Start menu.</li></ol><p>Windows warns because the program has no paid signing certificate. GitHub builds it from the public source on every release.</p></div>
+<div><h3>Android</h3><ol><li>Open <a href="https://github.com/Zuizzi/slotwatch/releases/latest/download/IceRoot-Node-Tool.apk">IceRoot-Node-Tool.apk</a> on your phone.</li><li>Allow your browser to install apps when Android asks.</li><li>To bring your nodes along, press <b>Export</b> under Settings on the PC and import the file on the phone.</li></ol><p>It is not in the Play Store.</p></div>
+</div>
+<p class="other">Rather not install on Windows? Use the <a href="https://github.com/Zuizzi/slotwatch/releases/latest/download/IceRoot-Node-Tool-Portable.zip">portable zip</a> (unzip and run <code>IceRoot Node Tool.exe</code>) or the <a href="https://github.com/Zuizzi/slotwatch/releases/latest/download/IceRoot-Node-Tool.zip">Python version</a> (Python 3.10 or later, run <code>Start IceRoot Node Tool.bat</code>).</p>
+</div>
+</section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px clamp(24px,5vw,64px)}
+.log h3{margin:0 0 4px;font-size:19px}
+.log ul{margin:0 0 18px;padding-left:1.1em;color:var(--mute);font-size:16px}
+.log>details>summary{cursor:pointer;min-height:44px;font-weight:600}
+.faq details{border-bottom:1px solid var(--rule)}
+.faq summary{font-weight:600;cursor:pointer;padding:12px 0}
+.faq p{margin:0 0 14px;color:var(--mute);font-size:16px}
 @media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
 </style>
 <section class="band" id="changes">
 <div class="wrap two">
 <div class="log">
 <h2>What changed</h2>
+<h3>Version 2.7.0</h3>
+<ul><li>New name, Slotwatch, and a new design that is the same on Windows and Android. It installs over the old app and keeps your nodes and settings.<li>Plain words for every question and result. When Ubuntu needs a restart of the whole server, the app says so and can wait for a safe moment.<li>Payout history: what each voter got on each of the last 7 days, and in total.<li>A message when the payout wallet holds less than an amount you choose, and a button to read the wallet again.<li>Amounts on the testnet are called tROOT.<li>Windows: Live and the terminal open in the app, and the countdown is a small window that stays on top.</ul>
 <h3>Version 2.6.0</h3>
 <ul><li>Voter rewards on the relay page, in both apps: once a day your voters get their share of your rewards from a separate payout wallet on the relay.<li>A preview shows every amount and the fees before anything is sent. Daily limit, no double payments, and alerts when the wallet runs low or a payout did not go out.</ul>
+<details><summary>Older versions</summary>
 <h3>Version 2.5.0</h3>
-<ul><li>Windows: your validators on the start screen, one or more, with seat, rank, vote margin, slot, missed slots and earned ROOT.<li>Windows: Slotwatch opens in a window of its own, with your validators marked.</ul>
+<ul><li>Windows: your validators on the start screen, one or more, with seat, rank, vote margin, slot, missed slots and earned tROOT.<li>Windows: Slotwatch opens in a window of its own, with your validators marked.</ul>
 <h3>Version 2.4.0</h3>
-<ul><li>Android: your validators on the start screen, one or more, with seat, rank, vote margin, slot, missed slots and earned ROOT.<li>Android: Slotwatch is a screen of the app, with the live round, the seat race and all delegates.</ul>
+<ul><li>Android: your validators on the start screen, one or more, with seat, rank, vote margin, slot, missed slots and earned tROOT.<li>Android: Slotwatch is a screen of the app, with the live round, the seat race and all delegates.</ul>
 <h3>Version 2.3.0</h3>
 <ul><li>New Android app with the same functions: setup, status, slot countdown, upgrades, terminal, validator page and alerts.<li>Export / import in both apps: one encrypted file moves your nodes, SSH keys, validator page and alert rules to another PC or phone.</ul>
 <h3>Version 2.2.4</h3>
@@ -221,7 +227,7 @@ h2{font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.015em;margin:
 <h3>Version 2.2.1</h3>
 <ul><li>Fixed a false &ldquo;Forger refuses to sign&rdquo; after the relay was away for a moment, for example during an upgrade.<li>Log lines are shown without colour codes.</ul>
 <h3>Version 2.2.0</h3>
-<ul><li>Earned ROOT: today, last 7 days and in total on the forger page, today and total on the start screen. Counted from the payout recorded in each of your blocks.<li>Estimates are marked Est.: a day at your current rank, and sums while older blocks are still being read.</ul>
+<ul><li>Earned tROOT: today, last 7 days and in total on the forger page, today and total on the start screen. Counted from the payout recorded in each of your blocks.<li>Estimates are marked Est.: a day at your current rank, and sums while older blocks are still being read.</ul>
 <h3>Version 2.1.1</h3>
 <ul><li>Faster and smoother: screens, options and themes switch in one go, without the parts appearing one after the other.<li>The start screen updates only what changed, and its panels no longer blink.<li>Connections stay open, nodes are checked at the same time, and the last known values are shown at once.<li>Fixed: the countdown stood still while the window was maximized.</ul>
 <h3>Version 2.1.0</h3>
@@ -268,34 +274,34 @@ h2{font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.015em;margin:
 <ul><li>Start screen with Set up new IceRoot Node and Monitor IceRoot Node.<li>Automatic setup of a fresh Ubuntu 24.04 VPS: update without prompts, user with SSH key and linger, firewall, reboot, verified download, configuration, node key, relay service, chain check, health check, optional key-only SSH. Every step is safe to repeat; an existing node key is never overwritten.<li>Setup report, node key and passphrase download after setup.<li>Notice on the start screen when a newer tool version is published.</ul>
 <h3>Version 1.0</h3>
 <ul><li>Monitor: status, health check, live logs, restart, verified upgrades with rollback, Ubuntu updates without prompts, reboot, node key and passphrase download, database reset.<li>SSH key login set up from the tool; server key fingerprint check.</ul>
+</details>
 </div>
 <div class="faq">
 <h2>Questions</h2>
-<details><summary>Does it work on a VPS I already set up by hand?</summary><p>Yes, if you followed the guide (systemd user services <code>heartwood-testnet-relay.service</code> or <code>heartwood-testnet-forger.service</code>). On the start screen choose Add an existing node, fill in the address, user and role, press Set up key login once, then Connect and Save node.</p></details>
-<details><summary>Which providers work for the setup?</summary><p>Any fresh Ubuntu 24.04 x86-64 VPS with SSH. Use root and its password on most providers, or an ubuntu user with sudo and its password or .pem key file (AWS, Oracle and similar).</p></details>
-<details><summary>Which password rules apply, and should I tick Key login only?</summary><p>The new user&#x27;s password needs at least 8 characters; it is the login and sudo password. Tick <b>Key login only after setup</b>: SSH then accepts only the tool&#x27;s key, so nobody can guess the password over the internet, and the password is used for sudo only. Change it later with <b>Change user password</b> on the node&#x27;s page.</p></details>
-<details><summary>Can I change the passphrase of my validator keys?</summary><p>Yes. <b>Change key passphrase</b> on the forger or relay page seals the consensus key (forger) and the registered node key (relay) under one new passphrase and updates the passphrase files on both hosts. The keys stay the same and nothing restarts. The copies in <code>iceroot-validator-keys</code> on your PC keep the old passphrase. New keys need a validator key update on the chain, which the Desktop Wallet does not offer in this release, so the tool does not make them.</p></details>
-<details><summary>Do alerts work when my PC is off?</summary><p>No. Checks run on your computer while the tool runs (in the tray if you like). Nothing runs in the cloud.</p></details>
-<details><summary>Does it make me a validator?</summary><p>Not by itself. A relay follows and checks the network; a validator also needs a registered account and a forger. Set up a forger node does the forger for you, and the Validator page checks your sync proof, prepares the Discord application and shows seat, rank and attestation. The account key always stays in the IceRoot Desktop Wallet. See the official validator docs.</p></details>
-<details><summary>How do updates work?</summary><p>When a new version is out, the start screen shows it with a NEW badge and the footer marks it on every screen. In the installed version, Update now downloads the installer from GitHub, checks its SHA-256 against the release's checksum file, installs it and reopens the tool. Settings, saved nodes, history and keys stay as they are.</p></details>
-<details><summary>Why does Windows warn about the installer?</summary><p>Windows warns about programs without a paid code-signing certificate. The installer is built automatically by GitHub Actions from the public code in this repository; the build log for every release is public.</p></details>
-<details><summary>Do the PC and the phone stay in sync?</summary><p>Through a file: press <b>Export / import</b> on one, choose a password, and import the file on the other. It adds and updates nodes and never removes one, so remove a node on both. The file can open your servers together with its password: delete it after the import.</p></details>
-<details><summary>Do alerts work on the phone?</summary><p>Yes, also with the app closed, with a permanent notification while they are on. A sleeping phone can run a check some minutes late. Some phones stop background apps; the settings page has a button to exempt the app.</p></details>
-<details><summary>Mac or Linux?</summary><p>It is written for Windows. The Python code runs elsewhere too, but only Windows is supported.</p></details>
-<details><summary>Something went wrong. Where do I look?</summary><p>The output pane shows every command's result. Copy output and open an issue on <a href="https://github.com/Zuizzi/iceroot-node-guide/issues">GitHub</a>.</p></details>
+<details><summary>Does it work on a server I set up by hand?</summary><p>Yes, if you followed the guide (systemd user services <code>heartwood-testnet-relay.service</code> or <code>heartwood-testnet-forger.service</code>). Press the plus sign on the start screen, choose to add a node that already runs, and fill in its address, user and role.</p></details>
+<details><summary>Which providers work for the setup?</summary><p>Any fresh Ubuntu 24.04 x86-64 server with SSH. Use root and its password at most providers, or the ubuntu user with its password or key file at AWS, Oracle and similar.</p></details>
+<details><summary>Does it make me a validator?</summary><p>Not by itself. A validator also needs a registered account and votes. The app sets up the forger, checks your sync proof and prepares the application. The account key stays in the IceRoot Desktop Wallet.</p></details>
+<details><summary>Can the payouts to voters empty my wallet?</summary><p>They are sent from a separate payout wallet that you fund, with a daily limit. It starts as a preview that sends nothing until you switch it on.</p></details>
+<details><summary>Do alerts work when the app is closed?</summary><p>On the phone, yes, with a permanent notification while they are on. On Windows the app has to run, in the tray if you like. Nothing runs in the cloud.</p></details>
+<details><summary>Do the PC and the phone stay in sync?</summary><p>Through a file: export on one, choose a password, and import the file on the other. It adds and updates nodes and never removes one. The file together with its password can open your servers, so delete it after the import.</p></details>
+<details><summary>How do updates work?</summary><p>The app tells you when a new version is out. It downloads it from GitHub, checks it against the checksum file of the release and installs it. The portable and Python versions open the download page instead.</p></details>
+<details><summary>What does the Windows app need?</summary><p>WebView2 from Microsoft, which is part of Windows 11 and comes with Edge on Windows 10. Without it, the same screens open in your browser.</p></details>
+<details><summary>Will it work on mainnet?</summary><p>It is prepared for it, and mainnet is shown but cannot be chosen yet. A later version opens it.</p></details>
+<details><summary>Mac or Linux?</summary><p>Only Windows and Android are supported.</p></details>
+<details><summary>Something went wrong. Where do I look?</summary><p>Press Show log on the message. You can copy it and open an issue on <a href="https://github.com/Zuizzi/slotwatch/issues">GitHub</a>.</p></details>
 </div>
 </div>
 </section>
 
 <style>
-.foot{border-top:1px solid var(--rule);padding:22px 0 34px;font-size:14px;color:var(--mute)}
+.foot{margin-top:clamp(48px,8vw,96px);border-top:1px solid var(--rule);padding:22px 0 34px;font-size:15px;color:var(--mute)}
 .foot .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
 .foot nav{display:flex;gap:16px;flex-wrap:wrap}
 </style>
 <footer class="foot">
 <div class="wrap">
-<span>Unofficial community tool by Zuizzi. Not affiliated with or endorsed by IceRoot.</span>
-<nav><a href="https://iceroot.com/">IceRoot website</a><a href="https://docs.iceroot.com/">IceRoot documentation</a><a href="../">Web guide</a><a href="https://github.com/Zuizzi/iceroot-node-guide">GitHub</a></nav>
+<span>Unofficial community app by Zuizzi. Not affiliated with or endorsed by IceRoot.</span>
+<nav><a href="https://iceroot.com/">IceRoot website</a><a href="https://docs.iceroot.com/">IceRoot documentation</a><a href="../">Node setup guide</a><a href="https://github.com/Zuizzi/slotwatch">GitHub</a></nav>
 </div>
 </footer>
 

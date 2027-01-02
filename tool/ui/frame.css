@@ -16,3 +16,7 @@
 .app .tabs button,.app .nm,.app .star{min-height:44px}
 .app .tabs{flex:1 1 100%}
 .app .tabs button{flex:1;padding:7px 4px}
+.app .tabbar{border:0;padding:8px 20px 4px}
+.app .views{flex:1;gap:2px;padding:4px;border-radius:14px;background:var(--slab)}
+.app .views a{flex:1;min-height:44px;padding:11px 6px;border:0;border-radius:10px;text-align:center;font-size:15px}
+.app .views a[aria-current]{background:color-mix(in srgb,var(--ink) 12%,transparent);font-weight:700}

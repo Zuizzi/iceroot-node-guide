@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<link rel="icon" href="data:,">
+<title>Slotwatch</title>
+<link rel="stylesheet" href="xterm/xterm.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top"></header>
+<div id="busy"></div>
+<main>
+  <section id="home"><div id="h-hero"></div><div id="h-body"></div></section>
+  <section id="validator" hidden></section>
+  <section id="slotwatch" hidden></section>
+  <section id="settings" hidden></section>
+  <section id="node" hidden><div id="n-tabs"></div><div id="n-note"></div><div id="n-top"></div><div id="n-body"></div></section>
+  <section id="version" hidden></section>
+  <section id="log" hidden><div id="l-head"></div><div class="out" data-out></div></section>
+  <section id="events" hidden></section>
+  <section id="alerts" hidden></section>
+  <section id="countdown" hidden></section>
+  <section id="tracked" hidden></section>
+  <section id="move" hidden></section>
+  <section id="sshkey" hidden></section>
+  <section id="about" hidden></section>
+  <section id="payouts" hidden><div id="p-head"></div><input id="p-find" type="search" placeholder="Find a voter" aria-label="Find a voter by name or address" autocomplete="off" autocapitalize="off" spellcheck="false" hidden><div id="p-list"></div></section>
+  <section id="guide" hidden>
+    <div id="v-tabs"></div>
+    <div id="v-steps"></div>
+    <div id="v-checks"><div id="v-acts"></div><div class="out" data-out></div></div>
+    <div id="v-text"></div>
+    <div id="v-form"></div>
+  </section>
+  <section id="add" hidden></section>
+  <section id="setup" hidden>
+    <div id="s-form"></div>
+    <div id="s-run"></div>
+    <div id="s-out" class="out" data-out></div>
+    <div id="s-go"></div>
+  </section>
+  <section id="text" hidden><pre id="t-text"></pre></section>
+  <section id="terminal" hidden><div id="term"></div><div id="keys"></div></section>
+</main>
+<nav id="tabs" aria-label="Main"></nav>
+<dialog id="ask"></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="xterm/xterm.js"></script>
+<script src="xterm/addon-fit.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

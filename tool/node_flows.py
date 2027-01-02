@@ -11,10 +11,12 @@ import time
 from pathlib import Path
 
 import node_forger as forger
+import node_net as net
 import node_ops as ops
 import node_rewards as rewards
 import node_slots as slots
 import node_watch as watch
+from node_net import UNIT
 
 
 def hm(ts):
@@ -40,6 +42,7 @@ class Flows:
         with self.pool_locks.setdefault(fields, threading.Lock()):
             n = self.pool.get(fields)
             if not (n and n.alive()):
+                net.need((self._saved(fields) or {}).get("network"))
                 key = (self._saved(fields) or {}).get("key") or self.cfg["key"]
                 if not Path(key).exists():
                     raise RuntimeError("No SSH key yet. Use Set up key login first.")
@@ -398,17 +401,21 @@ class Flows:
         sums, out = s.get("earned") if ok else None, {}
         for k in ("today", "week", "total"):
             n = sums[k][1] if sums else 0
-            out[k] = (rewards.text(sums[k]) if sums else "-", f"ROOT for {n:,} block{'' if n == 1 else 's'}" if sums else
+            out[k] = (rewards.text(sums[k]) if sums else "-", f"{UNIT} for {n:,} block{'' if n == 1 else 's'}" if sums else
                       "reading the blocks..." if ok and k == "today" else "", "ink", "mute")
         rank = s.get("ranks", {}).get(s["address"]) if ok else None
         day = rewards.per_day(*s.get("reward") or (None, 0), rank, s.get("filled")) if ok else None
-        out["day"] = "-" if day is None else rewards.text((day, 0, False)), "" if day is None else f"ROOT at rank {rank}", "ink", "mute"
+        out["day"] = "-" if day is None else rewards.text((day, 0, False)), "" if day is None else f"{UNIT} at rank {rank}", "ink", "mute"
         return out
+
+    def _called(self, name, _title):
+        """How an event names its node."""
+        return f"  ({name})"
 
     def _happened(self, count=6):
         """The newest alerts, actions, blocks and missed slots: ((when, text, color), ...)."""
         s = self.feed.snap if getattr(self, "feed", None) else {}
-        ev = [(e["ts"], e["title"] + (f": {e['text']}" if e["text"] else "") + f"  ({e['node']})",
+        ev = [(e["ts"], e["title"] + (f": {e['text']}" if e["text"] else "") + self._called(e["node"], e["title"]),
                {"bad": "brick", "ok": "ink"}.get(e["level"], "ink")) for e in watch.last_events(count + 2)]
         if s.get("own"):
             t, _r, h = s["own"][0]
@@ -430,6 +437,7 @@ class Flows:
         if rc == 0 and role == "relay":
             self._t_until_synced(fields, t0)
         self._t_status(fields)
+        return rc
 
     def _t_until_synced(self, fields, t0, limit=90, every=3):
         """After a relay restart: wait until its API answers and it is synced, so that a start does not look like a fault."""

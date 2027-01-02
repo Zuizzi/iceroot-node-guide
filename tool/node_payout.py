@@ -27,11 +27,12 @@ NETWORK = {"blockchain": "iceroot", "network": "testnet"}
 EPOCH = 1797012000          # 11 Dec 2026 18:00 UTC: reward days start at this time of the day
 DAY = 86400
 ROOT = 10 ** 18
+UNIT = "tROOT"              # what the texts call it; the API says ROOT (node_net.py has the apps' names, this file runs alone)
 LINES = 256                 # recipients in one transaction
 MAX_FEE = ROOT              # for one transaction; 256 recipients cost about 0.2 ROOT
 LAST_MINUTES = 120          # a payout must start at least this long before the day's payment window closes
 STALE = 30 * 60             # seconds without a run after which the apps say so
-LOW_DAYS = 3                # warn when the wallet holds less than this many payouts
+ALERT = "100"               # tell the owner when the wallet holds less than this, unless the settings say another amount
 DATA = Path("/var/lib/node-payout")
 SIGNER = "/usr/local/lib/node-payout/payout-signer"
 
@@ -84,6 +85,17 @@ def amount(units, places=2):
     """Base units as text: 92.41. Small amounts keep enough digits to be seen."""
     x = units / ROOT
     return f"{x:,.{places}f}" if not units or x >= 0.1 ** places else f"{x:.6f}"
+
+
+def units(text):
+    """An amount from the settings in base units."""
+    return int(float(text) * 10 ** 6) * 10 ** 12
+
+
+def held(balance):
+    """The native coin in an answer of /account/balance, in base units."""
+    return next((int(x["value"]) for x in balance["balances"] if x["currency"]["symbol"] == "ROOT"
+                 and not int(x["currency"]["metadata"]["asset_id"], 16)), 0)
 
 
 def fee(outputs, fees, memo=0, first=False):
@@ -148,6 +160,13 @@ def terms(ask, validator):
     return got.get("in_force"), rows[-1] if rows else None
 
 
+def declared(force, newest):
+    """The answer of terms() as the status keeps it."""
+    return newest and {
+        "share_bp": newest["share_basis_points"], "days": newest["interval_days"], "wallet": newest["payout_address"],
+        "from": newest["effective_from_ms"] // 1000, "now_bp": force and force["share_basis_points"]}
+
+
 def estimate(ask, validator, share_bp, now, say=lambda _t: None):
     """What the newest finished reward day would have paid at this share, spread by today's votes. Reads only."""
     who, end = {"validator_identifier": {"address": validator}}, last_end(now)
@@ -167,13 +186,13 @@ def estimate_text(e):
     """The preview as lines of text."""
     day = time.strftime("%d %b %H:%M", time.localtime(e["start"])), time.strftime("%d %b %H:%M", time.localtime(e["end"]))
     out = [f"Preview for the reward day {day[0]} to {day[1]}. Nothing is sent.",
-           f"   Your validator earned {amount(e['pool'])} ROOT with {e['blocks']} blocks",
-           f"   {e['share_bp'] / 100:g}% for the voters: {amount(e['owed'])} ROOT",
-           f"   {len(e['lines'])} voters in {e['txs']} transaction{'' if e['txs'] == 1 else 's'}, network fees {amount(e['fee'])} ROOT",
-           f"   From the payout wallet: {amount(e['owed'] + e['fee'])} ROOT"]
+           f"   Your validator earned {amount(e['pool'])} {UNIT} with {e['blocks']} blocks",
+           f"   {e['share_bp'] / 100:g}% for the voters: {amount(e['owed'])} {UNIT}",
+           f"   {len(e['lines'])} voters in {e['txs']} transaction{'' if e['txs'] == 1 else 's'}, network fees {amount(e['fee'])} {UNIT}",
+           f"   From the payout wallet: {amount(e['owed'] + e['fee'])} {UNIT}"]
     if e["lines"]:
-        out += ["   Largest:"] + [f"      {a[:12]}...{a[-6:]}  {amount(x, 4)} ROOT" for a, x in e["lines"][:10]]
-        out.append(f"   Smallest: {amount(e['lines'][-1][1], 4)} ROOT")
+        out += ["   Largest:"] + [f"      {a[:12]}...{a[-6:]}  {amount(x, 4)} {UNIT}" for a, x in e["lines"][:10]]
+        out.append(f"   Smallest: {amount(e['lines'][-1][1], 4)} {UNIT}")
     return out + ["   Amounts for each voter are estimates from today's votes. The real payout uses the votes of the whole day."]
 
 
@@ -194,12 +213,42 @@ def problem(s, now):
         return None
     if now - s["at"] > STALE:
         return "stale", "The voter payouts on the relay have not run for more than half an hour."
-    if s.get("problem"):
-        return tuple(s["problem"])
+    bad = s.get("problem")
+    fits = s.get("terms") and s["terms"]["wallet"] == s["wallet"]
+    # "low" is the fixed warning of version 2.6.0, now low() below. A declaration can be newer than the last run.
+    if bad and bad[0] != "low" and not (bad[0] == "address" and fits):
+        return tuple(bad)
     last = (s.get("days") or [{}])[-1]
     if last.get("state") == "missed" and now - last["end"] < 3 * DAY:
         return "missed", "The last voter payout did not go out in time. " + last.get("text", "")
     return None
+
+
+def low(s):
+    """A sentence when payouts are sent and the wallet holds less than the amount in the settings (0: never), or ""."""
+    if not s or s["mode"] != "live" or s.get("balance") is None:
+        return ""
+    limit, left = s.get("alert", ALERT), s.get("payouts_left")
+    if int(s["balance"]) >= units(limit):
+        return ""
+    return (f"The payout wallet holds {amount(int(s['balance']))} {UNIT}, less than the {float(limit):,g} {UNIT} you set."
+            + ("" if left is None else f" That is enough for about {left:g} payouts.") + " Top it up.")
+
+
+def look(ask, s):
+    """What may have changed since the relay's last run: the wallet's balance and the declared share, from the public API."""
+    got = ask(RELAY, "/account/balance", {"account_identifier": {"address": s["wallet"]}})
+    return {"balance": str(held(got)), "terms": declared(*terms(ask, s["validator"]))}
+
+
+def newer(s, seen):
+    """The status with what look() found after it was written. seen: (time, answer of look) or None."""
+    if not s or not seen or seen[0] <= s["at"]:
+        return s
+    new = {**s, **seen[1]}
+    if new["balance"] != s.get("balance"):
+        new.pop("payouts_left", None)
+    return new
 
 
 def paid(old, new):
@@ -207,7 +256,7 @@ def paid(old, new):
     if not old or not new:
         return []
     before = {d["start"] for d in old["days"] if d["state"] == "paid"}
-    return [f"{amount(int(d['total']))} ROOT to {d['voters']} voters" for d in new["days"]
+    return [f"{amount(int(d['total']))} {UNIT} to {d['voters']} voters" for d in new["days"]
             if d["state"] == "paid" and d["start"] not in before and int(d["total"])]
 
 
@@ -240,7 +289,7 @@ def read(path, default):
 
 class Payout:
     """One look at the chain, and one step towards paid voters. conf: validator, wallet, mode (off, preview, live),
-    minute (UTC), limit (ROOT for one reward day)."""
+    minute (UTC), limit (ROOT for one reward day), alert (ROOT, for the apps)."""
 
     def __init__(self, conf, data, ask, sign, now=time.time, say=print):
         self.c, self.data, self.ask, self.sign, self.now, self.say = conf, data, ask, sign, now, say
@@ -278,7 +327,7 @@ class Payout:
         days = sorted(self.s["days"].items(), key=lambda x: int(x[0]))[-14:]
         write(self.data / "status.json", {
             "at": int(self.now()), "mode": self.c["mode"], "wallet": self.c["wallet"], "validator": self.c["validator"],
-            "minute": self.c["minute"], "limit": self.c["limit"], "problem": problem, "sending": bool(self.s["pending"]),
+            "minute": self.c["minute"], "limit": self.c["limit"], "alert": self.c.get("alert", ALERT), "problem": problem, "sending": bool(self.s["pending"]),
             "days": [{"start": int(k), **d} for k, d in days], **self.out}, 0o644)
 
     def step(self):
@@ -289,9 +338,7 @@ class Payout:
         if self.c["mode"] == "off":
             return
         force, newest = terms(self.ask, self.c["validator"])
-        self.out["terms"] = newest and {
-            "share_bp": newest["share_basis_points"], "days": newest["interval_days"], "wallet": newest["payout_address"],
-            "from": newest["effective_from_ms"] // 1000, "now_bp": force and force["share_basis_points"]}
+        self.out["terms"] = declared(force, newest)
         self.pay(now, force)
         # said last: a day under the terms before this declaration is still paid
         if newest and newest["payout_address"] != self.c["wallet"]:
@@ -324,9 +371,7 @@ class Payout:
         """(ROOT in base units, confirmed nonce, highest nonce that waits in the pool)"""
         d = self.relay("/account/details", {"account_identifier": {"address": self.c["wallet"]}})
         b = self.relay("/account/balance", {"account_identifier": {"address": self.c["wallet"]}})
-        root = next((int(x["value"]) for x in b["balances"] if x["currency"]["symbol"] == "ROOT"
-                     and not int(x["currency"]["metadata"]["asset_id"], 16)), 0)
-        return root, int(d["nonce"]), int(d["mempool_nonce"])
+        return held(b), int(d["nonce"]), int(d["mempool_nonce"])
 
     def final(self):
         """(last final height of the indexer, its block's time)"""
@@ -342,7 +387,7 @@ class Payout:
             day = self.s["days"].get(key)
             if iv["state"] == "closed" and day and day["state"] not in ("paid", "missed", "preview"):
                 day["state"] = "missed"
-                day["text"] = f"{amount(int(iv['shortfall']))} ROOT did not reach your voters in time."
+                day["text"] = f"{amount(int(iv['shortfall']))} {UNIT} did not reach your voters in time."
         mine = [iv for iv in got if iv["state"] == "settling" and iv["terms"]["payout_address"] == self.c["wallet"]]
         return sorted(mine, key=lambda iv: iv["start_ms"])
 
@@ -380,7 +425,7 @@ class Payout:
         return dict.fromkeys(v["voter"] for v in votes)
 
     def look_ahead(self, now):
-        """When the next payout comes, and whether the wallet can pay a few more."""
+        """When the next payout comes, and how many more the wallet can pay."""
         t = self.out.get("terms")
         if t:
             span = t["days"] * DAY
@@ -390,11 +435,7 @@ class Payout:
             self.out["next"] = pay_at(end, self.c["minute"])
         paid = [int(d["total"]) + int(d["fee"]) for d in self.s["days"].values() if int(d["total"])]
         if paid and self.c["mode"] == "live":
-            left = int(self.out["balance"]) / max(paid[-3:])
-            self.out["payouts_left"] = round(left, 1)
-            if left < LOW_DAYS:
-                raise Problem("low", f"The payout wallet holds {amount(int(self.out['balance']))} ROOT, enough for about "
-                              f"{left:.1f} more payouts. Top it up.")
+            self.out["payouts_left"] = round(int(self.out["balance"]) / max(paid[-3:]), 1)
 
     # ------------------------------------------------------------ one reward period
     def day(self, iv):
@@ -425,17 +466,17 @@ class Payout:
             return
         if not live:
             day.update(state="preview", at=int(self.now()))
-            self.say(f"   preview: {amount(total)} ROOT to {len(due)} voters, fees {amount(cost)} ROOT. Nothing sent.")
+            self.say(f"   preview: {amount(total)} {UNIT} to {len(due)} voters, fees {amount(cost)} {UNIT}. Nothing sent.")
             return
-        limit = int(float(self.c["limit"]) * 10 ** 6) * 10 ** 12 * iv["terms"]["interval_days"]
+        limit = units(self.c["limit"]) * iv["terms"]["interval_days"]
         if int(day["total"]) > limit:
-            raise Problem("limit", f"The payout of {amount(int(day['total']))} ROOT is above your limit of {amount(limit)} ROOT, so "
+            raise Problem("limit", f"The payout of {amount(int(day['total']))} {UNIT} is above your limit of {amount(limit)} {UNIT}, so "
                           "nothing was sent. Raise the limit if the amount is right.")
         if int(iv["credited"]) + total > int(iv["owed"]):
             raise Problem("sum", "The payout would be more than the share of the day's rewards, so nothing was sent.")
         if balance < total + cost:
-            raise Problem("balance", f"The payout wallet holds {amount(balance)} ROOT and this payout needs {amount(total + cost)} ROOT. "
-                          f"Nothing was sent. Add at least {amount(total + cost - balance + ROOT // 100)} ROOT before "
+            raise Problem("balance", f"The payout wallet holds {amount(balance)} {UNIT} and this payout needs {amount(total + cost)} {UNIT}. "
+                          f"Nothing was sent. Add at least {amount(total + cost - balance + ROOT // 100)} {UNIT} before "
                           f"{time.strftime('%d %b %H:%M UTC', time.gmtime(2 * iv['end_ms'] // 1000 - iv['start_ms'] // 1000))}.")
         if waiting > nonce:
             raise ApiError("another transaction of the payout wallet is on its way")
@@ -448,7 +489,7 @@ class Payout:
         self.s["pending"] = {"day": key, "txs": out}
         day["state"] = "sending"
         self.save()                 # before anything is sent
-        self.say(f">> Paying {amount(total)} ROOT to {len(due)} voters in {len(out)} transactions")
+        self.say(f">> Paying {amount(total)} {UNIT} to {len(due)} voters in {len(out)} transactions")
         self.submit()
 
     # ------------------------------------------------------------ sending, and waiting until it is final
@@ -501,7 +542,7 @@ class Payout:
         day.update(state="paid" if whole else "due", at=int(self.now()))
         if whole:
             day.update(total=day["sent"], fee=day["sent_fee"], txs=len(day["ids"]))
-            self.say(f">> Paid {amount(int(day['sent']))} ROOT to {day['voters']} voters, all final")
+            self.say(f">> Paid {amount(int(day['sent']))} {UNIT} to {day['voters']} voters, all final")
         else:
             self.s.pop("checked", None)     # what is missing is worked out from the chain again
         self.s["pending"] = None

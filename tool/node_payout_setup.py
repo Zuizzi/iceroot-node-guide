@@ -15,8 +15,9 @@ import time
 import node_ops as ops
 import node_payout as payout
 import node_watch as watch
+from node_net import UNIT
 
-DEFAULT = {"share": 25, "minute": 19 * 60, "limit": "200", "mode": "preview"}
+DEFAULT = {"share": 25, "minute": 19 * 60, "limit": "200", "alert": payout.ALERT, "mode": "preview"}
 MODES = {"preview": "Preview only: work it out, send nothing", "live": "Send the payouts", "off": "Paused"}
 NO_VALIDATOR = "Your validator's address is not known yet. Open your forger's page once, or fill it in on the Validator page."
 NOT_DECLARED = ("Sending stays off until your share is declared with this payout wallet's address. Save with Preview only first, then "
@@ -132,15 +133,14 @@ def files():
 
 
 def conf_check(conf):
-    """What is wrong with the settings, or ''. conf: validator, minute, limit (text), mode."""
+    """What is wrong with the settings, or ''. conf: validator, minute, limit and alert (text), mode."""
     if not re.fullmatch(r"tice1[a-z0-9]{20,90}", conf.get("validator") or ""):
         return NO_VALIDATOR
-    try:
-        ok = 0 < float(conf["limit"]) < 1e9 and re.fullmatch(r"\d+(\.\d{1,6})?", conf["limit"])
-    except ValueError:
-        ok = False
-    if not ok:
-        return "Write the daily limit as a number of ROOT, like 200."
+    good = lambda text: re.fullmatch(r"\d{1,9}(\.\d{1,6})?", text)  # noqa: E731
+    if not good(conf["limit"]) or not float(conf["limit"]):
+        return f"Write the daily limit as a number of {UNIT}, like 200."
+    if not good(conf["alert"]):
+        return f"Write the amount for the wallet alert as a number of {UNIT}, like 100. 0 turns it off."
     if conf["mode"] not in MODES:
         return "Unknown mode."
     if not payout.minute_ok(conf["minute"]):
@@ -170,7 +170,7 @@ def apply_script(conf, sums, home, phrase=None):
     put = [f"FROM={shlex.quote(home + '/' + STAGE)}"] + [
         f"put {name} {sha} {'755' if name == 'payout-signer' else '644'}" for name, sha in sums.items()]
     text = json.dumps({"validator": conf["validator"], "wallet": "@WALLET@", "mode": conf["mode"], "minute": int(conf["minute"]),
-                       "limit": conf["limit"], "relay": "http://127.0.0.1:17669/api"})
+                       "limit": conf["limit"], "alert": conf["alert"], "relay": "http://127.0.0.1:17669/api"})
     root = APPLY
     for k, v in (("@FILES@", "\n".join(put)), ("@KEEP@", keep), ("@MAKE@", make), ("@CONF@", text), ("@SERVICE@", SERVICE),
                  ("@TIMER@", TIMER)):
@@ -194,13 +194,14 @@ STATE = {"due": ("not paid yet", "warn"), "sending": ("on its way", "warn"), "pa
 
 
 def view(s, now):
-    """What the Voter rewards page shows: head, color, text, facts (as in node_flows), days [(when, amount, text, color)]."""
+    """What the Voter rewards page shows: head, color, text, facts (as in node_flows)."""
     blank = ("-", "", "ink", "mute")
     if not s:
-        return {"head": "Not set up", "color": "mute", "facts": dict.fromkeys(("share", "balance", "next", "last"), blank), "days": [],
+        return {"head": "Not set up", "color": "mute", "facts": dict.fromkeys(("share", "balance", "next", "last"), blank),
                 "text": "Once a day, your voters can get their share of your rewards from a separate payout wallet on this relay. "
                         "Your PC or phone does not have to be on. Preview a payout first: it sends nothing."}
-    t, bad, mode = s.get("terms"), payout.problem(s, now), s["mode"]
+    t, low, mode = s.get("terms"), payout.low(s), s["mode"]
+    bad = payout.problem(s, now) or (("low", low) if low else None)
     mine = bool(t) and t["wallet"] == s["wallet"]
     if bad:
         head, color, text = ("Running low" if bad[0] == "low" else "Needs you"), "warn" if bad[0] == "low" else "brick", bad[1]
@@ -209,7 +210,7 @@ def view(s, now):
     elif not t:
         head, color = "One step left: declare your share", "warn"
         text = ("In the IceRoot Desktop Wallet, open Validator profile and declare your share, every day, with the payout address "
-                "below. That costs 25 ROOT. Then send ROOT to the payout address. The first payout comes two to three days after the declaration.")
+                f"below. That costs 25 {UNIT}. Then send {UNIT} to the payout address. The first payout comes two to three days after the declaration.")
     elif s.get("sending"):
         head, color, text = "Paying your voters", "ok", "The payments are sent. This takes until they are final."
     elif s.get("reading"):
@@ -228,18 +229,16 @@ def view(s, now):
         facts["share"] = "-", "not declared yet", "ink", "mute"
     left = s.get("payouts_left")
     if s.get("balance") is not None:
-        facts["balance"] = (payout.amount(int(s["balance"])), "ROOT" + (f", about {left:g} payouts" if left is not None else ""), "ink",
-                            "brick" if left is not None and left < payout.LOW_DAYS else "mute")
+        facts["balance"] = (payout.amount(int(s["balance"])), UNIT + (f", about {left:g} payouts" if left is not None else ""), "ink",
+                            "brick" if low else "mute")
     if s.get("next") and mode != "off":
         facts["next"] = moment(s["next"], now), "preview, nothing is sent" if mode == "preview" else "payout starts", "ink", "mute"
-    days = []
-    for d in reversed(s.get("days") or []):
-        word, col = STATE.get(d["state"], (d["state"], "mute"))
-        days.append((moment(d["end"], now), payout.amount(int(d["total"])) + " ROOT",
-                     f"{d['voters']} voters, fees {payout.amount(int(d['fee']))} ROOT, {word}", col))
-    if days:
-        facts["last"] = days[0][1].split()[0], f"ROOT, {STATE.get(s['days'][-1]['state'], ('',))[0]}", "ink", days[0][3]
-    return {"head": head, "color": color, "text": text, "facts": facts, "days": days}
+    sent = next((d for d in reversed(s.get("days") or []) if int(d.get("sent", 0))), None)
+    if sent:
+        facts["last"] = f"{payout.amount(int(sent['sent']))} {UNIT}", f"{moment(sent.get('at', sent['end']), now)}, to {sent['voters']:,} voters", "ink", "mute"
+    else:
+        facts["last"] = "-", "nothing sent yet", "ink", "mute"
+    return {"head": head, "color": color, "text": text, "facts": facts}
 
 
 PHRASE_TEXT = ("Write these words down on paper, in this order, and keep them safe. Whoever has them can spend what is in the "
@@ -249,11 +248,20 @@ PHRASE_TEXT = ("Write these words down on paper, in this order, and keep them sa
 
 class PayoutFlows:
     """Mixed into both apps. Uses node_flows.Flows; _payout_done(address, phrase) runs in the window's thread."""
+    pay_seen = {}       # {node name: (time, answer of payout.look)}
 
     def _payout_state(self, n):
         """The newest known payout status of a saved relay."""
         name = watch.node_name(n) if n else ""
-        return payout.status((self.node_last.get(name) or (0, None))[1] or self.node_old.get(name))
+        s = payout.status((self.node_last.get(name) or (0, None))[1] or self.node_old.get(name))
+        return payout.newer(s, self.pay_seen.get(name))
+
+    def _payout_look(self, n):
+        """Ask the chain for the wallet and the declared share now. The relay itself looks every 5 minutes."""
+        s = self._payout_state(n)
+        if s:
+            got = payout.look(payout.ask, s)
+            self.pay_seen = {**self.pay_seen, watch.node_name(n): (time.time(), got)}
 
     def _payout_view(self, n):
         name = watch.node_name(n) if n else ""
@@ -288,7 +296,9 @@ class PayoutFlows:
         now = s or DEFAULT
         fields = [{"key": "mode", "label": "What it does", "kind": "select", "value": now["mode"], "options": list(MODES.items())},
                   {"key": "time", "label": "Time of the daily payout, in your time", "kind": "text", "value": payout.local(now["minute"])},
-                  {"key": "limit", "label": "Never send more than this for one day, in ROOT", "kind": "text", "value": now["limit"]}]
+                  {"key": "limit", "label": f"Never send more than this for one day, in {UNIT}", "kind": "text", "value": now["limit"]},
+                  {"key": "alert", "label": f"Tell me when the wallet holds less than this, in {UNIT} (0: never)", "kind": "text",
+                   "value": now.get("alert", payout.ALERT)}]
         if not s:
             fields.append({"key": "phrase", "label": "Recovery phrase of a payout wallet you have (empty: make a new one)", "kind": "text",
                            "value": "", "optional": True})
@@ -298,12 +308,15 @@ class PayoutFlows:
                 ("" if s else "Installs the payout program on this relay and makes a separate payout wallet there. The key of your "
                  "validator is not needed and stays where it is. Start with the preview: nothing is sent.\n\n")
                 + f"A reward day ends at {end} your time. In summer the payout is an hour later on your clock. The share is not set "
-                "here: it is the one you declare in the Desktop Wallet.", fields)
+                "here: it is the one you declare in the Desktop Wallet."
+                + ("" if self.cfg["alerts"].get("enabled") and n.get("watch") else
+                   " Alerts are off for this relay, so a low wallet is only shown here. Turn them on to get a message."), fields)
 
     def _payout_conf(self, n, form):
         """(settings, recovery phrase or None, password) from that form. ValueError says what is wrong."""
         s = self._payout_state(n)
         conf = {"validator": s["validator"] if s else self._my_address(), "mode": form["mode"], "limit": form["limit"].strip().replace(",", "."),
+                "alert": form["alert"].strip().replace(",", "."),
                 "minute": payout.minute_of(form["time"])}
         bad = conf_check(conf)
         if bad:
@@ -354,7 +367,7 @@ class PayoutFlows:
         while time.time() - t0 < 60:
             time.sleep(3)
             s = payout.status(ops.parse_status(n.run(ops.STATUS, timeout=60)[1]))
-            if s and s["mode"] == conf["mode"] and s["minute"] == conf["minute"] and s["limit"] == conf["limit"] \
+            if s and s["mode"] == conf["mode"] and s["minute"] == conf["minute"] and s["limit"] == conf["limit"] and s.get("alert") == conf["alert"] \
                     and (not before or s["at"] != before["at"]):
                 self.log(">> Saved on the relay. It looks every 5 minutes from now on.", "ok")
                 break

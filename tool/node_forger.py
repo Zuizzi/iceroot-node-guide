@@ -22,16 +22,17 @@ import re
 import shlex
 import time
 
+import node_net as net
 import node_ops as ops
 import node_setup as setup
 
-ADDR_RE = re.compile(r"^tice1[02-9ac-hj-np-z]{20,120}$")
+ADDR_RE = re.compile(rf"^{net.TESTNET.prefix}1[02-9ac-hj-np-z]{{20,120}}$")
 KEYFILE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}\.key$")
 WG_IF = "wg-iceroot"
 WG_PORT = 51820
 WG_RELAY_IP = "10.90.0.1"
 WG_FORGER_IP = "10.90.0.2"
-P2P_PORT = 17668
+P2P_PORT = net.TESTNET.p2p
 FORGER_UNIT = "heartwood-testnet-forger.service"
 CONF = "$HOME/.config/heartwood/testnet"
 DATA = "$HOME/.local/share/heartwood/testnet"

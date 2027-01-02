@@ -7,8 +7,10 @@ import time
 from pathlib import Path
 
 import node_forger as forger
+import node_net as net
 import node_ops as ops
 import node_payout as payout
+from node_net import UNIT
 
 FIELDS = ["ts", "active", "api", "synced", "height", "netheight", "peers_ok", "peers_total", "disk"]
 BEHIND_BLOCKS = 50        # alert when the network is this many blocks ahead
@@ -52,7 +54,8 @@ def role(n):
 
 def upsert_node(cfg, host, port, user, key, watch=True, name=None, **extra):
     """Add or update a saved node. extra: role ('relay' or 'forger') and, for a forger, relay (the
-    relay's node name), address (validator), link ('wireguard' or 'public')."""
+    relay's node name), address (validator), link ('wireguard' or 'public'); network."""
+    extra["network"] = net.need(extra.get("network")).key
     for n in cfg["nodes"]:
         if (n["host"], int(n["port"]), n["user"]) == (host, int(port), user):
             n.update(key=key, **extra)
@@ -255,9 +258,12 @@ def problems(d, st, settings):
     disk = _num(d.get("disk"))
     if settings.get("disk", True) and disk is not None and disk >= int(settings.get("disk_pct", 90)):
         out["disk"] = f"Disk {disk}% full."
-    pay = payout.problem(payout.status(d), time.time())
+    s = payout.status(d)
+    pay, low = payout.problem(s, time.time()), payout.low(s)
     if pay:
         out["payout"] = pay[1]
+    if low:
+        out["payout_low"] = low
     return out
 
 
@@ -292,12 +298,14 @@ def forger_problems(d, st, settings):
 TITLES = {"fdown": "Forger stopped", "link": "Forger lost its relay", "record": "No signing record",
           "refuse": "Forger refuses to sign", "forger": "Forger not attesting", "unreachable": "Server unreachable", "down": "Relay stopped", "api": "Relay not answering",
           "chain": "Wrong chain", "behind": "Relay falling behind", "peers": "No peers", "disk": "Disk almost full",
-          "upgrade": "Heartwood upgrade needed", "payout": "Voter payouts need you"}
+          "upgrade": "Heartwood upgrade needed", "payout": "Voter payouts need you",
+          "payout_low": "Payout wallet is running low"}
 RECOVERED = {"fdown": "Forger running again", "link": "Forger reaches its relay again",
              "record": "Signing record present", "refuse": "Forger signing again", "forger": "Forger attesting again", "unreachable": "Server reachable again", "down": "Relay running again",
              "api": "Relay answering again", "chain": "Chain check OK again", "behind": "Relay caught up",
              "peers": "Peers back", "disk": "Disk space OK again",
-             "upgrade": "Heartwood knows the upgrade", "payout": "Voter payouts are fine again"}
+             "upgrade": "Heartwood knows the upgrade", "payout": "Voter payouts are fine again",
+             "payout_low": "Payout wallet is filled up"}
 
 
 def changes(old, new):
@@ -382,7 +390,7 @@ def validator_events(prev, cur, st):
         events.append(("ok", "Validator seated", f"Rank {cur.get('rank')} in round {cur.get('round')}."))
     elif prev.get("seated") and not cur.get("seated"):
         events.append(("bad", "Validator lost its seat",
-                       f"Round {cur.get('round')}, rank {cur.get('rank')}, vote weight {cur.get('weight', 0):,.2f} ROOT."))
+                       f"Round {cur.get('round')}, rank {cur.get('rank')}, vote weight {cur.get('weight', 0):,.2f} {UNIT}."))
     elif cur.get("seated") and prev.get("rank") and cur.get("rank") \
             and abs(cur["rank"] - prev["rank"]) >= RANK_STEP:
         events.append(("info", "Validator rank changed", f"{prev['rank']} -> {cur['rank']} (round {cur.get('round')})."))

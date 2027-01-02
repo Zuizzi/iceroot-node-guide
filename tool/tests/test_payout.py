@@ -184,6 +184,13 @@ class Engine(unittest.TestCase):
         d.declared = "other"
         self.assertEqual(self.run_(d)[0], "address")
 
+    def test_look_and_alert_amount(self):
+        c = Chain({"a": R})
+        s = self.run_(c, alert="40")[1]
+        self.assertEqual((s["alert"], self.run_(c)[1]["alert"]), ("40", "100"))
+        c.balance = 7 * R
+        self.assertEqual(p.look(c.ask, s), {"balance": str(7 * R), "terms": s["terms"]})
+
     def test_crash_after_signing(self):
         """The server stops between the disk and the network: the same bytes go out, never new ones."""
         c = Chain({"a": R})

@@ -6,10 +6,11 @@ import time
 
 import node_ops as ops
 import node_watch as watch
+from node_net import UNIT
 
 STEPS = (("synced", "Relay synced and reachable (sync proof)"),
          ("applied", "Applied on Discord with address and sync proof"),
-         ("funded", "Registration ROOT received (about 250)"),
+         ("funded", f"Registration {UNIT} received (about 250)"),
          ("registered", "Registered in the Desktop Wallet"),
          ("forger", "Forger online (attestation shown)"),
          ("proposal", "Proposal published on the validator portal"),
@@ -113,14 +114,14 @@ def status(node, addr, name, log):
     log(f"   {len(items)} validators registered on the testnet", "dim")
     me = watch.find_validator(items, addr, name)
     if not me:
-        log("   Your validator is not registered yet. After the team sends the registration ROOT, "
+        log(f"   Your validator is not registered yet. After the team sends the registration {UNIT}, "
             "register it in the Desktop Wallet.", "warn")
         return []
     done, rk = ["registered"], me.get("ranking") or {}
     w = int(rk.get("vote_weight") or 0) / 1e18
     log(f"[ OK ] registered as '{me.get('name')}' at height {me.get('registration_height')}, status {me.get('status')}")
     log(f"   round {rk.get('round')}: {'SEATED, rank ' + str(rk.get('rank')) if rk.get('seated') else 'not seated'}"
-        f", vote weight {w:,.2f} ROOT from {rk.get('voters', 0)} voters")
+        f", vote weight {w:,.2f} {UNIT} from {rk.get('voters', 0)} voters")
     keys = me.get("keys") or {}
     for k in ("consensus", "node"):
         if k in keys:
@@ -163,7 +164,7 @@ def text(view, host, form, node_id, proof):
                "- Proposal in Markdown: About, Operations, Contributions, Reward policy\n"
                "- Reward fields: sharing percentage, payout schedule, minimum payout\n"
                "  (leave empty when they do not apply; portal fields are not an on-chain declaration,\n"
-               "  that is SHARE_DECLARE with a 25 ROOT surcharge)\n\n"
+               f"  that is SHARE_DECLARE with a 25 {UNIT} surcharge)\n\n"
                "CONTRIBUTIONS (My validator > Contributions > New contribution)\n"
                "- One entry per piece of work: title, summary (240 characters), category,\n"
                "  project link (optional), details in Markdown\n"
@@ -174,8 +175,8 @@ def text(view, host, form, node_id, proof):
                "- Report vulnerabilities through the private security form before publishing\n\n"
                "ON-CHAIN NAME (at registration in the Desktop Wallet)\n"
                "- 1 to 20 lowercase letters a-z; no iceroot, heartwood, reserved or banned words\n"
-               "- A validator's name never moves; included in the registration (about 250 ROOT)\n"
-               "- Do not register a name separately first (NAME_REGISTER adds 125 ROOT)\n")
+               f"- A validator's name never moves; included in the registration (about 250 {UNIT})\n"
+               f"- Do not register a name separately first (NAME_REGISTER adds 125 {UNIT})\n")
     elif view == VIEWS[2]:
         out = (f"# Forger setup by hand (public testnet). The tool does all of this for you:\n"
                f"# start screen > Set up a forger node. Steps follow docs.iceroot.com/validators/start/.\n"

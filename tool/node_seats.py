@@ -8,6 +8,7 @@ import time
 
 import node_rewards as rewards
 import node_slots as slots
+from node_net import UNIT
 
 EVERY = 60              # seconds between looks at the list of validators
 RECORD_EVERY = 1800     # ... and at the 30-day record
@@ -101,9 +102,9 @@ def card(address, feed, seats, now):
     out["facts"]["rank"] = str(rank or "-"), f"{len(order)} seats" if order else "", "ink", "mute"
     if gap is not None:
         out["facts"]["margin" if gap >= 0 else "short"] = (
-            amount(abs(gap)), "ROOT above the first without a seat" if seated and gap >= 0 else
-            "ROOT less than the first without a seat" if seated else
-            "ROOT more than the last seat" if gap >= 0 else "ROOT less than the last seat",
+            amount(abs(gap)), f"{UNIT} above the first without a seat" if seated and gap >= 0 else
+            f"{UNIT} less than the first without a seat" if seated else
+            f"{UNIT} more than the last seat" if gap >= 0 else f"{UNIT} less than the last seat",
             "brick" if seated and gap < 0 else "ink", "mute")
     n = own.get("missed")
     if n is not None:

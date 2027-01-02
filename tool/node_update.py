@@ -1,19 +1,27 @@
-"""IceRoot Node Tool - updating the tool itself from its GitHub releases (no GUI code here)."""
+"""Slotwatch - updating the app itself from its GitHub releases (no GUI code here)."""
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import urllib.request
 from pathlib import Path
 
-REPO = "Zuizzi/iceroot-node-guide"
+REPO = "Zuizzi/slotwatch"      # after a rename GitHub sends requests for the old name on to the new one
 SETUP = "IceRoot-Node-Tool-Setup.exe"
 APK = "IceRoot-Node-Tool.apk"       # the Android app
 SUMS = "SHA256SUMS.txt"
-PAGE = "https://zuizzi.github.io/iceroot-node-guide/tool/"
 UA = {"User-Agent": "IceRootNodeTool"}
+
+
+def site(url=""):
+    """Address of the web pages. GitHub does not forward those after a rename, so the repository's name is taken from
+    url, the address of a release, which always has the current one."""
+    m = re.match(r"https://github\.com/([\w-]+)/([\w.-]+)/releases/", url)
+    owner, name = m.groups() if m else REPO.split("/")
+    return f"https://{owner.lower()}.github.io/{name}/"
 
 
 def install_type():
@@ -40,7 +48,7 @@ def latest(opener=urllib.request.urlopen):
     with opener(req, timeout=15) as r:
         rel = json.loads(r.read().decode())
     return {"tag": rel.get("tag_name", ""), "version": rel.get("tag_name", "").lstrip("v"),
-            "url": rel.get("html_url", PAGE),
+            "url": rel.get("html_url", ""),
             "assets": {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}}
 
 
@@ -81,7 +89,7 @@ def fetch_installer(rel, progress=None, opener=urllib.request.urlopen, name=SETU
     """Download name (Setup.exe) of a release to a temp folder and verify it against the release's SHA256SUMS.txt."""
     a = rel["assets"]
     if name not in a or SUMS not in a:
-        raise RuntimeError("This release has no installer checksum; download it from the tool page instead.")
+        raise RuntimeError("This release has no installer checksum; download it from the web page instead.")
     d = Path(tempfile.mkdtemp(prefix="iceroot-update-"))
     sums_path = download(a[SUMS], d / SUMS, opener=opener)
     want = parse_sums(sums_path.read_text("utf-8", "replace")).get(name)

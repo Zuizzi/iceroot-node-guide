@@ -92,6 +92,33 @@ def trust_host(hostname: str, key):
     hk.save(str(p))
 
 
+class Shell:
+    """An open terminal: bytes in, bytes out."""
+
+    def __init__(self, chan):
+        self.c = chan
+
+    def read(self, ms):
+        """What came within this time, b"" when nothing did, None when the connection has ended."""
+        end = time.time() + ms / 1000
+        while not self.c.recv_ready():
+            if self.c.closed or self.c.eof_received:
+                return None
+            if time.time() > end:
+                return b""
+            time.sleep(.01)
+        return self.c.recv(65536)
+
+    def write(self, data):
+        self.c.sendall(data)
+
+    def resize(self, cols, rows):
+        self.c.resize_pty(cols, rows)
+
+    def close(self):
+        self.c.close()
+
+
 class Node:
     def __init__(self, host, port, user, key_path):
         self.host, self.port, self.user, self.key_path = host, int(port), user, str(key_path)
@@ -200,6 +227,12 @@ class Node:
             sftp.chmod(remote, mode)
         finally:
             sftp.close()
+
+    def shell(self, cols, rows):
+        """A terminal on the server."""
+        if not self.alive():
+            self.connect()
+        return Shell(self.client.invoke_shell("xterm-256color", cols, rows))
 
     def put_text(self, remote, text, mode=0o755):
         sftp = self.client.open_sftp()

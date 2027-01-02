@@ -11,6 +11,7 @@ const CONFIG = {
   seats: 53,
   rings: 7, // the current round and six before it
 };
+const UNIT = CONFIG.network.network === 'testnet' ? 'tROOT' : 'ROOT'; // the API says ROOT on both
 const PARAMS = new URLSearchParams(location.search);
 const DEMO = PARAMS.has('demo');
 const APP = PARAMS.has('app'); // a screen of the Android app (android/README.md)
@@ -663,10 +664,13 @@ function frame(t) {
 /* ---------- Views ---------- */
 // The address holds the open view (#/race) or, for shared links, a delegate's name (#zuizzi).
 let view = 'live';
+// The app has three views; two of them hold two of the page's.
+const GROUPS = APP ? { seats: ['race', 'delegates'], network: ['network', 'finality'] } : {};
+const inView = name => (GROUPS[view] ?? [view]).includes(name);
 function openView(name) {
   const known = [...document.querySelectorAll('[data-view]')];
-  view = known.some(n => n.dataset.view === name) ? name : 'live';
-  for (const n of known) n.hidden = n.dataset.view !== view;
+  view = Object.keys(GROUPS).find(g => g === name || GROUPS[g].includes(name)) ?? (known.some(n => n.dataset.view === name) ? name : 'live');
+  for (const n of known) n.hidden = !inView(n.dataset.view);
   for (const a of $('views').children) {
     if (a.hash === `#/${view}`) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
@@ -736,7 +740,7 @@ function refresh() {
   put('sRel', filled ? `${(100 * filled / (filled + gone)).toFixed(1)}%` : '–');
   put('sRelN', `${fmt(gone)} missed of the last ${fmt(filled + gone)}`);
   if (view === 'live') drawBars(nowSlot);
-  if (view === 'delegates') drawTable(nowSlot);
+  if (inView('delegates')) drawTable(nowSlot);
 }
 function drawBars(nowSlot) {
   const n = innerWidth < 500 ? 53 : 106;
@@ -901,7 +905,7 @@ async function openDelegate(addr) {
   body.replaceChildren(title, el('p', 'addr', addr), pairs([
     ['Rank', v.ranking?.rank ? String(v.ranking.rank) : 'none'],
     ['Seat this round', S.seated?.has(addr) ? 'Yes' : 'No'],
-    ['Vote weight', `${weight(v.ranking?.vote_weight)} ROOT`],
+    ['Vote weight', `${weight(v.ranking?.vote_weight)} ${UNIT}`],
     ['Voters', fmt(v.ranking?.voters ?? 0)],
     ['Shares with voters', v.terms ? `${v.terms.share_basis_points / 100}% every ${v.terms.interval_days} d` : 'Nothing declared'],
     ['Forger version', versionOf(v) || 'Not reported'],
@@ -1025,6 +1029,7 @@ function dress(own, light) {
 if (APP) {
   let direct = location.hash.length > 1; // a delegate was opened from the app's start screen
   document.documentElement.classList.add('app');
+  $('views').innerHTML = '<a href="#/live">Round</a><a href="#/seats">Seats</a><a href="#/network">Network</a>';
   // The app calls these when its screen changes, and for Android's back button (true: handled here).
   window.slotwatch = {
     pause(on) { S.paused = on; },

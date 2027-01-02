@@ -16,13 +16,13 @@ import node_watch as watch  # noqa: E402
 
 WALLET, VALIDATOR = "tice1" + "w" * 58, "tice1" + "v" * 58
 NOW = payout.EPOCH + 30 * payout.DAY + 7200
-CONF = {"validator": VALIDATOR, "minute": 19 * 60, "limit": "200", "mode": "preview"}
+CONF = {"validator": VALIDATOR, "minute": 19 * 60, "limit": "200", "alert": "100", "mode": "preview"}
 TERMS = {"share_bp": 2500, "days": 1, "wallet": WALLET, "from": payout.EPOCH, "now_bp": 2500}
 
 
 def state(**k):
     return {"at": NOW, "mode": "live", "wallet": WALLET, "validator": VALIDATOR, "minute": 1140, "limit": "200", "problem": None,
-            "sending": False, "days": [], "balance": "5" + "0" * 18, "terms": TERMS, **k}
+            "sending": False, "days": [], "balance": "500" + "0" * 18, "terms": TERMS, **k}
 
 
 def day(what, total=10 ** 18):
@@ -50,13 +50,13 @@ class Settings(unittest.TestCase):
         self.addCleanup(zone.stop)      # runs first
 
     def form(self, app, **k):
-        return app._payout_conf(NODE, {"mode": "preview", "time": "20:00", "limit": "200", "phrase": "", "password": "x", **k})
+        return app._payout_conf(NODE, {"mode": "preview", "time": "20:00", "limit": "200", "alert": "100", "phrase": "", "password": "x", **k})
 
     def test_the_form_gives_settings_or_says_what_is_wrong(self):
         conf, phrase, password = self.form(App(), limit="150,5")
         self.assertEqual((conf["limit"], conf["validator"], phrase, password), ("150.5", VALIDATOR, None, "x"))
         self.assertEqual(payout.local(conf["minute"]), "20:00")
-        for bad in ({"time": "25:00"}, {"limit": "-3"}, {"limit": "nan"}, {"limit": "1e3"}, {"limit": "0"}, {"phrase": "one two"}):
+        for bad in ({"time": "25:00"}, {"limit": "-3"}, {"limit": "nan"}, {"limit": "1e3"}, {"limit": "0"}, {"alert": "x"}, {"alert": ""}, {"phrase": "one two"}):
             with self.assertRaises(ValueError, msg=bad):
                 self.form(App(), **bad)
 
@@ -99,9 +99,12 @@ class Words(unittest.TestCase):
         self.assertEqual(head(state(mode="preview")), "Preview only")
         self.assertIn("declare", head(state(mode="preview", terms=None)))
         self.assertEqual(head(state(problem=["balance", "x"])), "Needs you")
-        self.assertEqual(head(state(problem=["low", "x"])), "Running low")
+        self.assertEqual(head(state(balance="99" + "0" * 18)), "Running low")
+        self.assertEqual(head(state(problem=["low", "x"])), "On")       # the fixed warning of 2.6.0: the amount decides now
         self.assertEqual(head(state(at=NOW - 3600)), "Needs you")
-        self.assertEqual(ps.view(state(days=[day("paid")]), NOW)["facts"]["last"][0], "1.00")
+        last = lambda *days: ps.view(state(days=list(days)), NOW)["facts"]["last"][:2]  # noqa: E731
+        self.assertEqual(last(day("preview")), ("-", "nothing sent yet"))
+        self.assertEqual(last({**day("paid", 2 * 10 ** 18), "sent": str(2 * 10 ** 18)}, day("missed"))[0], "2.00 tROOT")
 
     def test_alerts(self):
         d = {"active": "active", "api_ok": True, "synced": True, "payout": json.dumps(state(at=time.time(), problem=["limit", "Too much."]))}
@@ -110,9 +113,32 @@ class Words(unittest.TestCase):
         self.assertIn("payout", watch.problems({**d, "payout": json.dumps(state(at=time.time() - 3600))}, {}, {}))
         self.assertEqual(payout.problem(state(days=[day("missed")]), NOW)[0], "missed")
 
+    def test_low_wallet(self):
+        """By the amount in the settings, before a first payout too. A relay set up with 2.6.0 has no amount yet: 100."""
+        e = lambda x: str(int(x * 10 ** 18))  # noqa: E731
+        self.assertIn("99.50 tROOT, less than the 100 tROOT", payout.low(state(balance=e(99.5))))
+        self.assertEqual(payout.low(state(balance=e(100))), "")
+        self.assertIn("2,500.5", payout.low(state(balance=e(2500), alert="2500.5")))
+        self.assertIn("about 0.4 payouts", payout.low(state(balance=e(40), payouts_left=0.4)))
+        for quiet in (None, state(balance="0", alert="0"), state(balance="0", mode="preview"), state(balance="0", mode="off"), state(balance=None)):
+            self.assertEqual(payout.low(quiet), "")
+        d = {"active": "active", "api_ok": True, "synced": True}
+        now = lambda **k: {**d, "payout": json.dumps(state(at=time.time(), **k))}  # noqa: E731
+        low = watch.problems(now(balance="0", problem=["low", "x"]), {}, {})
+        self.assertEqual(list(low), ["payout_low"])
+        self.assertEqual(watch.changes({}, low)[0][1], "Payout wallet is running low")
+        self.assertEqual(watch.changes(low, watch.problems(now(), {}, {})), [("ok", "Payout wallet is filled up", "")])
+
+    def test_a_look_at_the_chain_is_newer_than_the_relay(self):
+        s = state(terms={**TERMS, "wallet": VALIDATOR}, problem=["address", "x"], balance="1", payouts_left=0.1)
+        seen = {"balance": "300" + "0" * 18, "terms": TERMS}
+        self.assertIs(payout.newer(s, (NOW - 1, seen)), s)
+        got = payout.newer(s, (NOW + 1, seen))
+        self.assertEqual((ps.view(got, NOW)["head"], ps.view(got, NOW)["facts"]["balance"][:2]), ("On", ("300.00", "tROOT")))
+
     def test_paid_is_told_once(self):
         a, b = state(days=[day("sending")]), state(days=[day("paid")])
-        self.assertEqual(payout.paid(a, b), ["1.00 ROOT to 3 voters"])
+        self.assertEqual(payout.paid(a, b), ["1.00 tROOT to 3 voters"])
         self.assertEqual(payout.paid(b, b), [])
         self.assertEqual(payout.paid(None, b), [])
 

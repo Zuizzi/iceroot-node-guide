@@ -8,6 +8,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+import node_net as net
+
 # The connection itself: paramiko on a PC (node_ssh.py here), a Java library in the Android app (its own node_ssh.py).
 from node_ssh import Node, UnknownHost, ensure_key, fingerprint, trust_host  # noqa: F401
 
@@ -15,8 +17,8 @@ APP = "IceRootNodeTool"
 UNIT = "heartwood-testnet-relay.service"
 REPO = "iceroot-network/heartwood-core"
 SIGNING_FPR = "53D39696212AC109D478F9E1F97F54EADC7EA44B"
-GENESIS = "355df584875be7a1f2d5c581afc3e6cb161e70fc9ea114922336139c16a9f454"
-CHAIN_ID = 17668
+GENESIS = net.TESTNET.genesis
+CHAIN_ID = net.TESTNET.chain_id
 # Folder with bundled files (heartwood-health.sh, icon.ico); inside the .exe this is PyInstaller's folder.
 HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 
